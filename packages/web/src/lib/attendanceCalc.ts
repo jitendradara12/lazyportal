@@ -109,6 +109,7 @@ export function getColorClass(val: number | null): AttColorClass {
 export interface SimulatedAttendance {
   attendCount: number;
   missCount: number;
+  wronglyAbsentCount: number;
   minAttend: number;
   minMiss: number;
   totalPresent: number;
@@ -127,19 +128,23 @@ export function simulateAttendance(
   missDelta: number,
   target = 0.70,
   maxDelta = 99,
+  wronglyAbsentDelta = 0,
 ): SimulatedAttendance {
   const safePresent = Math.max(0, totalPresent);
   const safeClasses = Math.max(safePresent, totalClasses);
+  const actualAbsents = safeClasses - safePresent;
+  const wronglyAbsentCount = Math.min(actualAbsents, Math.max(0, wronglyAbsentDelta));
   const minAttend = safePresent > 0 ? -safePresent : 0;
   const minMiss = safeClasses > safePresent ? -(safeClasses - safePresent) : 0;
   const attendCount = Math.min(maxDelta, Math.max(minAttend, attendDelta));
   const missCount = Math.min(maxDelta, Math.max(minMiss, missDelta));
-  const simPresent = safePresent + attendCount;
+  const simPresent = safePresent + attendCount + wronglyAbsentCount;
   const simClasses = safeClasses + attendCount + missCount;
   const pctNum = simClasses > 0 ? (simPresent / simClasses) * 100 : null;
   return {
     attendCount,
     missCount,
+    wronglyAbsentCount,
     minAttend,
     minMiss,
     totalPresent: simPresent,
@@ -149,6 +154,12 @@ export function simulateAttendance(
     colorClass: getColorClass(pctNum),
     margin: computeBunkMargin(simPresent, simClasses, target),
   };
+}
+
+export function formatSheetMargin(margin: BunkMargin): string {
+  if (margin.type === "none") return "";
+  if (margin.type === "attend") return `Attend ${margin.count} more`;
+  return margin.count > 0 ? `Can bunk ${margin.count}` : "Cannot bunk more";
 }
 
 export function computeBunkMargin(present: number, total: number, target = 0.70): BunkMargin {

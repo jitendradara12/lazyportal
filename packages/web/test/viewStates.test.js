@@ -953,6 +953,9 @@ test("attendance rows show bunk/attend margin and move the subject code into Sub
   assert.match(sheetHtml, /class="att-sheet-top"/);
   assert.match(sheetHtml, /Computer Networks/);
   assert.match(sheetHtml, /CS109/, "subject code is displayed in the detail sheet header");
+  assert.doesNotMatch(sheetHtml, /overall attendance/);
+  assert.doesNotMatch(sheetHtml, /classes attended/);
+  assert.match(sheetHtml, /Attend 2 more/);
 });
 
 test("FacultySection unifies course metadata and faculty assignments into one grouped list", () => {

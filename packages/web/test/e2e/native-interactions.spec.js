@@ -124,7 +124,7 @@ test("selection haptics happen on changes and skip repeated selection", async ({
   await page.getByRole("radio", { name: "80%", exact: true }).click();
   expect(await page.evaluate(() => window.__native.haptics)).toBe(1);
   await page.getByRole("button", { name: "What-if calculator" }).click();
-  await page.getByRole("button", { name: "Increase Attend" }).click();
+  await page.getByRole("button", { name: "Increase Present" }).click();
   await expect.poll(() => page.evaluate(() => window.__native.haptics)).toBe(2);
 });
 

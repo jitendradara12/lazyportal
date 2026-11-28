@@ -6,6 +6,7 @@ const {
   subjectDetailMatchesOverview,
   combinedAttendance,
   computeBunkMargin,
+  formatSheetMargin,
   getColorClass,
   parseClassLogs,
   pct,
@@ -519,4 +520,24 @@ test("computeBunkMargin handles custom targets without binary float boundary err
   assert.deepEqual(computeBunkMargin(11, 20, 0.55), { type: "bunk", count: 0, text: "Cannot bunk more" });
   assert.deepEqual(computeBunkMargin(12, 20, 0.60), { type: "bunk", count: 0, text: "Cannot bunk more" });
   assert.deepEqual(computeBunkMargin(10, 20, 0.60), { type: "attend", count: 5, text: "Need 5 classes" });
+});
+
+test("simulateAttendance handles wronglyAbsent without changing total classes and formatSheetMargin omits class nouns", () => {
+  // 41 / 44 -> 1 attend, 2 bunk, 1 wrongly absent => 43 / 47
+  const sim = simulateAttendance(41, 44, 1, 2, 0.90, 99, 1);
+  assert.equal(sim.wronglyAbsentCount, 1);
+  assert.equal(sim.totalPresent, 43);
+  assert.equal(sim.totalClasses, 47);
+  assert.equal(sim.pct, "91.5%");
+
+  // Clamps wronglyAbsent to actualAbsents (3)
+  const clamped = simulateAttendance(41, 44, 0, 0, 0.70, 99, 10);
+  assert.equal(clamped.wronglyAbsentCount, 3);
+  assert.equal(clamped.totalPresent, 44);
+  assert.equal(clamped.totalClasses, 44);
+
+  assert.equal(formatSheetMargin(computeBunkMargin(41, 44, 0.90)), "Can bunk 1");
+  assert.equal(formatSheetMargin(computeBunkMargin(6, 10, 0.70)), "Attend 4 more");
+  assert.equal(formatSheetMargin(computeBunkMargin(7, 10, 0.70)), "Cannot bunk more");
+  assert.equal(formatSheetMargin(computeBunkMargin(0, 0, 0.70)), "");
 });

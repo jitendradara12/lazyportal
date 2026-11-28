@@ -6,6 +6,7 @@ import {
   type ClassRecord,
   cleanDateTime,
   combinedAttendance,
+  formatSheetMargin,
   isSubjectDetailComplete,
   parseClassLogs,
   rowSubId,
@@ -51,39 +52,58 @@ function formatClassDateTime(dt?: string): string {
   return `${day} ${month}, ${hours}:${minStr} ${ampm}`;
 }
 
+type IndexedClassRecord = ClassRecord & { index: number };
+
+interface CombinedClassLogData {
+  total: number;
+  attended: number;
+  absent: number;
+  allClasses: IndexedClassRecord[];
+}
+
+function buildCombinedClassLog(data: Record<string, unknown> | null | undefined): CombinedClassLogData {
+  if (!data) return { total: 0, attended: 0, absent: 0, allClasses: [] };
+  const parsedEntries = Object.entries(data)
+    .map(([type, raw]) => ({ type, stats: parseClassLogs(raw, type) }))
+    .filter((item): item is { type: string; stats: NonNullable<ReturnType<typeof parseClassLogs>> } => item.stats !== null);
+
+  let tot = 0;
+  let att = 0;
+  const classes: { record: ClassRecord; ts: number }[] = [];
+
+  for (const { stats } of parsedEntries) {
+    tot += stats.total;
+    att += stats.attended;
+    for (const c of stats.classes) {
+      classes.push({ record: c, ts: parseIndianDateTime(c.datetime) ?? 0 });
+    }
+  }
+
+  classes.sort((a, b) => b.ts - a.ts);
+
+  return {
+    total: tot,
+    attended: att,
+    absent: tot - att,
+    allClasses: classes.map((item, index) => ({ ...item.record, index })),
+  };
+}
+
 export function CombinedClassLog({
-  data,
+  log,
+  flippedIndices,
+  isCalculatorOpen = false,
+  canFlipMore = true,
+  onToggleAbsent,
 }: {
-  data: Record<string, unknown>;
+  log: CombinedClassLogData;
+  flippedIndices?: Set<number>;
+  isCalculatorOpen?: boolean;
+  canFlipMore?: boolean;
+  onToggleAbsent?: (index: number) => void;
 }) {
   const [filter, setFilter] = useState<"all" | "absent" | "present">("all");
-
-  const { total, attended, absent, allClasses } = useMemo(() => {
-    const parsedEntries = Object.entries(data)
-      .map(([type, raw]) => ({ type, stats: parseClassLogs(raw, type) }))
-      .filter((item): item is { type: string; stats: NonNullable<ReturnType<typeof parseClassLogs>> } => item.stats !== null);
-
-    let tot = 0;
-    let att = 0;
-    const classes: { record: ClassRecord; ts: number }[] = [];
-
-    for (const { stats } of parsedEntries) {
-      tot += stats.total;
-      att += stats.attended;
-      for (const c of stats.classes) {
-        classes.push({ record: c, ts: parseIndianDateTime(c.datetime) ?? 0 });
-      }
-    }
-
-    classes.sort((a, b) => b.ts - a.ts);
-
-    return {
-      total: tot,
-      attended: att,
-      absent: tot - att,
-      allClasses: classes.map((item) => item.record),
-    };
-  }, [data]);
+  const { total, attended, absent, allClasses } = log;
 
   if (total === 0 && allClasses.length === 0) {
     return <p className="muted">No class records available.</p>;
@@ -126,21 +146,65 @@ export function CombinedClassLog({
           </div>
 
           <div className="att-log-list" role="list">
-            {filtered.map((c, i) => (
-              <div
-                key={i}
-                className={`att-log-row ${c.isAttended ? "row-present" : "row-absent"}`}
-                role="listitem"
-              >
+            {filtered.map((c) => {
+              const isFlipped = !c.isAttended && Boolean(flippedIndices?.has(c.index));
+              const canToggle = !c.isAttended && isCalculatorOpen && Boolean(onToggleAbsent) && (isFlipped || canFlipMore);
+
+              const badge = c.isAttended ? (
+                <span className="log-badge present">Present</span>
+              ) : isFlipped ? (
+                <span className="log-badge edited">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                  Edited
+                </span>
+              ) : (
+                <span className="log-badge absent">
+                  {canToggle && (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M16 3l4 4-4 4" />
+                      <path d="M20 7H4" />
+                      <path d="M8 21l-4-4 4-4" />
+                      <path d="M4 17h16" />
+                    </svg>
+                  )}
+                  Absent
+                </span>
+              );
+
+              const info = (
                 <div className="att-log-info">
                   <span className="att-log-date">{formatClassDateTime(c.datetime)}</span>
                   {c.type && <span className="att-log-type-tag">{c.type}</span>}
                 </div>
-                <span className={`log-badge ${c.isAttended ? "present" : "absent"}`}>
-                  {c.isAttended ? "Present" : "Absent"}
-                </span>
-              </div>
-            ))}
+              );
+
+              return (
+                <div
+                  key={c.index}
+                  className={`att-log-row ${c.isAttended ? "row-present" : isFlipped ? "row-edited" : "row-absent"} ${canToggle ? "is-interactive" : ""}`}
+                  role="listitem"
+                >
+                  {canToggle ? (
+                    <button
+                      type="button"
+                      className="att-log-toggle"
+                      aria-pressed={isFlipped}
+                      onClick={() => onToggleAbsent?.(c.index)}
+                    >
+                      {info}
+                      {badge}
+                    </button>
+                  ) : (
+                    <>
+                      {info}
+                      {badge}
+                    </>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </>
       )}
@@ -211,7 +275,10 @@ export function SubjectDetailSheet({
   const [defaultTarget] = useDefaultAttendanceTarget();
   const [target, setTarget] = useState(defaultTarget);
   const [attendCount, setAttendCount] = useState(0);
-  const [missCount, setMissCount] = useState(0);
+  const [bunkCount, setBunkCount] = useState(0);
+  const [flippedOrder, setFlippedOrder] = useState<number[]>([]);
+  const [unbackedWronglyAbsent, setUnbackedWronglyAbsent] = useState(0);
+  const [isCalcOpen, setIsCalcOpen] = useState(false);
   const [sessionStatus, setSessionStatus] = useState(getSessionStatus);
   useEffect(() => {
     const unsubscribe = onSessionStatus(setSessionStatus);
@@ -248,8 +315,109 @@ export function SubjectDetailSheet({
   const attInfo = combinedAttendance(row, activeDetail, target / 100, savedBreakdown);
   const emptyHistory = !attInfo.hasHeldClasses && attInfo.pctNum === null && isSubjectDetailComplete(row, activeDetail);
 
-  // Simulation calculations (supports future + and past correction - deltas)
-  const sim = simulateAttendance(attInfo.totalPresent, attInfo.totalClasses, attendCount, missCount, target / 100);
+  const combinedLog = useMemo(() => buildCombinedClassLog(activeDetail), [activeDetail]);
+  const absentIndices = useMemo(
+    () => combinedLog.allClasses.filter((c) => !c.isAttended).map((c) => c.index),
+    [combinedLog],
+  );
+  const actualAbsents = Math.max(0, attInfo.totalClasses - attInfo.totalPresent);
+  const maxWronglyAbsent = absentIndices.length > 0 ? Math.min(actualAbsents, absentIndices.length) : actualAbsents;
+
+  useEffect(() => {
+    if (actualAbsents === 0) {
+      setFlippedOrder((prev) => (prev.length ? [] : prev));
+      setUnbackedWronglyAbsent(0);
+      return;
+    }
+    if (absentIndices.length > 0) {
+      const valid = new Set(absentIndices);
+      setFlippedOrder((prev) => {
+        const kept = prev.filter((idx) => valid.has(idx)).slice(0, maxWronglyAbsent);
+        if (unbackedWronglyAbsent > 0) {
+          const keptSet = new Set(kept);
+          const extra = absentIndices
+            .filter((idx) => !keptSet.has(idx))
+            .slice(0, Math.min(unbackedWronglyAbsent, maxWronglyAbsent - kept.length));
+          return [...kept, ...extra];
+        }
+        return kept.length === prev.length ? prev : kept;
+      });
+      if (unbackedWronglyAbsent > 0) setUnbackedWronglyAbsent(0);
+    } else {
+      setUnbackedWronglyAbsent((prev) => Math.min(prev, actualAbsents));
+    }
+  }, [actualAbsents, absentIndices, maxWronglyAbsent, unbackedWronglyAbsent]);
+
+  const flippedIndices = useMemo(() => new Set(flippedOrder), [flippedOrder]);
+  const wronglyAbsentCount = absentIndices.length > 0
+    ? Math.min(maxWronglyAbsent, flippedOrder.length)
+    : Math.min(actualAbsents, unbackedWronglyAbsent);
+  const isSimulated = attendCount > 0 || bunkCount > 0 || wronglyAbsentCount > 0;
+
+  const baseSim = simulateAttendance(attInfo.totalPresent, attInfo.totalClasses, 0, 0, target / 100, 99, 0);
+  const sim = simulateAttendance(
+    attInfo.totalPresent,
+    attInfo.totalClasses,
+    attendCount,
+    bunkCount,
+    target / 100,
+    99,
+    wronglyAbsentCount,
+  );
+
+  const handleResetSimulation = useCallback(() => {
+    selectionHaptic();
+    setAttendCount(0);
+    setBunkCount(0);
+    setFlippedOrder([]);
+    setUnbackedWronglyAbsent(0);
+  }, []);
+
+  const handleWronglyAbsentChange = useCallback((next: number) => {
+    const clamped = Math.max(0, Math.min(maxWronglyAbsent, next));
+    if (absentIndices.length === 0) {
+      setUnbackedWronglyAbsent(clamped);
+      return;
+    }
+    setFlippedOrder((prev) => {
+      if (clamped === prev.length) return prev;
+      if (clamped < prev.length) return prev.slice(0, clamped);
+      const flippedSet = new Set(prev);
+      const needed = clamped - prev.length;
+      const toAdd = absentIndices.filter((idx) => !flippedSet.has(idx)).slice(0, needed);
+      return [...prev, ...toAdd];
+    });
+  }, [absentIndices, maxWronglyAbsent]);
+
+  const handleToggleAbsentRow = useCallback((index: number) => {
+    if (!isCalcOpen) return;
+    if (!flippedOrder.includes(index) && flippedOrder.length >= maxWronglyAbsent) return;
+    selectionHaptic();
+    setFlippedOrder((prev) => {
+      if (prev.includes(index)) return prev.filter((i) => i !== index);
+      if (prev.length >= maxWronglyAbsent) return prev;
+      return [...prev, index];
+    });
+  }, [isCalcOpen, flippedOrder, maxWronglyAbsent]);
+
+  const activeMargin = isSimulated ? sim.margin : attInfo.margin;
+  const activeMarginText = formatSheetMargin(activeMargin);
+  const displayPresent = isSimulated ? sim.totalPresent : attInfo.totalPresent;
+  const displayTotal = isSimulated ? sim.totalClasses : attInfo.totalClasses;
+  const displayPct = isSimulated ? sim.pct : attInfo.pct;
+
+  const [announcement, setAnnouncement] = useState("");
+  const mountedSimRef = useRef(false);
+  useEffect(() => {
+    if (!mountedSimRef.current) {
+      mountedSimRef.current = true;
+      return;
+    }
+    const timer = setTimeout(() => {
+      setAnnouncement(isSimulated ? `Simulated attendance ${sim.pct}` : `Attendance ${baseSim.pct}`);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [isSimulated, sim.pct, baseSim.pct]);
 
   const handleClose = useCallback(() => {
     if (closeTimer.current !== null) return;
@@ -348,77 +516,96 @@ export function SubjectDetailSheet({
           </div>
         </div>
 
-        {/* Hero KPI Summary inside Sheet */}
-        <div className="att-sheet-kpi-card">
-          <div className="att-sheet-kpi-main">
-            <div className="att-sheet-score-group">
-              <span className={`att-sheet-score ${attInfo.colorClass}`}>
-                {attInfo.pct}
-              </span>
-              <span className="att-sheet-kpi-label">overall attendance</span>
-            </div>
-            {attInfo.totalClasses > 0 && (
-              <div className="att-sheet-ratio-group">
-                <span className="att-sheet-ratio-val">
-                  <strong>{attInfo.totalPresent}</strong> / {attInfo.totalClasses}
+        {/* Hero KPI + Connected What-If Cluster */}
+        <div className="att-sheet-cluster">
+          <div className="att-sheet-kpi-card">
+            <div className="att-sheet-kpi-hero">
+              <div className="att-sheet-kpi-top">
+                <span className={`att-sheet-score ${isSimulated ? sim.colorClass : attInfo.colorClass}`}>
+                  {displayPct}
                 </span>
-                <span className="att-sheet-ratio-label">{savedBreakdown ? "saved classes attended" : "classes attended"}</span>
+                {isSimulated && (
+                  <button
+                    type="button"
+                    className="att-sim-reset-btn"
+                    onClick={handleResetSimulation}
+                    aria-label="Reset what-if simulation"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+              {displayTotal > 0 && (
+                <div className="att-sheet-ratio-group">
+                  <span className="att-sheet-ratio-val">
+                    <strong>{displayPresent}</strong> / {displayTotal}
+                  </span>
+                  <span className="att-sheet-ratio-label">
+                    {!isSimulated && savedBreakdown ? "saved attended" : "attended"}
+                  </span>
+                  {isSimulated && (
+                    <span className="att-sheet-score-orig">
+                      · was {baseSim.pct}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Interactive Target Selector & Actionable Advice in Same Compact Row */}
+            {attInfo.hasHeldClasses && (
+              <div className="att-target-row">
+                <div className="att-advice-slot">
+                  {activeMarginText && (
+                    <div className={`att-advice-inline ${activeMargin.type}`}>
+                      <span>{activeMarginText}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="segmented-pill-toggle att-target-toggle" role="radiogroup" aria-label="Target percentage">
+                  {targets.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      role="radio"
+                      aria-checked={target === t}
+                      className={`segmented-pill ${target === t ? "active" : ""}`}
+                      onClick={() => { if (target !== t) { selectionHaptic(); setTarget(t); } }}
+                    >
+                      {t}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="sr-only" aria-live="polite" aria-atomic="true">
+              {announcement}
+            </div>
+
+            {/* Empty state when no classes held yet */}
+            {emptyHistory && !detail.loading && !detail.error && (
+              <div className="att-empty-held-card">
+                <span className="att-empty-icon" aria-hidden="true">📋</span>
+                <p>No attendance recorded for this subject.</p>
               </div>
             )}
           </div>
 
-          {/* Interactive Target Selector & Actionable Advice in Same Compact Row */}
-          {attInfo.hasHeldClasses && (
-            <div className="att-target-row">
-              {attInfo.margin.text ? (
-                <div className={`att-advice-inline ${attInfo.margin.type}`}>
-                  <span>{attInfo.margin.text}</span>
-                </div>
-              ) : <div />}
-
-              <div className="segmented-pill-toggle att-target-toggle" role="radiogroup" aria-label="Target percentage">
-                {targets.map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    role="radio"
-                    aria-checked={target === t}
-                    className={`segmented-pill ${target === t ? "active" : ""}`}
-                    onClick={() => { if (target !== t) { selectionHaptic(); setTarget(t); } }}
-                  >
-                    {t}%
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Interactive What-If Simulator (M3 Expressive) */}
+          {/* Connected What-If Simulator (M3 Expressive sliced cluster) */}
           {attInfo.hasHeldClasses && (
             <WhatIfStepper
-              attendCount={sim.attendCount}
-              missCount={sim.missCount}
-              minAttend={sim.minAttend}
-              minMiss={sim.minMiss}
-              onAttendChange={setAttendCount}
-              onMissChange={setMissCount}
-              onReset={() => {
-                setAttendCount(0);
-                setMissCount(0);
-              }}
-              projectedPct={sim.pct}
-              projectedColorClass={sim.colorClass}
-              projectedRatio={{ present: sim.totalPresent, total: sim.totalClasses }}
-              margin={sim.margin}
+              presentCount={attendCount}
+              absentCount={bunkCount}
+              wronglyAbsentCount={wronglyAbsentCount}
+              maxWronglyAbsent={maxWronglyAbsent}
+              onPresentChange={setAttendCount}
+              onAbsentChange={setBunkCount}
+              onWronglyAbsentChange={handleWronglyAbsentChange}
+              isOpen={isCalcOpen}
+              onToggleOpen={() => setIsCalcOpen((prev) => !prev)}
             />
-          )}
-
-          {/* Empty state when no classes held yet */}
-          {emptyHistory && !detail.loading && !detail.error && (
-            <div className="att-empty-held-card">
-              <span className="att-empty-icon" aria-hidden="true">📋</span>
-              <p>No attendance recorded for this subject.</p>
-            </div>
           )}
         </div>
 
@@ -450,7 +637,13 @@ export function SubjectDetailSheet({
           )}
           {activeDetail && !emptyHistory && (
             <div className="att-detail-grid">
-              <CombinedClassLog data={activeDetail} />
+              <CombinedClassLog
+                log={combinedLog}
+                flippedIndices={flippedIndices}
+                isCalculatorOpen={isCalcOpen}
+                canFlipMore={wronglyAbsentCount < maxWronglyAbsent}
+                onToggleAbsent={handleToggleAbsentRow}
+              />
             </div>
           )}
         </div>
