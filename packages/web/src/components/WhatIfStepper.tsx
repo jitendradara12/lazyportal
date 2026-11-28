@@ -102,7 +102,7 @@ function ConnectedStepper({
     <div className="att-cbg">
       <button
         type="button"
-        className="att-cbg-btn is-dec"
+        className="att-cbg-btn"
         aria-label={`Decrease ${label}`}
         aria-disabled={atMin}
         tabIndex={isOpen ? 0 : -1}
@@ -117,7 +117,7 @@ function ConnectedStepper({
 
       <button
         type="button"
-        className="att-cbg-btn is-inc"
+        className="att-cbg-btn"
         aria-label={`Increase ${label}`}
         aria-disabled={atMax}
         tabIndex={isOpen ? 0 : -1}
@@ -247,23 +247,23 @@ export function WhatIfStepper({
               data-active={wronglyAbsentCount > 0 || undefined}
               data-at-max={wronglyAbsentCount >= maxWronglyAbsent || undefined}
             >
-              <div className="att-stepper-meta">
-                <span className="att-stepper-label">Wrongly absent</span>
+              <span className="att-stepper-label">Wrongly absent</span>
+              <div className="att-stepper-card-bottom">
                 <span className="att-stepper-row-val">
                   <TickValue value={wronglyAbsentCount} />
                   {maxWronglyAbsent > 1 && (
                     <span className="att-stepper-limit"> / {maxWronglyAbsent}</span>
                   )}
                 </span>
+                <ConnectedStepper
+                  label="Wrongly absent"
+                  count={wronglyAbsentCount}
+                  onChange={onWronglyAbsentChange}
+                  min={0}
+                  max={maxWronglyAbsent}
+                  isOpen={isOpen}
+                />
               </div>
-              <ConnectedStepper
-                label="Wrongly absent"
-                count={wronglyAbsentCount}
-                onChange={onWronglyAbsentChange}
-                min={0}
-                max={maxWronglyAbsent}
-                isOpen={isOpen}
-              />
             </div>
           )}
         </div>
