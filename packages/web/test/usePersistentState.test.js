@@ -18,6 +18,16 @@ globalThis.localStorage = {
 };
 
 const { resolvePersistentValue, resolvePersistentEventValue, writePersistentValue } = await import("../src/hooks/usePersistentState.ts");
+const { parseAttendanceTargetChoices } = await import("../src/hooks/useDefaultAttendanceTarget.ts");
+
+test("attendance target choice parsing sorts, deduplicates, and rejects invalid ranges", () => {
+  assert.deepEqual(parseAttendanceTargetChoices(["80", "50", "60"]), [50, 60, 80]);
+  assert.deepEqual(parseAttendanceTargetChoices([" 05 ", "60", "80"]), [5, 60, 80]);
+  assert.equal(parseAttendanceTargetChoices(["60", "60", "80"]), null);
+  assert.equal(parseAttendanceTargetChoices(["0", "50", "100"]), null);
+  assert.equal(parseAttendanceTargetChoices(["50", "60"]), null);
+  assert.equal(parseAttendanceTargetChoices(["1e1", "60", "80"]), null);
+});
 
 test("changing the persisted key reads that key instead of carrying over the previous value", () => {
   values.clear();

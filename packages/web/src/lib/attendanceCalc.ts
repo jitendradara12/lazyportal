@@ -155,7 +155,7 @@ export function computeBunkMargin(present: number, total: number, target = 0.70)
   if (total <= 0) return { type: "none", count: 0, text: "" };
   // Calculate in percentage units so targets such as 80% do not introduce
   // 1 - 0.8 rounding errors before ceil/floor at exact class boundaries.
-  const targetPercent = target * 100;
+  const targetPercent = Math.round(target * 10000) / 100;
   // Criteria is strictly debar below 70% (even 69.9% is debarred)
   if (present * 100 < targetPercent * total) {
     const needed = Math.max(1, Math.ceil((targetPercent * total - present * 100) / (100 - targetPercent)));

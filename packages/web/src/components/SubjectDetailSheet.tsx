@@ -18,7 +18,7 @@ import {
 } from "../lib/portalSchedule";
 import { WhatIfStepper } from "./WhatIfStepper";
 import { BackScope, useAppBack } from "../hooks/useAppBack";
-import { ATTENDANCE_TARGETS, useDefaultAttendanceTarget, type AttendanceTarget } from "../hooks/useDefaultAttendanceTarget";
+import { useAttendanceTargets, useDefaultAttendanceTarget } from "../hooks/useDefaultAttendanceTarget";
 import { selectionHaptic } from "../lib/nativeInteractions";
 import { getSessionStatus, onSessionStatus } from "../lib/portal";
 import {
@@ -207,8 +207,9 @@ export function SubjectDetailSheet({
   const [isDragging, setIsDragging] = useState(false);
   const drag = useRef<{ pointerId: number; startY: number; startedAt: number } | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [targets] = useAttendanceTargets();
   const [defaultTarget] = useDefaultAttendanceTarget();
-  const [target, setTarget] = useState<AttendanceTarget>(defaultTarget);
+  const [target, setTarget] = useState(defaultTarget);
   const [attendCount, setAttendCount] = useState(0);
   const [missCount, setMissCount] = useState(0);
   const [sessionStatus, setSessionStatus] = useState(getSessionStatus);
@@ -376,7 +377,7 @@ export function SubjectDetailSheet({
               ) : <div />}
 
               <div className="segmented-pill-toggle att-target-toggle" role="radiogroup" aria-label="Target percentage">
-                {ATTENDANCE_TARGETS.map((t) => (
+                {targets.map((t) => (
                   <button
                     key={t}
                     type="button"

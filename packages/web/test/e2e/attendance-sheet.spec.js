@@ -177,6 +177,46 @@ test("More saves the default target across reloads and calculator overrides", as
   }
 });
 
+test("More edits the three attendance target choices across reloads and attendance views", async ({ page }) => {
+  await page.getByRole("button", { name: "Close subject details" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.goto("/#more");
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.getByRole("button", { name: "Edit target choices", exact: true }).click();
+  await page.getByRole("textbox", { name: "Target choice 1", exact: true }).fill("60");
+  await page.getByRole("textbox", { name: "Target choice 2", exact: true }).fill("60");
+  await page.getByRole("button", { name: "Save target choices", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("unique");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await page.getByRole("textbox", { name: "Target choice 1", exact: true }).fill("50");
+  await page.getByRole("textbox", { name: "Target choice 2", exact: true }).fill("60");
+  await page.getByRole("textbox", { name: "Target choice 3", exact: true }).fill("80");
+  await page.getByRole("button", { name: "Save target choices", exact: true }).click();
+
+  const preference = page.getByRole("radiogroup", { name: "Default attendance target", exact: true });
+  for (const t of [50, 60, 80]) {
+    await expect(preference.getByRole("radio", { name: `${t}%`, exact: true })).toBeVisible();
+  }
+  await expect(preference.getByRole("radio", { name: "50%", exact: true })).toBeChecked();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await page.reload();
+  await expect(preference.getByRole("radio", { name: "50%", exact: true })).toBeChecked();
+
+  await page.goto("/#attendance");
+  await page.getByRole("button", { name: "Attendance target 50%. Change", exact: true }).click();
+  const fabOptions = page.getByRole("radiogroup", { name: "Attendance target", exact: true });
+  await expect(fabOptions.getByRole("radio", { name: "60%", exact: true })).toBeVisible();
+  await fabOptions.getByRole("radio", { name: "60%", exact: true }).click();
+
+  await page.getByRole("button", { name: /Test Subject, .*attendance/i }).click();
+  const calculator = page.getByRole("radiogroup", { name: "Target percentage", exact: true });
+  await expect(calculator.getByRole("radio", { name: "50%", exact: true })).toBeVisible();
+  await expect(calculator.getByRole("radio", { name: "60%", exact: true })).toBeChecked();
+});
+
 test("Discreet mode neutralizes attendance overview, advice and class history", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.getByRole("button", { name: "Close subject details" }).click();

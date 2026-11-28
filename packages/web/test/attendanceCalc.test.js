@@ -514,3 +514,9 @@ test("simulateAttendance supports negative adjustments for past edits and clamps
   assert.equal(noAbsent.totalPresent, 28);
   assert.equal(noAbsent.totalClasses, 28);
 });
+
+test("computeBunkMargin handles custom targets without binary float boundary errors", () => {
+  assert.deepEqual(computeBunkMargin(11, 20, 0.55), { type: "bunk", count: 0, text: "Cannot bunk more" });
+  assert.deepEqual(computeBunkMargin(12, 20, 0.60), { type: "bunk", count: 0, text: "Cannot bunk more" });
+  assert.deepEqual(computeBunkMargin(10, 20, 0.60), { type: "attend", count: 5, text: "Need 5 classes" });
+});

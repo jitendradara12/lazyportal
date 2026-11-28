@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ATTENDANCE_TARGETS, useDefaultAttendanceTarget } from "../hooks/useDefaultAttendanceTarget";
+import { useAttendanceTargets, useDefaultAttendanceTarget } from "../hooks/useDefaultAttendanceTarget";
 import { useAppBack } from "../hooks/useAppBack";
 
 /** Small floating control: shows the attendance target, expands to pick another. */
 export function TargetFab() {
+  const [targets] = useAttendanceTargets();
   const [target, setTarget] = useDefaultAttendanceTarget();
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -56,9 +57,9 @@ export function TargetFab() {
     <div className="target-fab" ref={root} data-open={open ? "" : undefined}
       onBlur={(event) => { if (open && !event.currentTarget.contains(event.relatedTarget)) close(); }}>
       {open ? (
-        <div className={`target-fab-options ${closing ? "is-closing" : ""}`} role="radiogroup" aria-label="Attendance target" style={{ "--i": ATTENDANCE_TARGETS.indexOf(target) } as CSSProperties}>
+        <div className={`target-fab-options ${closing ? "is-closing" : ""}`} role="radiogroup" aria-label="Attendance target" style={{ "--i": targets.indexOf(target) } as CSSProperties}>
           <span className="target-fab-thumb" aria-hidden="true" />
-          {ATTENDANCE_TARGETS.map((t) => (
+          {targets.map((t) => (
             <button
               key={t}
               type="button"
