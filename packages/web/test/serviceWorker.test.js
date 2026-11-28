@@ -40,11 +40,11 @@ function worker({ network = async () => new Response("fresh"), failWrites = fals
       listeners.get("install")({ waitUntil(promise) { lifetime.push(promise); } });
       await Promise.all(lifetime);
     },
-    dispatch(path, { mode = "cors", method = "GET" } = {}) {
+    dispatch(path, { mode = "cors", method = "GET", cache } = {}) {
       const lifetime = [];
       let response;
       listeners.get("fetch")({
-        request: { url: key(path), mode, method },
+        request: { url: key(path), mode, method, cache },
         respondWith(promise) { response = Promise.resolve(promise); },
         waitUntil(promise) { lifetime.push(promise); },
       });
@@ -139,13 +139,20 @@ test("failed network responses are not saved as successful assets", async () => 
   assert.equal(await sw.read(path), undefined);
 });
 
-test("API traffic and non-GET requests bypass the service worker", () => {
+test("API traffic, /download redirect, and non-GET requests bypass the service worker", () => {
   const sw = worker();
-  for (const [path, method] of [["/api/token/getcaptcha", "GET"], ["/api/attendance", "POST"], ["/icon.svg", "HEAD"], ["/assets/index-Abcd1234.js", "POST"]]) {
-    assert.equal(sw.dispatch(path, { method }).response, undefined);
+  sw.seed("/", "cached shell");
+  for (const [path, method, mode] of [
+    ["/api/token/getcaptcha", "GET", "cors"],
+    ["/api/attendance", "POST", "cors"],
+    ["/download", "GET", "navigate"],
+    ["/icon.svg", "HEAD", "cors"],
+    ["/assets/index-Abcd1234.js", "POST", "cors"],
+  ]) {
+    assert.equal(sw.dispatch(path, { method, mode }).response, undefined);
   }
   assert.equal(sw.calls.length, 0);
-  assert.equal(sw.entries.size, 0);
+  assert.equal(sw.entries.size, 1);
 });
 
 test("offline cache misses return a network error rather than an invalid undefined response", async () => {
@@ -189,6 +196,20 @@ test("a navigation answered by the network cancels its patience timer", async ()
   assert.equal(await (await event.response).text(), "fresh");
   await event.settled();
   assert.ok(sw.timers.every((timer) => timer.cleared));
+});
+
+test("reload navigations wait for the fresh shell instead of racing the patience timer", async () => {
+  let finish;
+  const sw = worker({ network: () => new Promise((resolve) => { finish = resolve; }) });
+  sw.seed("/", "old shell");
+  const event = sw.dispatch("/", { mode: "navigate", cache: "reload" });
+  await sw.elapse();
+  let answered = false;
+  event.response.then(() => { answered = true; });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(answered, false);
+  finish(new Response("new shell"));
+  assert.equal(await (await event.response).text(), "new shell");
 });
 
 test("install precaches the app shell so a first-visit offline launch still opens", async () => {

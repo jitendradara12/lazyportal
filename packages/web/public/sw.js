@@ -33,8 +33,8 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
 
-  // Never cache API proxy traffic - live portal calls only
-  if (url.pathname.startsWith("/api") || event.request.method !== "GET") {
+  // Never intercept API proxy traffic, external redirects (/download), or non-GET requests
+  if (url.pathname.startsWith("/api") || url.pathname === "/download" || event.request.method !== "GET") {
     return;
   }
 
@@ -60,10 +60,12 @@ self.addEventListener("fetch", (event) => {
         clearTimeout(timer);
         resolve(response);
       };
-      const timer = setTimeout(async () => {
-        const shell = await cachedShell().catch(() => undefined);
-        if (shell) finish(shell);
-      }, NAVIGATION_PATIENCE_MS);
+      const timer = event.request.cache === "reload"
+        ? undefined
+        : setTimeout(async () => {
+            const shell = await cachedShell().catch(() => undefined);
+            if (shell) finish(shell);
+          }, NAVIGATION_PATIENCE_MS);
       network.then(
         async (response) => {
           if (response && response.ok && !response.redirected) {
