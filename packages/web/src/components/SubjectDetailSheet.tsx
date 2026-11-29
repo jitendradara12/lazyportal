@@ -89,23 +89,46 @@ function buildCombinedClassLog(data: Record<string, unknown> | null | undefined)
   };
 }
 
+function ClassSkeletonRow() {
+  return (
+    <div className="att-log-skeleton-row" aria-hidden="true">
+      <div className="att-log-skeleton-info">
+        <span className="att-log-skeleton-bone is-date" />
+        <span className="att-log-skeleton-bone is-tag" />
+      </div>
+      <span className="att-log-skeleton-bone is-pill" />
+    </div>
+  );
+}
+
 export function CombinedClassLog({
   log,
   flippedIndices,
   isCalculatorOpen = false,
   canFlipMore = true,
   onToggleAbsent,
+  isUpdating = false,
 }: {
   log: CombinedClassLogData;
   flippedIndices?: Set<number>;
   isCalculatorOpen?: boolean;
   canFlipMore?: boolean;
   onToggleAbsent?: (index: number) => void;
+  isUpdating?: boolean;
 }) {
   const [filter, setFilter] = useState<"all" | "absent" | "present">("all");
   const { total, attended, absent, allClasses } = log;
 
   if (total === 0 && allClasses.length === 0) {
+    if (isUpdating) {
+      return (
+        <div className="att-comp-box" onClick={(e) => e.stopPropagation()}>
+          <div className="att-log-list" aria-hidden="true">
+            <ClassSkeletonRow />
+          </div>
+        </div>
+      );
+    }
     return <p className="muted">No class records available.</p>;
   }
 
@@ -146,6 +169,7 @@ export function CombinedClassLog({
           </div>
 
           <div className="att-log-list" role="list">
+            {isUpdating && filter === "all" && <ClassSkeletonRow />}
             {filtered.map((c) => {
               const isFlipped = !c.isAttended && Boolean(flippedIndices?.has(c.index));
               const canToggle = !c.isAttended && isCalculatorOpen && Boolean(onToggleAbsent) && (isFlipped || canFlipMore);
@@ -316,6 +340,8 @@ export function SubjectDetailSheet({
   const emptyHistory = !attInfo.hasHeldClasses && attInfo.pctNum === null && isSubjectDetailComplete(row, activeDetail);
 
   const combinedLog = useMemo(() => buildCombinedClassLog(activeDetail), [activeDetail]);
+  const isUpdating = detail.loading || detail.refreshing;
+
   const absentIndices = useMemo(
     () => combinedLog.allClasses.filter((c) => !c.isAttended).map((c) => c.index),
     [combinedLog],
@@ -615,22 +641,20 @@ export function SubjectDetailSheet({
 
         {/* Detailed Class History Log */}
         <div className="att-sheet-history-section">
-          {(detail.loading || detail.refreshing) && (
+          {isUpdating && (
             <>
-              <p className="muted" role="status">
-                {sessionStatus === "recovering" ? "Reconnecting to JUET's portal…"
-                  : slow ? SLOW_PORTAL_MESSAGE
-                  : activeDetail ? "Updating breakdown…" : "Loading class breakdown…"}
+              <p className="att-breakdown-status" role="status">
+                <span className="att-status-spinner" aria-hidden="true" />
+                <span className="att-breakdown-status-text">
+                  {sessionStatus === "recovering" ? "Reconnecting to JUET's portal…"
+                    : slow ? SLOW_PORTAL_MESSAGE
+                    : activeDetail ? "Updating breakdown…" : "Loading class breakdown…"}
+                </span>
               </p>
               {!activeDetail && (
-                <div className="m3-skeleton-list" aria-hidden="true">
+                <div className="att-log-list is-cold-skeleton" aria-hidden="true">
                   {[0, 1, 2, 3].map((i) => (
-                    <div key={i} className="m3-skeleton-row is-compact">
-                      <div className="m3-skeleton-main">
-                        <span className="m3-skeleton-bar is-title" style={{ width: `${56 - (i % 2) * 12}%` }} />
-                      </div>
-                      <span className="m3-skeleton-pill" />
-                    </div>
+                    <ClassSkeletonRow key={i} />
                   ))}
                 </div>
               )}
@@ -647,6 +671,7 @@ export function SubjectDetailSheet({
                 isCalculatorOpen={isCalcOpen}
                 canFlipMore={wronglyAbsentCount < maxWronglyAbsent}
                 onToggleAbsent={handleToggleAbsentRow}
+                isUpdating={isUpdating}
               />
             </div>
           )}

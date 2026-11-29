@@ -34,7 +34,7 @@ globalThis.window = {
 };
 const session = { username: "test-student", instituteid: "test-campus", token: "test-token" };
 const semester = { registrationid: "sem1", registrationcode: "2026ODDSEM" };
-let server, MarksSection, ExamsSection, FacultySection, groupCoursesAndFaculty, MorePage, AttendancePage, SubjectDetailSheet, sessionCacheKey, client, store, savedCredentials, cancelSessionRecovery, getSessionStatus, setSessionStatus, classifySectionError, fetchAutosolvedCaptcha, MAX_AUTOSOLVE_ATTEMPTS, MAX_CAPTCHA_FETCH_ATTEMPTS;
+let server, MarksSection, ExamsSection, FacultySection, groupCoursesAndFaculty, MorePage, AttendancePage, SubjectDetailSheet, CombinedClassLog, sessionCacheKey, client, store, savedCredentials, cancelSessionRecovery, getSessionStatus, setSessionStatus, classifySectionError, fetchAutosolvedCaptcha, MAX_AUTOSOLVE_ATTEMPTS, MAX_CAPTCHA_FETCH_ATTEMPTS;
 let invalidateCacheGeneration, pauseAttendanceSync, readAttendanceOverview, syncAttendanceDetails, runManualAttendanceRefresh, getCached, refreshSubjectDetail, computeSubjectRowChecksum;
 let activeFetch = null;
 const realFetch = globalThis.fetch;
@@ -51,7 +51,7 @@ before(async () => {
   ({ FacultySection, groupCoursesAndFaculty } = await server.ssrLoadModule("/src/sections/faculty.tsx"));
   ({ MorePage } = await server.ssrLoadModule("/src/pages/MorePage.tsx"));
   ({ AttendancePage } = await server.ssrLoadModule("/src/pages/AttendancePage.tsx"));
-  ({ SubjectDetailSheet } = await server.ssrLoadModule("/src/components/SubjectDetailSheet.tsx"));
+  ({ SubjectDetailSheet, CombinedClassLog } = await server.ssrLoadModule("/src/components/SubjectDetailSheet.tsx"));
   ({ classifySectionError } = await server.ssrLoadModule("/src/components/DataViews.tsx"));
   ({ sessionCacheKey } = await server.ssrLoadModule("/src/hooks/useFeature.ts"));
   ({ client, store, savedCredentials, cancelSessionRecovery, getSessionStatus, setSessionStatus } = await server.ssrLoadModule("/src/lib/portal.ts"));
@@ -1092,6 +1092,42 @@ test("HTTP 504 during portal onRefresh stops without retry amplification or sess
     store.clear();
     setSessionStatus("authenticated");
   }
+});
+
+test("SubjectDetailSheet cold loading renders animated status and 4 class skeleton rows, while updating CombinedClassLog places 1 skeleton row above saved classes", () => {
+  const row = { subjectid: "cold-skel", subjectcode: "Materials Science(PH304)", Lsubjectcomponentid: "l1", Lpercentage: 93.2 };
+  const coldHtml = renderToStaticMarkup(createElement(SubjectDetailSheet, {
+    session, row, ...semester, onClose() {}, onLogout() {},
+  }));
+  assert.match(coldHtml, /class="att-breakdown-status" role="status"/);
+  assert.match(coldHtml, /Loading class breakdown…/);
+  assert.match(coldHtml, /class="att-log-list is-cold-skeleton"/);
+  assert.equal((coldHtml.match(/class="att-log-skeleton-row"/g) ?? []).length, 4);
+
+  const updatingHtml = renderToStaticMarkup(createElement(CombinedClassLog, {
+    log: {
+      total: 2,
+      attended: 1,
+      absent: 1,
+      allClasses: [
+        { datetime: "26/11/2026 02:00 PM", isAttended: true, type: "L", index: 0 },
+        { datetime: "24/11/2026 12:00 PM", isAttended: false, type: "L", index: 1 },
+      ],
+    },
+    isUpdating: true,
+  }));
+  assert.equal((updatingHtml.match(/class="att-log-skeleton-row"/g) ?? []).length, 1);
+  assert.ok(
+    updatingHtml.indexOf('class="att-log-skeleton-row"') < updatingHtml.indexOf('class="att-log-row '),
+    "single pending skeleton row must appear before the first saved class row",
+  );
+
+  const emptyUpdatingHtml = renderToStaticMarkup(createElement(CombinedClassLog, {
+    log: { total: 0, attended: 0, absent: 0, allClasses: [] },
+    isUpdating: true,
+  }));
+  assert.equal((emptyUpdatingHtml.match(/class="att-log-skeleton-row"/g) ?? []).length, 1);
+  assert.doesNotMatch(emptyUpdatingHtml, /No class records available\./);
 });
 
 
