@@ -1,11 +1,10 @@
-// Hides baseUrl, AES body encryption, Auth+LocalName headers, error mapping,
+// Hides baseUrl, Auth+LocalName headers, error mapping,
 // and transparent session refresh: a 401 triggers one shared refresh + retry,
 // so callers only see SessionExpiredError when refresh truly fails.
-// post = AES-encrypted JSON body. postRaw = plain JSON body (attendance LOV,
-// token refresh are the live unencrypted callers).
-// getPublic = auth-free GET; getReport = authenticated PDF GET.
+// post / postRaw = plain JSON body; getPublic = auth-free GET;
+// getReport = authenticated PDF GET.
 
-import { encrypt, makeLocalName } from "./crypto.js";
+import { makeLocalName } from "./crypto.js";
 import { toPortalError, SessionExpiredError, PortalError } from "./errors.js";
 
 const DEFAULT_REFRESH_TIMEOUT_MS = 90_000;
@@ -421,6 +420,15 @@ export function createClient({
     return handle(response, sent, opts);
   }
 
+  function postJson(endpoint, payloadObj, opts = {}) {
+    return dispatch(endpoint, async () => ({
+      method: "POST",
+      headers: await headers(),
+      body: JSON.stringify(payloadObj),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    }), opts);
+  }
+
   return {
     /** Authenticated report GET, with the same session recovery as JSON reads. */
     getReport(endpoint, opts = {}) {
@@ -430,24 +438,11 @@ export function createClient({
       }), { ...opts, responseType: "pdf" });
     },
     post(endpoint, payloadObj, opts = {}) {
-      return dispatch(endpoint, async () => {
-        const ts = now();
-        return {
-          method: "POST",
-          headers: await headers(ts),
-          body: await encrypt(JSON.stringify(payloadObj), { now: ts }),
-          ...(opts.signal ? { signal: opts.signal } : {}),
-        };
-      }, opts);
+      return postJson(endpoint, payloadObj, opts);
     },
-    /** Raw POST: same headers, plain JSON body (some endpoints take unencrypted JSON). */
+    /** Raw POST: alias of `post` kept for callers/mocks that distinguish unencrypted posts. */
     postRaw(endpoint, payloadObj, opts = {}) {
-      return dispatch(endpoint, async () => ({
-        method: "POST",
-        headers: await headers(),
-        body: JSON.stringify(payloadObj),
-        ...(opts.signal ? { signal: opts.signal } : {}),
-      }), opts);
+      return postJson(endpoint, payloadObj, opts);
     },
     /** Public GET: no Auth/LocalName/Content-Type, so no CORS preflight.
      * Use for unauthenticated endpoints (captcha, logo, marquee).

@@ -31,7 +31,7 @@ describe("client", () => {
     assert.equal(requests[1].method, "GET");
     assert.ok(requests[1].headers.LocalName);
   });
-  it("encrypts body and sends Auth+LocalName", async () => {
+  it("sends plain JSON body and Auth+LocalName", async () => {
     let seen;
     const fetchImpl = mockFetch(async (url, init) => {
       seen = { url, init };
@@ -47,11 +47,11 @@ describe("client", () => {
     assert.match(seen.url, /getmenulist/);
     assert.equal(seen.init.headers.Authorization, "Bearer tok123");
     assert.ok(seen.init.headers.LocalName.length > 10);
-    const body = JSON.parse(await decrypt(seen.init.body, { now: NOW }));
+    const body = JSON.parse(seen.init.body);
     assert.equal(body.userid, "u1");
   });
 
-  it("uses a single clock reading for LocalName and encrypted body across IST midnight", async () => {
+  it("uses a single clock reading for LocalName across IST midnight", async () => {
     const beforeMidnightIst = new Date("2026-09-28T18:29:59.999Z");
     const afterMidnightIst = new Date("2026-09-28T18:30:00.001Z");
     let nowCalls = 0;
@@ -69,7 +69,7 @@ describe("client", () => {
     assert.equal(nowCalls, 1);
     const localPlain = await decrypt(seen.headers.LocalName, { now: beforeMidnightIst });
     assert.equal(localPlain.length, 16);
-    const body = JSON.parse(await decrypt(seen.body, { now: beforeMidnightIst }));
+    const body = JSON.parse(seen.body);
     assert.equal(body.userid, "u1");
   });
 

@@ -6,7 +6,6 @@ import { featurePostEndpoints, marksReportEndpoints } from "../src/features.js";
 import { officialPortalPolicy } from "../src/officialPortal.js";
 import { createClient } from "../src/client.js";
 import { fetchCaptcha, login, refreshSession } from "../src/auth.js";
-import { decrypt } from "../src/crypto.js";
 
 const baseUrl = "https://app.test/api";
 const path = "/StudentClassAttendance/getstudentattendancedetail";
@@ -97,12 +96,12 @@ test("failed or malformed capability discovery selects proxy before dispatch and
   }
 });
 
-test("native transport preserves opaque encrypted bytes/headers, Unicode responses and HTTP status", async () => {
+test("native transport preserves JSON body/headers, Unicode responses and HTTP status", async () => {
   const s = setup();
   const client = createClient({ baseUrl, fetchImpl: s.fetch, getToken: () => "token", now });
   const body = await client.post(path, { instituteid: "i1" });
   assert.equal(body.response.name, "विद्यार्थी");
-  assert.deepEqual(JSON.parse(await decrypt(s.requests[0].body, { now: now() })), { instituteid: "i1" });
+  assert.deepEqual(JSON.parse(s.requests[0].body), { instituteid: "i1" });
   assert.equal(s.requests[0].headers.authorization, "Bearer token");
   assert.equal(s.requests[0].headers["content-type"], "application/json");
   assert.ok(s.requests[0].headers.localname);
@@ -136,7 +135,13 @@ test("login, captcha and concurrent session recovery use native networking", asy
   const captcha = await fetchCaptcha(client);
   const session = await login(client, { username: "test", password: "secret", captchaText: "ABCDE", captcha });
   assert.equal(session.token, "fresh");
-  assert.ok(!s.requests[2].body.includes("secret"));
+  assert.deepEqual(JSON.parse(s.requests[2].body), {
+    otppwd: "otp",
+    username: "TEST",
+    passwordotpvalue: "secret",
+    Modulename: "STUDENTMODULE",
+    random: "random",
+  });
   const results = await Promise.all([client.post(path, {}), client.post(path, {})]);
   assert.ok(results.every((body) => body.response.ok));
   assert.equal(refreshes, 1);

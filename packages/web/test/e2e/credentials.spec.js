@@ -1,5 +1,4 @@
 import { test, expect } from "@playwright/test";
-import { decrypt } from "../../../core/src/crypto.js";
 import { mockPortal, waitForLogin } from "./helpers.js";
 
 const account = { username: "test-student", usertype: "S" };
@@ -35,7 +34,7 @@ async function mockLogin(page, { reject = false } = {}) {
     json: { status: { responseStatus: "Success" }, response: { random: "fixture", otppwd: "fixture" } },
   }));
   await page.route("**/api/token/generatewebtoken", async (route) => {
-    submitted.push(JSON.parse(await decrypt(route.request().postData())).passwordotpvalue);
+    submitted.push(JSON.parse(route.request().postData()).passwordotpvalue);
     await route.fulfill({
       json: reject
         ? { status: { responseStatus: "Failure", errors: ["Wrong password"] } }

@@ -1,5 +1,4 @@
 import { test, expect } from "@playwright/test";
-import { decrypt } from "../../../core/src/crypto.js";
 import { mockPortal, SESSION } from "./helpers.js";
 import { fileURLToPath } from "node:url";
 
@@ -21,7 +20,7 @@ async function setup(page) {
     }
     const path = new URL(route.request().url()).pathname.split("/").pop();
     const payload = route.request().postData();
-    calls.push({ path, body: payload ? JSON.parse(await decrypt(payload)) : null });
+    calls.push({ path, body: payload ? JSON.parse(payload) : null });
     const responses = {
       "getsemestercode-exammarks": { semestercode: semesters },
       "getstudent-exammarks": { viewmarksbystudent: [{ ...marksRow, subjectdesc: "Updated subject" }] },
@@ -149,7 +148,7 @@ test("past marks refresh only the selected semester and failed refresh keeps cac
   await page.getByRole("combobox", { name: "Select semester" }).selectOption("past");
   await expect(page.getByText("Past Subject", { exact: true })).toBeVisible();
   await page.route("**/api/studentsexamview/getstudent-exammarks", async (route) => {
-    calls.push({ path: "getstudent-exammarks", body: JSON.parse(await decrypt(route.request().postData())) });
+    calls.push({ path: "getstudent-exammarks", body: JSON.parse(route.request().postData()) });
     await route.fulfill({ status: 503, body: "Unavailable" });
   });
   await refresh(page, "Refresh marks");

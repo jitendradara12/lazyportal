@@ -1,5 +1,4 @@
 import { test, expect } from "@playwright/test";
-import { decrypt } from "../../../core/src/crypto.js";
 import { mockPortal, SESSION } from "./helpers.js";
 import { fileURLToPath } from "node:url";
 
@@ -206,7 +205,7 @@ test("stale 1-semester marks cache from a prior portal day revalidates and revea
     },
   }));
   await page.route("**/api/studentsexamview/getstudent-exammarks", async (route) => {
-    const body = JSON.parse(await decrypt(route.request().postData()));
+    const body = JSON.parse(route.request().postData());
     const rows = body.registrationid === "past"
       ? [{ subjectcode: "CS109", subjectdesc: "COMPUTER NETWORKS", eventcode: "TEST-1", obtainedmarks: 10, fullmarks: 15 }]
       : [{ subjectcode: "CS303", subjectdesc: "ARTIFICIAL INTELLIGENCE", eventcode: "TEST-2", obtainedmarks: 13, fullmarks: 25 }];
@@ -250,7 +249,7 @@ test("semester selector still appears and switches to past semester when latest 
     },
   }));
   await page.route("**/api/studentsexamview/getstudent-exammarks", async (route) => {
-    const body = JSON.parse(await decrypt(route.request().postData()));
+    const body = JSON.parse(route.request().postData());
     if (body.registrationid === "current") {
       return route.fulfill({ status: 503, body: "Unavailable" });
     }
@@ -674,7 +673,7 @@ test("refresh reconciles newly published S5 over active S5 forecast and loads re
   await page.route("**/api/studentsgpacgpa/**", async (route) => {
     const endpoint = new URL(route.request().url()).pathname.split("/").pop();
     const payload = route.request().postData();
-    const body = payload ? JSON.parse(await decrypt(payload)) : null;
+    const body = payload ? JSON.parse(payload) : null;
     if (endpoint === "loadData") {
       return route.fulfill({ json: { status: { responseStatus: "Success" }, response: { studentInfo: [{ studentid: "12345", name: "Test Student", enrollmentno: "241B123", stynumber: 5 }] } } });
     }
@@ -747,7 +746,7 @@ test("refresh from empty portal state prunes superseded S1 forecast while keepin
   await page.route("**/api/studentsgpacgpa/**", async (route) => {
     const endpoint = new URL(route.request().url()).pathname.split("/").pop();
     const payload = route.request().postData();
-    const body = payload ? JSON.parse(await decrypt(payload)) : null;
+    const body = payload ? JSON.parse(payload) : null;
     if (endpoint === "loadData") {
       return route.fulfill({ json: { status: { responseStatus: "Success" }, response: { studentInfo: [{ studentid: "12345", name: "Test Student", enrollmentno: "241B123", stynumber: 4 }] } } });
     }

@@ -1,6 +1,6 @@
 // Feature modules: one async function per portal read. Each takes (client,
 // session, params?) and returns plain data. No crypto here — client.post
-// encrypts, client.postRaw sends plain JSON (see client.js header for which).
+// and client.postRaw send plain JSON.
 
 import { PortalError } from "./errors.js";
 import { mergeMarkRows, parseMarksReport } from "./marks.js";

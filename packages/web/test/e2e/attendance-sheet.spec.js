@@ -1,6 +1,5 @@
 import { test, expect } from "@playwright/test";
 import { computeSubjectRowChecksum } from "../../src/lib/portalSchedule.ts";
-import { decrypt } from "../../../core/src/crypto.js";
 import { mockPortal, SESSION } from "./helpers.js";
 
 test.beforeEach(async ({ page }) => {
@@ -503,7 +502,7 @@ test("retrying a failed tutorial preserves saved history and reuses its successf
   const firstTutorial = new Promise((resolve) => { releaseTutorial = resolve; });
   const record = (present) => ({ present, datetime: "28/10/2026 09:00 AM" });
   await page.route("**/api/**/getstudentsubjectpersentage", async (route) => {
-    const payload = JSON.parse(await decrypt(route.request().postData()));
+    const payload = JSON.parse(route.request().postData());
     const lecture = payload.cmpidkey[0].subjectcomponentid === "lecture";
     if (lecture) lectureReads++;
     else tutorialReads++;
@@ -549,7 +548,7 @@ test("a cold history shows its completed lecture while the tutorial is still loa
   const tutorial = new Promise(resolve => { releaseTutorial = resolve; });
   const reads = [];
   await page.route("**/api/**/getstudentsubjectpersentage", async route => {
-    const payload = JSON.parse(await decrypt(route.request().postData()));
+    const payload = JSON.parse(route.request().postData());
     const component = payload.cmpidkey[0].subjectcomponentid;
     reads.push(component);
     if (component === "tutorial") await tutorial;
@@ -626,7 +625,7 @@ test("proxy mode skips background caching for other subjects and fetches them on
   const first = new Promise(resolve => { releaseFirst = resolve; });
   const reads = [];
   await page.route("**/api/**/getstudentsubjectpersentage", async route => {
-    const payload = JSON.parse(await decrypt(route.request().postData()));
+    const payload = JSON.parse(route.request().postData());
     reads.push(payload.subjectid);
     if (payload.subjectid === "subject1") await first;
     await route.fulfill({ json: { response: { summary: [{ present: "Y", datetime: "28/10/2026 09:00 AM" }] } } });

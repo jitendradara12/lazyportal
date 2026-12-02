@@ -2,7 +2,6 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import sharp from "sharp";
-import { decrypt } from "../../../core/src/crypto.js";
 import { mockPortal, SESSION } from "./helpers.js";
 
 const pixels = gunzipSync(readFileSync(new URL("../../../core/test/fixtures/captcha/pixels.rgba.gz", import.meta.url)));
@@ -18,7 +17,7 @@ async function setup(page, { reject = 0, passwordError = false } = {}) {
   const submitted = [];
   await page.route("**/api/token/getcaptcha", route => route.fulfill({ json: response(images[Math.min(fetched++, 1)]) }));
   await page.route("**/api/token/pretoken-check", async route => {
-    submitted.push(JSON.parse(await decrypt(route.request().postData())).captcha);
+    submitted.push(JSON.parse(route.request().postData()).captcha);
     await route.fulfill({ json: submitted.length <= reject
       ? { status: { responseStatus: "Failure", errors: ["Invalid captcha submitted."] } }
       : { status: { responseStatus: "Success" }, response: { random: "fixture", otppwd: "fixture" } } });
