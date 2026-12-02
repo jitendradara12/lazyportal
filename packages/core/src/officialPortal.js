@@ -3,6 +3,8 @@
 import { encrypt } from "./crypto.js";
 import { officialPortalRuntime } from "./officialPortalRuntime.js";
 
+export const OFFICIAL_USER_DETAILS_ENDPOINT = "/commoninfocontroller/getUserDetails";
+
 export const officialPortalPolicy = Object.freeze({
   version: 1,
   origin: "https://official.lazyportal.invalid",
@@ -19,6 +21,7 @@ export const officialPortalPolicy = Object.freeze({
   // heuristics: even an innocent-looking future endpoint must be reviewed.
   post: [
     "/clxuser/getmenulist",
+    OFFICIAL_USER_DETAILS_ENDPOINT,
     "/feedbackformcontroller/getCreadits",
     "/feedbackformcontroller/getDataForFeedback",
     "/onlinefeepayment/getmyactivefeeevents",
@@ -85,7 +88,7 @@ export const officialPortalPolicy = Object.freeze({
 
 /** Prepare only the official app's known storage keys. Never hand off passwords,
  * remembered credentials, or the rest of Lazyportal's localStorage. */
-export async function prepareOfficialPortal(session, { now = new Date() } = {}) {
+export async function prepareOfficialPortal(session, { now = new Date(), allowUserDetailsFallback = false } = {}) {
   if (!session?.token || !session?.userid || !session?.instituteid) {
     throw new Error("Reconnect to your account before opening the official portal.");
   }
@@ -104,7 +107,7 @@ export async function prepareOfficialPortal(session, { now = new Date() } = {}) 
     // Fail closed on encryption failure. Sending the raw bypass is not valid.
     bypassValue: bypass == null || bypass === "" ? "" : await encrypt(str(bypass), { now }),
   };
-  const config = { ...officialPortalPolicy, storage };
+  const config = { ...officialPortalPolicy, storage, fallbackUserDetails: Boolean(allowUserDetailsFallback) };
   // The bootstrap goes inside an HTML script, including student-provided names.
   const json = JSON.stringify(config).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   return { version: officialPortalPolicy.version, bootstrap: `(${officialPortalRuntime.toString()})(${json});` };

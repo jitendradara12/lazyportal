@@ -10,6 +10,7 @@
   },
   "post": [
     "/clxuser/getmenulist",
+    "/commoninfocontroller/getUserDetails",
     "/feedbackformcontroller/getCreadits",
     "/feedbackformcontroller/getDataForFeedback",
     "/onlinefeepayment/getmyactivefeeevents",

@@ -63,6 +63,15 @@ export function officialPortalRuntime(config) {
   };
   const request = (url, method, headers, body, signal) => new Promise((resolve, reject) => {
     const path = apiPath(url);
+    if (method === "POST" && path === "/commoninfocontroller/getUserDetails" && config.fallbackUserDetails) {
+      // Older APKs pin an official-portal policy without getUserDetails; answer
+      // from the session userid already handed off so the sidebar can load.
+      resolve(new Response(JSON.stringify({
+        status: { responseStatus: "Success" },
+        response: { sUserid: config.storage.userid },
+      }), { status: 200, headers: { "content-type": "application/json" } }));
+      return;
+    }
     const allowed = method === "POST" ? config.post : method === "GET" ? config.get : [];
     if (!path || !allowed.includes(path)) {
       notify("blocked");

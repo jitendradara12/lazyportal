@@ -17,7 +17,7 @@ const storage = () => {
   return { values, clear: () => values.clear(), setItem: (k, v) => values.set(k, String(v)), getItem: (k) => values.get(k) ?? null };
 };
 
-async function runtime({ answer, staticFetch } = {}) {
+async function runtime({ answer, staticFetch, allowUserDetailsFallback = false } = {}) {
   const calls = [], staticCalls = [];
   const location = new URL(officialPortalPolicy.origin + officialPortalPolicy.entry);
   const localStorage = storage(), sessionStorage = storage();
@@ -44,7 +44,7 @@ async function runtime({ answer, staticFetch } = {}) {
     fetch: async (input) => { staticCalls.push(input.url); return staticFetch ? staticFetch(input) : new Response("static file"); },
   };
   sandbox.window = sandbox;
-  const prepared = await prepareOfficialPortal(SESSION, { now: NOW });
+  const prepared = await prepareOfficialPortal(SESSION, { now: NOW, allowUserDetailsFallback });
   // The APK injects its own storage prelude before even older live bootstraps.
   const isolation = await readFile(new URL("../../../android/app/src/main/assets/official-portal-storage.js", import.meta.url), "utf8");
   vm.runInNewContext(isolation, sandbox);
@@ -246,4 +246,16 @@ test("the supplemental certificate is the published intermediate, not a new root
   assert.notEqual(intermediate.subject, intermediate.issuer);
   const leaf = new X509Certificate(await readFile(new URL("../../../android/app/src/test/resources/portal-leaf-test.pem", import.meta.url)));
   assert.equal(leaf.verify(intermediate.publicKey), true);
+});
+
+test("getUserDetails uses native bridge on updated APKs and falls back on older APKs", async () => {
+  const updated = await runtime({ answer: () => ({ body: btoa(JSON.stringify({ status: { responseStatus: "Success" }, response: { sUserid: "native-id" } })) }) });
+  const nativeRes = await (await updated.sandbox.fetch("/StudentPortalAPI/commoninfocontroller/getUserDetails", { method: "POST" })).json();
+  assert.equal(nativeRes.response.sUserid, "native-id");
+  assert.equal(updated.calls[0].path, "/commoninfocontroller/getUserDetails");
+
+  const legacy = await runtime({ allowUserDetailsFallback: true });
+  const fallbackRes = await (await legacy.sandbox.fetch("/StudentPortalAPI/commoninfocontroller/getUserDetails", { method: "POST" })).json();
+  assert.deepEqual(fallbackRes, { status: { responseStatus: "Success" }, response: { sUserid: SESSION.userid } });
+  assert.deepEqual(legacy.calls, []);
 });

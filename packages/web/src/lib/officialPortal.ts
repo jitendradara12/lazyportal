@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { officialPortal, session } from "@juet/core";
-import { client, getSessionStatus, store } from "./portal";
+import { client, getSessionStatus, store, transport } from "./portal";
 
 const nativePortal = registerPlugin<{
   open(options: { version: number; bootstrap: string }): Promise<{ expired?: boolean }>;
@@ -22,10 +22,12 @@ export async function openOfficialPortal() {
     if (current !== generation) return;
     if (!recovered) throw reconnect();
   }
+  const allowUserDetailsFallback = await transport.usesProxyFor("POST", [officialPortal.OFFICIAL_USER_DETAILS_ENDPOINT]);
+  if (current !== generation) return;
   for (let attempt = 0; attempt < 2; attempt++) {
     const handedOff = store.load();
     if (!handedOff?.token) throw reconnect();
-    const prepared = await officialPortal.prepareOfficialPortal(handedOff);
+    const prepared = await officialPortal.prepareOfficialPortal(handedOff, { allowUserDetailsFallback });
     if (current !== generation) return;
     if (getSessionStatus() !== "authenticated" || store.load()?.token !== handedOff.token) {
       throw new Error("Your session changed. Please retry opening the portal.");
