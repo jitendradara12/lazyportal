@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
@@ -43,6 +44,24 @@ public class PortalTlsTest {
         assertEquals(2, attempts.size());
         assertArrayEquals(new X509Certificate[] { leaf, intermediate }, attempts.get(1));
         assertSame(roots, trust.getAcceptedIssuers());
+    }
+    @Test public void multiLinkBundleIsAppendedInOrderWithoutAddingRoots() throws Exception {
+        CertificateFactory certificates = CertificateFactory.getInstance("X.509");
+        List<X509Certificate> bundle = new ArrayList<>();
+        try (InputStream input = new FileInputStream("src/main/assets/official-portal-intermediate.pem")) {
+            for (Certificate cert : certificates.generateCertificates(input)) {
+                bundle.add((X509Certificate) cert);
+            }
+        }
+        assertEquals(3, bundle.size());
+        List<X509Certificate[]> attempts = new ArrayList<>();
+        X509TrustManager trust = PortalTls.supplement(system, bundle, (chain, auth) -> {
+            attempts.add(chain);
+            if (chain.length == 1) throw new CertificateException("Missing intermediate");
+        });
+        trust.checkServerTrusted(new X509Certificate[] { leaf }, "RSA");
+        assertEquals(2, attempts.size());
+        assertArrayEquals(new X509Certificate[] { leaf, intermediate }, attempts.get(1));
     }
     @Test public void aCompleteChainIsValidatedOnce() throws Exception {
         final int[] attempts = { 0 };

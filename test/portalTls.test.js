@@ -63,6 +63,49 @@ test("supplemental intermediate repairs a missing chain without becoming a trust
   await handshake(leaf + intermediate, { ca: [root], rejectUnauthorized: true });
 });
 
+test("multi-intermediate bundle repairs a 2-link missing chain without becoming a trust anchor", async () => {
+  const crossDir = mkdtempSync(join(tmpdir(), "juet-tls-cross-"));
+  try {
+    const openssl = (...args) => execFileSync("openssl", args, { cwd: crossDir, stdio: "pipe" });
+    const req = (name) => openssl("req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
+      "-nodes", "-keyout", `${name}.key`, "-out", `${name}.csr`, "-subj", `/CN=${name}`);
+    openssl("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", "g2.key",
+      "-out", "g2.pem", "-subj", "/CN=Test Root G2", "-days", "2",
+      "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign");
+    req("r1");
+    writeFileSync(join(crossDir, "ca.ext"), "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n");
+    openssl("x509", "-req", "-in", "r1.csr", "-CA", "g2.pem", "-CAkey", "g2.key", "-set_serial", "2",
+      "-days", "2", "-extfile", "ca.ext", "-out", "r1-cross.pem");
+    req("r1v1");
+    writeFileSync(join(crossDir, "r1v1.ext"), "basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\n");
+    openssl("x509", "-req", "-in", "r1v1.csr", "-CA", "r1-cross.pem", "-CAkey", "r1.key", "-set_serial", "3",
+      "-days", "1", "-extfile", "r1v1.ext", "-out", "r1v1.pem");
+    req("leaf2");
+    writeFileSync(join(crossDir, "leaf2.ext"), "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:portal.test\n");
+    openssl("x509", "-req", "-in", "leaf2.csr", "-CA", "r1v1.pem", "-CAkey", "r1v1.key", "-set_serial", "4",
+      "-days", "1", "-extfile", "leaf2.ext", "-out", "leaf2.pem");
+    const read = (name) => readFileSync(join(crossDir, name), "utf8");
+    const bundle = `${read("r1v1.pem")}${read("r1-cross.pem")}`;
+    const server = tls.createServer({ key: read("leaf2.key"), cert: read("leaf2.pem") }, (socket) => socket.end());
+    server.on("tlsClientError", () => {});
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const connect = (opts) => new Promise((resolve, reject) => {
+        const s = tls.connect({ host: "127.0.0.1", port: server.address().port, servername: "portal.test", ...opts }, () => { s.end(); resolve(); });
+        s.once("error", (err) => { s.destroy(); reject(err); });
+      });
+      await assert.rejects(connect({ ca: [read("g2.pem")], rejectUnauthorized: true }));
+      await connect(portalTlsOptions({ roots: [read("g2.pem")], supplemental: bundle }));
+      await assert.rejects(connect(portalTlsOptions({ roots: [], supplemental: bundle })));
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  } finally {
+    rmSync(crossDir, { recursive: true, force: true });
+  }
+});
+
 test("repaired chains still reject wrong hostnames, expired leaves and untrusted roots", async () => {
   const options = portalTlsOptions({ roots: [root], supplemental: intermediate });
   await assert.rejects(handshake(leaf, options, "wrong.test"), { code: "ERR_TLS_CERT_ALTNAME_INVALID" });

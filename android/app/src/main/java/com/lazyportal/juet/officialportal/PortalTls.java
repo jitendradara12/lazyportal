@@ -9,10 +9,16 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.KeyStore;
+import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocketFactory;
@@ -20,10 +26,11 @@ import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 
-/** JUET currently omits its GoDaddy G2 intermediate. Supply that missing chain
- * link as an untrusted intermediate, then ask Android to validate against its
- * normal roots. This does NOT install a trust anchor or bypass TLS/hostname
- * checks. The per-connection socket factory applies only to the pinned host. */
+/** JUET omits its GoDaddy intermediate chain links (G2 and R1v1 -> R1-cross-G2).
+ * Supply those missing links as untrusted intermediates, then ask Android to
+ * validate against its normal roots. This does NOT install a trust anchor or
+ * bypass TLS/hostname checks. The per-connection socket factory applies only to
+ * the pinned host. */
 public final class PortalTls implements PortalTransport.Connections {
     interface ServerTrust { void check(X509Certificate[] chain, String authType) throws CertificateException; }
     private final String host;
@@ -58,8 +65,11 @@ public final class PortalTls implements PortalTransport.Connections {
         synchronized (this) {
             if (sockets != null) return sockets;
             try {
-                X509Certificate intermediate = (X509Certificate) CertificateFactory.getInstance("X.509")
-                    .generateCertificate(new ByteArrayInputStream(intermediatePem));
+                List<X509Certificate> intermediates = new ArrayList<>();
+                for (Certificate cert : CertificateFactory.getInstance("X.509")
+                        .generateCertificates(new ByteArrayInputStream(intermediatePem))) {
+                    intermediates.add((X509Certificate) cert);
+                }
                 TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
                 factory.init((KeyStore) null);
                 X509TrustManager system = null;
@@ -68,7 +78,7 @@ public final class PortalTls implements PortalTransport.Connections {
                 }
                 if (system == null) throw new CertificateException("System certificate validation unavailable");
                 X509TrustManagerExtensions platform = new X509TrustManagerExtensions(system);
-                X509TrustManager supplemented = supplement(system, intermediate, (chain, auth) -> platform.checkServerTrusted(chain, auth, host));
+                X509TrustManager supplemented = supplement(system, intermediates, (chain, auth) -> platform.checkServerTrusted(chain, auth, host));
                 SSLContext tls = SSLContext.getInstance("TLS");
                 tls.init(null, new TrustManager[] { supplemented }, null);
                 sockets = tls.getSocketFactory();
@@ -80,17 +90,35 @@ public final class PortalTls implements PortalTransport.Connections {
     }
 
     static X509TrustManager supplement(X509TrustManager system, X509Certificate intermediate, ServerTrust trusted) {
+        return supplement(system, Collections.singletonList(intermediate), trusted);
+    }
+
+    static X509TrustManager supplement(X509TrustManager system, List<X509Certificate> intermediates, ServerTrust trusted) {
         return new X509TrustManager() {
             @Override public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
                 try { trusted.check(chain, authType); }
                 catch (CertificateException original) {
-                    if (chain == null || chain.length == 0 || !chain[chain.length - 1].getIssuerX500Principal().equals(intermediate.getSubjectX500Principal())) throw original;
-                    intermediate.checkValidity();
-                    X509Certificate[] completed = Arrays.copyOf(chain, chain.length + 1);
-                    completed[chain.length] = intermediate;
+                    if (chain == null || chain.length == 0) throw original;
+                    List<X509Certificate> completed = new ArrayList<>(Arrays.asList(chain));
+                    Set<X509Certificate> used = new HashSet<>(completed);
+                    while (true) {
+                        X509Certificate tail = completed.get(completed.size() - 1);
+                        X509Certificate next = null;
+                        for (X509Certificate candidate : intermediates) {
+                            if (!used.contains(candidate) && tail.getIssuerX500Principal().equals(candidate.getSubjectX500Principal())) {
+                                next = candidate;
+                                break;
+                            }
+                        }
+                        if (next == null) break;
+                        next.checkValidity();
+                        completed.add(next);
+                        used.add(next);
+                    }
+                    if (completed.size() == chain.length) throw original;
                     // Still rejects bad signatures, expired certificates,
                     // untrusted roots and the wrong hostname via Android.
-                    trusted.check(completed, authType);
+                    trusted.check(completed.toArray(new X509Certificate[0]), authType);
                 }
             }
             @Override public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException { system.checkClientTrusted(chain, authType); }

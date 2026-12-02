@@ -238,14 +238,22 @@ test("APK policy matches core and no official-portal serverless route is introdu
   assert.deepEqual(Object.keys(deployment.functions), ["api/proxy.js"]);
 });
 
-test("the supplemental certificate is the published intermediate, not a new root or leaf pin", async () => {
-  const pem = await readFile(new URL("../../../android/app/src/main/assets/official-portal-intermediate.pem", import.meta.url));
-  const intermediate = new X509Certificate(pem);
-  assert.equal(intermediate.ca, true);
-  assert.equal(intermediate.fingerprint256, "97:3A:41:27:6F:FD:01:E0:27:A2:AA:D4:9E:34:C3:78:46:D3:E9:76:FF:6A:62:0B:67:12:E3:38:32:04:1A:A6");
-  assert.notEqual(intermediate.subject, intermediate.issuer);
+test("the supplemental certificates are the published intermediates, not a new root or leaf pin", async () => {
+  const pem = await readFile(new URL("../../../android/app/src/main/assets/official-portal-intermediate.pem", import.meta.url), "utf8");
+  const blocks = pem.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) ?? [];
+  const certs = blocks.map((block) => new X509Certificate(block));
+  for (const cert of certs) {
+    assert.equal(cert.ca, true);
+    assert.notEqual(cert.subject, cert.issuer);
+  }
+  assert.deepEqual(certs.map((cert) => cert.fingerprint256), [
+    "97:3A:41:27:6F:FD:01:E0:27:A2:AA:D4:9E:34:C3:78:46:D3:E9:76:FF:6A:62:0B:67:12:E3:38:32:04:1A:A6",
+    "7A:43:BC:77:47:D0:63:3F:BD:90:FF:90:0C:92:42:41:7C:02:7D:BD:CA:05:AF:72:DA:9A:70:E3:51:8D:BE:2E",
+    "7B:CB:0F:2F:2D:10:31:A6:AF:8D:61:BA:A8:35:D2:83:5A:3B:8B:CC:26:D9:4A:3B:04:8B:16:55:FB:81:29:8C",
+  ]);
+  assert.equal(certs[1].verify(certs[2].publicKey), true);
   const leaf = new X509Certificate(await readFile(new URL("../../../android/app/src/test/resources/portal-leaf-test.pem", import.meta.url)));
-  assert.equal(leaf.verify(intermediate.publicKey), true);
+  assert.equal(leaf.verify(certs[0].publicKey), true);
 });
 
 test("getUserDetails uses native bridge on updated APKs and falls back on older APKs", async () => {
