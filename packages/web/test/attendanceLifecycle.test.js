@@ -415,7 +415,7 @@ test("1. SubjectDetailSheet releases pauseAttendanceSync after a failed detail r
   }
 });
 
-test("2. AttendancePage updates row details from juet:cache-updated after sheet closes and ignores unrelated keys", async () => {
+test("2. AttendancePage reads the scoped cache after sheet closes and ignores unrelated or stale events", async () => {
   const session = makeSession({ username: "cache-sync-user" });
   const row0 = { subjectid: "s0", subjectcode: "Compilers", Lsubjectcomponentid: "l0" };
   seedOverview(session, [row0]);
@@ -463,6 +463,26 @@ test("2. AttendancePage updates row details from juet:cache-updated after sheet 
 
     assert.doesNotMatch(mounted.container.textContent, /Tap for history/);
     assert.match(mounted.container.textContent, /3\/4 classes/);
+
+    // A delayed notification for this key must reread its newest cache entry,
+    // rather than restore the earlier 3/4 snapshot held by a callback.
+    await act(async () => {
+      setCached(targetKey, { L: logs(5, 5) }, { checksum: "c0" });
+    });
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("juet:cache-updated", { detail: { key: targetKey } }));
+    });
+    assert.match(mounted.container.textContent, /5\/5 classes/);
+
+    // An older write must not make the visible counts go backward when its
+    // notification arrives after the newer detail.
+    await act(async () => {
+      localStorage.setItem(`juet.cache.${targetKey}`, JSON.stringify({
+        data: { L: logs(4, 3) }, updatedAt: Date.now() - 60_000, checksum: "c0",
+      }));
+      window.dispatchEvent(new CustomEvent("juet:cache-updated", { detail: { key: targetKey } }));
+    });
+    assert.match(mounted.container.textContent, /5\/5 classes/);
   } finally {
     sheetGate.resolve();
     client.post = originalPost;

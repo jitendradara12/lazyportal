@@ -1,5 +1,5 @@
 import { features } from "@juet/core";
-import { isSubjectDetailComplete, subjectDetailMatchesOverview } from "./attendanceCalc.ts";
+import { isSubjectDetailComplete, overviewCounts, subjectDetailMatchesOverview } from "./attendanceCalc.ts";
 export { isSubjectDetailComplete };
 
 /**
@@ -173,14 +173,6 @@ function pick(row: Record<string, unknown>, ...keys: string[]): string {
   return "";
 }
 
-function pickComponent(row: Record<string, unknown>, prefix: string): string {
-  const tot = pick(row, `${prefix}totalclass`, `${prefix}Totalclass`, `${prefix.toLowerCase()}totalclass`);
-  const pres = pick(row, `${prefix}totalpresent`, `${prefix}Totalpresent`, `${prefix.toLowerCase()}totalpresent`);
-  const pct = pick(row, `${prefix}percentage`);
-  const components = features.getAttendanceComponentIds(row[`${prefix}subjectcomponentid`]).join(",");
-  return `${tot}:${pres}:${pct}:${components}`;
-}
-
 function pickLegacyComponent(row: Record<string, unknown>, prefix: string): string {
   const tot = pick(row, `${prefix}totalclass`, `${prefix}Totalclass`, `${prefix.toLowerCase()}totalclass`);
   const pres = pick(row, `${prefix}totalpresent`, `${prefix}Totalpresent`, `${prefix.toLowerCase()}totalpresent`);
@@ -195,27 +187,18 @@ function isValidComponentId(id: unknown): boolean {
 }
 
 export function computeSubjectComponentChecksum(row: Record<string, unknown>, type: string): string {
-  return pickComponent(row, type);
+  const ids = features.getAttendanceComponentIds(row[`${type}subjectcomponentid`]);
+  return `${pickLegacyComponent(row, type)}:${ids.join(",")}`;
 }
 
 /** Percentages can stay unchanged as new classes are recorded; exact counts cannot. */
 export function hasSubjectCountCoverage(row: Record<string, unknown>): boolean {
-  const count = (...keys: string[]) => {
-    for (const key of keys) {
-      const value = row[key];
-      if (value == null || typeof value === "boolean" || String(value).trim() === "") continue;
-      const n = Number(value);
-      if (Number.isInteger(n) && n >= 0) return n;
-    }
-    return null;
+  const covered = (type?: string) => {
+    const [total, present] = overviewCounts(row, type);
+    return total !== null && present !== null && present <= total;
   };
-  const pair = (total: number | null, present: number | null) => total !== null && present !== null && present <= total;
-  const covered = (type: string) => pair(
-    count(`${type}totalclass`, `${type}Totalclass`, `${type.toLowerCase()}totalclass`),
-    count(`${type}totalpresent`, `${type}Totalpresent`, `${type.toLowerCase()}totalpresent`),
-  );
   const types = ["L", "T", "P"].filter(type => features.getAttendanceComponentIds(row[`${type}subjectcomponentid`]).length);
-  if (pair(count("totalclass", "totalclasses", "Totalclass"), count("totalpresent", "totalpresents", "Totalpresent"))) {
+  if (covered()) {
     // The aggregate excludes P when the subject also has lecture/tutorial attendance.
     return !types.includes("P") || !types.some(type => type === "L" || type === "T") || covered("P");
   }
@@ -254,7 +237,7 @@ export function computeLegacySubjectRowChecksum(row: Record<string, unknown>): s
  * Captures all component counts, totals, and percentages.
  */
 export function computeSubjectRowChecksum(row: Record<string, unknown>): string {
-  return subjectRowChecksum(row, pickComponent);
+  return subjectRowChecksum(row, computeSubjectComponentChecksum);
 }
 
 function getComponentTotal(comp: unknown): number {
@@ -283,30 +266,18 @@ export function doesSubjectNeedDeepFetch(
   now = Date.now(),
   provisional = false,
 ): boolean {
-  if (!cached) return true;
-
-  // Incomplete / corrupted cache detection:
-  // If a component is expected by the row, but is missing or null in cached,
-  // we must deep fetch to repair the incomplete cache (e.g. only tutorials fetched).
-  if (!isSubjectDetailComplete(row, cached)) return true;
-  if (!cachedUpdatedAt || !Number.isFinite(cachedUpdatedAt) || cachedUpdatedAt <= 0) return true;
-  const currentChecksum = computeSubjectRowChecksum(row);
+  if (!cached || !cachedUpdatedAt || !Number.isFinite(cachedUpdatedAt) || cachedUpdatedAt <= 0) return true;
   // A confirmed portal disagreement is useful for this exact snapshot today.
-  if (provisional) return cachedChecksum !== currentChecksum || !isCurrentPortalDay(cachedUpdatedAt, now);
+  if (provisional) return !isSubjectDetailComplete(row, cached) || !isCurrentPortalDay(cachedUpdatedAt, now) ||
+    cachedChecksum !== computeSubjectRowChecksum(row);
   if (subjectDetailMatchesOverview(row, cached) === false) return true;
   if (!hasSubjectCountCoverage(row) && !isCurrentPortalDay(cachedUpdatedAt, now)) return true;
 
   if (cachedChecksum) {
-    if (
-      cachedChecksum !== currentChecksum &&
+    return cachedChecksum !== computeSubjectRowChecksum(row) &&
       cachedChecksum !== computePreviousSubjectRowChecksum(row) &&
       cachedChecksum !== computeLegacySubjectRowChecksum(row) &&
-      cachedChecksum !== computeRawLegacySubjectRowChecksum(row)
-    ) {
-      return true;
-    }
-    // Count-bearing rows can retain unchanged history beyond the current portal day.
-    return false;
+      cachedChecksum !== computeRawLegacySubjectRowChecksum(row);
   }
   // Backward compatibility when checksum was not yet stored in cache
   const rowTotal = Number(pick(row, "totalclass", "totalclasses", "Totalclass") || 0);
@@ -319,10 +290,7 @@ export function doesSubjectNeedDeepFetch(
   }
   // Legacy detail entries have no checksum. Keep their age limit so they are
   // eventually refreshed and rewritten with checksum metadata.
-  if (!cachedUpdatedAt || now - cachedUpdatedAt > FEATURE_TTL.legacySubjectDetail) {
-    return true;
-  }
-  return false;
+  return now - cachedUpdatedAt > FEATURE_TTL.legacySubjectDetail;
 }
 
 const rolloverSubscribers = new Set<() => void>();

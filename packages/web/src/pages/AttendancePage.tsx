@@ -152,8 +152,6 @@ export function AttendancePage({
   useEffect(() => {
     detailUpdatedAtRef.current = {};
   }, [semId]);
-  const lastSemRef = useRef(`${session.username}:${session.instituteid ?? "default"}:${semId}`);
-
   const attUpdatedAtRef = useRef(att.updatedAt);
   attUpdatedAtRef.current = att.updatedAt;
   useEffect(() => {
@@ -177,17 +175,8 @@ export function AttendancePage({
 
   const loading = att.loading;
 
-  // Cache-backed map of subject details for accurate L+T aggregation
-  const [detailsMap, setDetailsMap] = useState<Record<string, Record<string, unknown>>>(() => {
-    const map: Record<string, Record<string, unknown>> = {};
-    for (const r of rows) {
-      const cached = getCachedSubjectDetailEntry(session.username ?? "", semId, r, session.instituteid).data;
-      if (cached) {
-        map[rowSubId(r)] = cached;
-      }
-    }
-    return map;
-  });
+  // Cache writes invalidate the scoped detail reads used for L+T aggregation.
+  const [detailRevision, invalidateDetails] = useState(0);
 
   // Read scoped cache entries so counts survive revalidation without carrying
   // another semester's in-memory data into the current overview.
@@ -204,7 +193,7 @@ export function AttendancePage({
       states[id] = { data: entry.data, saved, attendance: combinedAttendance(row, entry.data, defaultTarget / 100, saved) };
     }
     return states;
-  }, [rows, detailsMap, session, semId, defaultTarget]);
+  }, [rows, detailRevision, session, semId, defaultTarget]);
 
   const activeSelectedSubject = useMemo(() => {
     if (!selectedSubject) return null;
@@ -213,26 +202,8 @@ export function AttendancePage({
     return (found as (AttRow & Record<string, unknown>) | undefined) ?? selectedSubject;
   }, [selectedSubject, rows]);
 
-  const handleDetailLoaded = useCallback(
-    (subId: string, data: Record<string, Record<string, unknown>>, loadedUpdatedAt?: number | null) => {
-      const entry = getCachedSubjectDetailEntry(
-        session.username ?? "",
-        semId,
-        subId,
-        session.instituteid,
-      );
-      if (entry.updatedAt && loadedUpdatedAt && entry.updatedAt > loadedUpdatedAt && entry.data !== data) {
-        return;
-      }
-      if (loadedUpdatedAt) {
-        detailUpdatedAtRef.current[subId] = Math.max(detailUpdatedAtRef.current[subId] ?? 0, loadedUpdatedAt);
-      }
-      setDetailsMap((prev) => (prev[subId] === data ? prev : { ...prev, [subId]: data }));
-    },
-    [session.username, semId, session.instituteid],
-  );
-
-  // Sync detailsMap if a subject read finishes after SubjectDetailSheet closes.
+  // A subject read can finish after its sheet closes. Only current rows and
+  // semester keys can invalidate the memoized view of the cache.
   const activeRegId = sem?.registrationid ?? semId;
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
@@ -246,13 +217,13 @@ export function AttendancePage({
         (r) => getSubjectCacheKey(currentSession.username ?? "", activeRegId, r, currentSession.instituteid) === key,
       );
       if (!matched) return;
-      const subId = rowSubId(matched);
       const entry = getCachedSubjectDetailEntry(currentSession.username ?? "", activeRegId, matched, currentSession.instituteid);
       if (!entry.data) return;
-      const prevUpdatedAt = detailUpdatedAtRef.current[subId] ?? 0;
-      if (entry.updatedAt && prevUpdatedAt && entry.updatedAt < prevUpdatedAt) return;
+      const subId = rowSubId(matched);
+      const latest = detailUpdatedAtRef.current[subId] ?? 0;
+      if (entry.updatedAt && entry.updatedAt < latest) return;
       if (entry.updatedAt) detailUpdatedAtRef.current[subId] = entry.updatedAt;
-      setDetailsMap((prev) => (prev[subId] === entry.data ? prev : { ...prev, [subId]: entry.data! }));
+      invalidateDetails((revision) => revision + 1);
     };
     window.addEventListener("juet:cache-updated", onCacheUpdated);
     return () => window.removeEventListener("juet:cache-updated", onCacheUpdated);
@@ -279,15 +250,9 @@ export function AttendancePage({
     let active = true;
     const controller = new AbortController();
     const current = () => active && pageIsLive.current && isCacheGenerationCurrent(generation) && getSessionStatus() !== "expired";
-    const currentMap: Record<string, Record<string, unknown>> = {};
-    for (const row of rows) {
-      const entry = getCachedSubjectDetailEntry(currentSession.username ?? "", semId, row, currentSession.instituteid);
-      if (entry.data) currentMap[rowSubId(row)] = entry.data;
-    }
-    const key = `${currentSession.username}:${currentSession.instituteid ?? "default"}:${semId}`;
-    const changedSemester = lastSemRef.current !== key;
-    lastSemRef.current = key;
-    setDetailsMap((prev) => changedSemester ? currentMap : { ...prev, ...currentMap });
+    // Also reread cache after a restart (for example, a cross-tab storage
+    // update, which does not dispatch juet:cache-updated in this tab).
+    invalidateDetails((revision) => revision + 1);
 
     if (!autoSyncDetails) {
       setSyncState((previous) => previous.phase === "idle" ? previous : idleAttendanceSync());
@@ -302,7 +267,6 @@ export function AttendancePage({
       base: { registrationid: sem?.registrationid, registrationcode: sem?.registrationcode },
       isCurrent: current,
       signal: controller.signal,
-      onDetail: (id, data) => setDetailsMap((prev) => ({ ...prev, [id]: data })),
       onProgress: setSyncState,
     }).then((result) => {
       if (current() && !result.complete) setDetailSyncError("Some class details could not be updated. Retry to load the remaining subjects.");
@@ -474,7 +438,6 @@ export function AttendancePage({
         isCurrent: current,
         signal: controller.signal,
         syncDetails,
-        onDetail: (id, data) => setDetailsMap((prev) => ({ ...prev, [id]: data })),
         onProgress: setSyncState,
       });
       if (!result) return;
@@ -635,7 +598,6 @@ export function AttendancePage({
             registrationcode={sem?.registrationcode}
             session={session}
             cachedDetail={subjectStates[rowSubId(activeSelectedSubject)]?.data ?? undefined}
-            onDetailLoaded={handleDetailLoaded}
             onClose={() => setSelectedSubject(null)}
             onLogout={onLogout}
           />
