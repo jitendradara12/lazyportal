@@ -420,20 +420,8 @@ test("2. AttendancePage reads the scoped cache after sheet closes and ignores un
   const row0 = { subjectid: "s0", subjectcode: "Compilers", Lsubjectcomponentid: "l0" };
   seedOverview(session, [row0]);
 
-  const sheetGate = deferred();
-  // Seed a cached detail for s0 only after simulating background completion post-sheet-close.
   client.post = async () => {
-    await sheetGate.promise;
-    return { response: logs(4, 3) };
-  };
-
-  // Prevent auto-sync from fetching s0 on mount by checking when no Lpercentage/counts exist?
-  // Note: s0 has Lsubjectcomponentid: "l0" so auto-sync would fetch it; use AttendancePage with
-  // a deferred post that rejects once, OR test juet:cache-updated after auto-sync fails/cancels.
-  let rejectSync = true;
-  client.post = async () => {
-    if (rejectSync) throw Object.assign(new Error("Offline"), { code: "NETWORK_ERROR" });
-    return { response: logs(4, 3) };
+    throw Object.assign(new Error("Offline"), { code: "NETWORK_ERROR" });
   };
 
   const mounted = await mount(
@@ -484,7 +472,34 @@ test("2. AttendancePage reads the scoped cache after sheet closes and ignores un
     });
     assert.match(mounted.container.textContent, /5\/5 classes/);
   } finally {
-    sheetGate.resolve();
+    client.post = originalPost;
+    transport.usesProxyFor = originalUsesProxyFor;
+    await mounted.unmount();
+  }
+});
+
+test("2b. opening a cached sheet reveals cross-tab history without a local cache event", async () => {
+  const session = makeSession({ username: "sheet-cache-user" });
+  const row = { subjectid: "s0", subjectcode: "Compilers", Lsubjectcomponentid: "l0" };
+  seedOverview(session, [row]);
+  const key = getSubjectCacheKey(session.username, "sem1", row, session.instituteid);
+  const checksum = (await server.ssrLoadModule("/src/lib/portalSchedule.ts")).computeSubjectRowChecksum(row);
+  setCached(key, { L: logs(4, 3) }, { checksum });
+  client.post = async () => { throw Object.assign(new Error("Offline"), { code: "NETWORK_ERROR" }); };
+  const mounted = await mount(createElement(AttendancePage, { session, onLogout() {} }));
+  try {
+    await flush();
+    assert.match(mounted.container.textContent, /3\/4 classes/);
+    localStorage.setItem(`juet.cache.${key}`, JSON.stringify({
+      data: { L: logs(5, 5) }, updatedAt: Date.now() + 1000, checksum,
+    }));
+    assert.match(mounted.container.textContent, /3\/4 classes/);
+
+    const rowButton = mounted.container.findAll((el) => el.tagName === "BUTTON" && el.getAttribute("aria-label")?.startsWith("Compilers,"))[0];
+    await act(async () => { rowButton.click(); });
+    await flush();
+    assert.match(mounted.container.textContent, /5\/5 classes/);
+  } finally {
     client.post = originalPost;
     transport.usesProxyFor = originalUsesProxyFor;
     await mounted.unmount();

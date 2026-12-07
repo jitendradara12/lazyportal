@@ -202,6 +202,18 @@ export function AttendancePage({
     return (found as (AttRow & Record<string, unknown>) | undefined) ?? selectedSubject;
   }, [selectedSubject, rows]);
 
+  // A queued worker may reuse a cross-tab cache write without writing here.
+  // A sheet can likewise mount from cache without causing a new cache event.
+  const detailAvailable = useCallback((subId: string, data?: Record<string, Record<string, unknown>>, loadedAt?: number | null) => {
+    const entry = getCachedSubjectDetailEntry(session.username ?? "", semId, subId, session.instituteid);
+    if (!entry.data) return;
+    if (entry.updatedAt && loadedAt && entry.updatedAt > loadedAt && entry.data !== data) return;
+    const updatedAt = entry.updatedAt ?? loadedAt;
+    if (updatedAt && updatedAt < (detailUpdatedAtRef.current[subId] ?? 0)) return;
+    if (updatedAt) detailUpdatedAtRef.current[subId] = updatedAt;
+    invalidateDetails((revision) => revision + 1);
+  }, [session.username, session.instituteid, semId]);
+
   // A subject read can finish after its sheet closes. Only current rows and
   // semester keys can invalidate the memoized view of the cache.
   const activeRegId = sem?.registrationid ?? semId;
@@ -217,17 +229,11 @@ export function AttendancePage({
         (r) => getSubjectCacheKey(currentSession.username ?? "", activeRegId, r, currentSession.instituteid) === key,
       );
       if (!matched) return;
-      const entry = getCachedSubjectDetailEntry(currentSession.username ?? "", activeRegId, matched, currentSession.instituteid);
-      if (!entry.data) return;
-      const subId = rowSubId(matched);
-      const latest = detailUpdatedAtRef.current[subId] ?? 0;
-      if (entry.updatedAt && entry.updatedAt < latest) return;
-      if (entry.updatedAt) detailUpdatedAtRef.current[subId] = entry.updatedAt;
-      invalidateDetails((revision) => revision + 1);
+      detailAvailable(rowSubId(matched));
     };
     window.addEventListener("juet:cache-updated", onCacheUpdated);
     return () => window.removeEventListener("juet:cache-updated", onCacheUpdated);
-  }, [session.username, session.enrollmentno, session.instituteid, activeRegId]);
+  }, [session.username, session.enrollmentno, session.instituteid, activeRegId, detailAvailable]);
 
   useEffect(() => {
     if (isExpired) {
@@ -267,6 +273,7 @@ export function AttendancePage({
       base: { registrationid: sem?.registrationid, registrationcode: sem?.registrationcode },
       isCurrent: current,
       signal: controller.signal,
+      onDetail: detailAvailable,
       onProgress: setSyncState,
     }).then((result) => {
       if (current() && !result.complete) setDetailSyncError("Some class details could not be updated. Retry to load the remaining subjects.");
@@ -288,6 +295,7 @@ export function AttendancePage({
     att.updatedAt,
     detailSyncAttempt,
     autoSyncDetails,
+    detailAvailable,
   ]);
 
   const isSyncing = !isExpired && (isRefreshing || loading || att.refreshing || syncingHistory);
@@ -438,6 +446,7 @@ export function AttendancePage({
         isCurrent: current,
         signal: controller.signal,
         syncDetails,
+        onDetail: detailAvailable,
         onProgress: setSyncState,
       });
       if (!result) return;
@@ -598,6 +607,7 @@ export function AttendancePage({
             registrationcode={sem?.registrationcode}
             session={session}
             cachedDetail={subjectStates[rowSubId(activeSelectedSubject)]?.data ?? undefined}
+            onDetailLoaded={detailAvailable}
             onClose={() => setSelectedSubject(null)}
             onLogout={onLogout}
           />

@@ -275,6 +275,7 @@ export function SubjectDetailSheet({
   registrationcode,
   session,
   cachedDetail,
+  onDetailLoaded,
   onClose,
   onLogout: _onLogout,
 }: {
@@ -283,6 +284,7 @@ export function SubjectDetailSheet({
   registrationcode?: string;
   session: Session;
   cachedDetail?: Record<string, Record<string, unknown>>;
+  onDetailLoaded?: (subId: string, data: Record<string, Record<string, unknown>>, updatedAt?: number | null) => void;
   onClose: () => void;
   onLogout: () => void;
 }) {
@@ -320,9 +322,13 @@ export function SubjectDetailSheet({
   }, [visible, pending]);
 
   const slow = useSlowRequest(pending);
+  useEffect(() => {
+    if (detail.data) onDetailLoaded?.(rowSubId(row), detail.data, detail.updatedAt);
+  }, [onDetailLoaded, detail.data, detail.updatedAt, row]);
 
   const activeDetail = detail.data ?? cachedDetail ?? entry.data;
-  const savedBreakdown = Boolean(activeDetail) && (entry.provisional || doesSubjectNeedDeepFetch(row, activeDetail, entry.updatedAt, entry.checksum, Date.now(), entry.provisional));
+  const savedBreakdown = Boolean(activeDetail) && (entry.provisional || (activeDetail === entry.data
+    ? needsFetch : doesSubjectNeedDeepFetch(row, activeDetail, entry.updatedAt, entry.checksum, Date.now(), entry.provisional)));
   const attInfo = combinedAttendance(row, activeDetail, target / 100, savedBreakdown);
   const emptyHistory = !attInfo.hasHeldClasses && attInfo.pctNum === null && isSubjectDetailComplete(row, activeDetail);
 
