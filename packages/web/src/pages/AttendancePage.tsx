@@ -40,6 +40,8 @@ import {
   syncAttendanceDetails,
 } from "../lib/attendanceSync";
 
+const useDisplayEffect = typeof document !== "undefined" && typeof document.createElement === "function" ? useLayoutEffect : useEffect;
+
 export function AttendancePage({
   session,
   isExpired,
@@ -193,7 +195,7 @@ export function AttendancePage({
     }
     return states;
   }, [rows, detailRevision, readDetail, defaultTarget]);
-  useLayoutEffect(() => {
+  useDisplayEffect(() => {
     displayed.current = { scope: detailScope, states: subjectStates };
   }, [detailScope, subjectStates]);
 
