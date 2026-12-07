@@ -415,7 +415,7 @@ test("1. SubjectDetailSheet releases pauseAttendanceSync after a failed detail r
   }
 });
 
-test("2. AttendancePage reads the scoped cache after sheet closes and ignores unrelated or stale events", async () => {
+test("2. AttendancePage reads the scoped cache after sheet closes and ignores unrelated or stale events", async (t) => {
   const session = makeSession({ username: "cache-sync-user" });
   const row0 = { subjectid: "s0", subjectcode: "Compilers", Lsubjectcomponentid: "l0" };
   seedOverview(session, [row0]);
@@ -457,10 +457,14 @@ test("2. AttendancePage reads the scoped cache after sheet closes and ignores un
     await act(async () => {
       setCached(targetKey, { L: logs(5, 5) }, { checksum: "c0" });
     });
+    const cacheReads = t.mock.method(localStorage, "getItem");
     await act(async () => {
       window.dispatchEvent(new CustomEvent("juet:cache-updated", { detail: { key: targetKey } }));
     });
     assert.match(mounted.container.textContent, /5\/5 classes/);
+
+    assert.ok(cacheReads.mock.calls.filter(call => call.arguments[0] === `juet.cache.${targetKey}`).length <= 1,
+      "a duplicate notification checks the entry without rescanning the overview");
 
     // An older write must not make the visible counts go backward when its
     // notification arrives after the newer detail.
@@ -471,6 +475,8 @@ test("2. AttendancePage reads the scoped cache after sheet closes and ignores un
       window.dispatchEvent(new CustomEvent("juet:cache-updated", { detail: { key: targetKey } }));
     });
     assert.match(mounted.container.textContent, /5\/5 classes/);
+    await act(async () => { seedOverview(session, [{ ...row0 }]); });
+    assert.match(mounted.container.textContent, /5\/5 classes/, "a fresh overview render preserves the newer displayed history");
   } finally {
     client.post = originalPost;
     transport.usesProxyFor = originalUsesProxyFor;
