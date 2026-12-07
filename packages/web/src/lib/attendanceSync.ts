@@ -147,10 +147,11 @@ export async function readSubjectDetail(
   const reuse = (data: Detail | null, previous: Record<string, string> | undefined, sameDay: boolean, exact = false) => {
     for (const [type, component] of Object.entries(data ?? {})) {
       if (!validComponent([type, component])) continue;
-      const matches = subjectDetailMatchesOverview(componentRow(row, type), { [type]: component });
+      const projected = componentRow(row, type);
+      const matches = subjectDetailMatchesOverview(projected, { [type]: component });
       if (matches === null && !exact) continue;
       if (matches !== false &&
-          (sameDay || hasSubjectCountCoverage(componentRow(row, type))) &&
+          (sameDay || hasSubjectCountCoverage(projected)) &&
           (exact || previous?.[type] === checksums[type])) completed.set(type, component);
     }
   };
@@ -355,16 +356,24 @@ export async function syncAttendanceDetails({
   overviewUpdatedAt?: number | null;
   forceProvisional?: boolean;
 }) {
-  const queue = rows.map((row) => ({
-    row,
-    entry: getCachedSubjectDetailEntry(
-      session.username ?? "", base.registrationid, row, session.instituteid,
-    ),
-  })).filter(({ row, entry }) => (forceProvisional && entry.provisional) || doesSubjectNeedDeepFetch(
-    row, entry.data, entry.updatedAt, entry.checksum, Date.now(), entry.provisional,
-  )).sort((a, b) => Number(features.hasSubjectAttendanceRequests(a.row)) - Number(features.hasSubjectAttendanceRequests(b.row)));
+  const cachedEntry = (row: AttRow) =>
+    getCachedSubjectDetailEntry(session.username ?? "", base.registrationid, row, session.instituteid);
+  const needsDeepFetch = (row: AttRow, entry: SubjectDetailCacheEntry) =>
+    (forceProvisional && entry.provisional) || doesSubjectNeedDeepFetch(
+      row, entry.data, entry.updatedAt, entry.checksum, Date.now(), entry.provisional,
+    );
+  const local: { row: AttRow; id: string; entry: SubjectDetailCacheEntry }[] = [];
+  const remote: typeof local = [];
+  for (const row of rows) {
+    const entry = cachedEntry(row);
+    if (!needsDeepFetch(row, entry)) continue;
+    const batch = features.hasSubjectAttendanceRequests(row) ? remote : local;
+    batch.push({ row, entry, id: rowSubId(row) });
+  }
+  const queue = local.concat(remote);
+  let nextIndex = 0;
   const total = queue.length;
-  const pending = new Set(queue.map(({ row }) => rowSubId(row)));
+  const pending = new Set(queue.map(({ id }) => id));
   let done = 0;
   let changed = false;
   let phase: AttendanceSyncState["phase"] = "running";
@@ -378,24 +387,22 @@ export async function syncAttendanceDetails({
   const progress = () => { if (isCurrent()) onProgress?.({ phase, pending: new Set(pending), done, total }); };
   progress();
   const worker = async () => {
-    while (queue.length && canStart()) {
+    while (nextIndex < total && canStart()) {
       if (!current()) { stop("cancelled"); break; }
-      if (features.hasSubjectAttendanceRequests(queue[0].row)) {
+      if (nextIndex >= local.length) {
         if (openSheets > 0 && phase !== "paused") { phase = "paused"; progress(); }
         await waitForOpenSheets(signal, stopped.signal);
       }
       if (!current()) { stop("cancelled"); break; }
       if (!canStart()) break;
       if (phase === "paused" && openSheets === 0) { phase = "running"; progress(); }
-      const next = queue.shift();
-      if (!next) break;
-      const { row, entry } = next;
-      const id = rowSubId(row);
+      if (nextIndex >= total) break;
+      const { row, entry, id } = queue[nextIndex++];
       try {
         // A sheet may have loaded this queued subject while the worker was
         // busy. Recheck at dequeue time, not just when the batch was created.
-        const latest = getCachedSubjectDetailEntry(session.username ?? "", base.registrationid, row, session.instituteid);
-        const needsRead = (forceProvisional && latest.provisional) || doesSubjectNeedDeepFetch(row, latest.data, latest.updatedAt, latest.checksum, Date.now(), latest.provisional);
+        const latest = cachedEntry(row);
+        const needsRead = needsDeepFetch(row, latest);
         const result = needsRead ? await waitForHistory(refreshSubjectDetail(session, row, base, () => {
           if (current() && canStart()) stop("failed");
         }), signal)
@@ -421,7 +428,7 @@ export async function syncAttendanceDetails({
   phase = !current() ? "cancelled" : complete ? "complete" : "failed";
   progress();
   if (complete) recordLastSync(syncedAt);
-  const provisional = rows.some((row) => getCachedSubjectDetailEntry(session.username ?? "", base.registrationid, row, session.instituteid).provisional);
+  const provisional = rows.some((row) => cachedEntry(row).provisional);
   return { changed, errors, complete, provisional };
 }
 

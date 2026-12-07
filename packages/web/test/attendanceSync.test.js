@@ -82,6 +82,26 @@ test("cold history overlaps five subjects, refills without waiting for the slowe
   assert.equal(reads.length, 9, "unchanged history performs no additional reads");
 });
 
+test("a queued subject already loaded by a sheet is reused when a worker reaches it", async () => {
+  const gate = deferred();
+  const reads = [];
+  client.post = async (_endpoint, payload) => {
+    reads.push(payload.subjectid);
+    if (Number(payload.subjectid.slice(1)) < 5) await gate.promise;
+    return response;
+  };
+  const input = options("queued-sheet-reuse");
+  const run = syncAttendanceDetails(input);
+  try {
+    await setImmediate();
+    await refreshSubjectDetail(input.session, input.rows[5], input.base);
+    gate.resolve();
+    assert.equal((await run).complete, true);
+    assert.equal(reads.filter(id => id === "s5").length, 1);
+    assert.equal(reads.length, 9);
+  } finally { gate.resolve(); await run; }
+});
+
 test("an outage stops queued subjects, retains in-flight successes, and retries only missing history", async () => {
   const failed = deferred(), successful = deferred();
   const reads = [];

@@ -415,25 +415,13 @@ test("1. SubjectDetailSheet releases pauseAttendanceSync after a failed detail r
   }
 });
 
-test("2. AttendancePage updates row details from juet:cache-updated after sheet closes and ignores unrelated keys", async () => {
+test("2. AttendancePage reads the scoped cache after sheet closes and ignores unrelated or stale events", async (t) => {
   const session = makeSession({ username: "cache-sync-user" });
   const row0 = { subjectid: "s0", subjectcode: "Compilers", Lsubjectcomponentid: "l0" };
   seedOverview(session, [row0]);
 
-  const sheetGate = deferred();
-  // Seed a cached detail for s0 only after simulating background completion post-sheet-close.
   client.post = async () => {
-    await sheetGate.promise;
-    return { response: logs(4, 3) };
-  };
-
-  // Prevent auto-sync from fetching s0 on mount by checking when no Lpercentage/counts exist?
-  // Note: s0 has Lsubjectcomponentid: "l0" so auto-sync would fetch it; use AttendancePage with
-  // a deferred post that rejects once, OR test juet:cache-updated after auto-sync fails/cancels.
-  let rejectSync = true;
-  client.post = async () => {
-    if (rejectSync) throw Object.assign(new Error("Offline"), { code: "NETWORK_ERROR" });
-    return { response: logs(4, 3) };
+    throw Object.assign(new Error("Offline"), { code: "NETWORK_ERROR" });
   };
 
   const mounted = await mount(
@@ -463,8 +451,61 @@ test("2. AttendancePage updates row details from juet:cache-updated after sheet 
 
     assert.doesNotMatch(mounted.container.textContent, /Tap for history/);
     assert.match(mounted.container.textContent, /3\/4 classes/);
+
+    // A delayed notification for this key must reread its newest cache entry,
+    // rather than restore the earlier 3/4 snapshot held by a callback.
+    await act(async () => {
+      setCached(targetKey, { L: logs(5, 5) }, { checksum: "c0" });
+    });
+    const cacheReads = t.mock.method(localStorage, "getItem");
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("juet:cache-updated", { detail: { key: targetKey } }));
+    });
+    assert.match(mounted.container.textContent, /5\/5 classes/);
+
+    assert.ok(cacheReads.mock.calls.filter(call => call.arguments[0] === `juet.cache.${targetKey}`).length <= 1,
+      "a duplicate notification checks the entry without rescanning the overview");
+
+    // An older write must not make the visible counts go backward when its
+    // notification arrives after the newer detail.
+    await act(async () => {
+      localStorage.setItem(`juet.cache.${targetKey}`, JSON.stringify({
+        data: { L: logs(4, 3) }, updatedAt: Date.now() - 60_000, checksum: "c0",
+      }));
+      window.dispatchEvent(new CustomEvent("juet:cache-updated", { detail: { key: targetKey } }));
+    });
+    assert.match(mounted.container.textContent, /5\/5 classes/);
+    await act(async () => { seedOverview(session, [{ ...row0 }]); });
+    assert.match(mounted.container.textContent, /5\/5 classes/, "a fresh overview render preserves the newer displayed history");
   } finally {
-    sheetGate.resolve();
+    client.post = originalPost;
+    transport.usesProxyFor = originalUsesProxyFor;
+    await mounted.unmount();
+  }
+});
+
+test("2b. opening a cached sheet reveals cross-tab history without a local cache event", async () => {
+  const session = makeSession({ username: "sheet-cache-user" });
+  const row = { subjectid: "s0", subjectcode: "Compilers", Lsubjectcomponentid: "l0" };
+  seedOverview(session, [row]);
+  const key = getSubjectCacheKey(session.username, "sem1", row, session.instituteid);
+  const checksum = (await server.ssrLoadModule("/src/lib/portalSchedule.ts")).computeSubjectRowChecksum(row);
+  setCached(key, { L: logs(4, 3) }, { checksum });
+  client.post = async () => { throw Object.assign(new Error("Offline"), { code: "NETWORK_ERROR" }); };
+  const mounted = await mount(createElement(AttendancePage, { session, onLogout() {} }));
+  try {
+    await flush();
+    assert.match(mounted.container.textContent, /3\/4 classes/);
+    localStorage.setItem(`juet.cache.${key}`, JSON.stringify({
+      data: { L: logs(5, 5) }, updatedAt: Date.now() + 1000, checksum,
+    }));
+    assert.match(mounted.container.textContent, /3\/4 classes/);
+
+    const rowButton = mounted.container.findAll((el) => el.tagName === "BUTTON" && el.getAttribute("aria-label")?.startsWith("Compilers,"))[0];
+    await act(async () => { rowButton.click(); });
+    await flush();
+    assert.match(mounted.container.textContent, /5\/5 classes/);
+  } finally {
     client.post = originalPost;
     transport.usesProxyFor = originalUsesProxyFor;
     await mounted.unmount();

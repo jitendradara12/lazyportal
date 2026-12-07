@@ -302,12 +302,8 @@ function isLabRow(r: Record<string, unknown>): boolean {
   );
 }
 
-/** True/false means agreement/disagreement; null means the overview cannot verify the history. */
-export function subjectDetailMatchesOverview(
-  row: Record<string, unknown>,
-  detail?: Record<string, unknown> | null,
-): boolean | null {
-  if (!isSubjectDetailComplete(row, detail)) return false;
+/** Read exact overview counts across the field spellings used by the portal. */
+export function overviewCounts(row: Record<string, unknown>, type?: string): [number | null, number | null] {
   const count = (...keys: string[]) => {
     for (const key of keys) {
       const value = row[key];
@@ -317,10 +313,21 @@ export function subjectDetailMatchesOverview(
     }
     return null;
   };
-  const componentCounts = (type: string) => [
+  return type ? [
     count(`${type}totalclass`, `${type}Totalclass`, `${type.toLowerCase()}totalclass`),
     count(`${type}totalpresent`, `${type}Totalpresent`, `${type.toLowerCase()}totalpresent`),
+  ] : [
+    count("totalclass", "totalclasses", "Totalclass"),
+    count("totalpresent", "totalpresents", "Totalpresent"),
   ];
+}
+
+/** True/false means agreement/disagreement; null means the overview cannot verify the history. */
+export function subjectDetailMatchesOverview(
+  row: Record<string, unknown>,
+  detail?: Record<string, unknown> | null,
+): boolean | null {
+  if (!isSubjectDetailComplete(row, detail)) return false;
   const compare = (total: number, present: number, expectedTotal: number | null, expectedPresent: number | null, rawPercentage: unknown): boolean | null => {
     if ((expectedTotal !== null && total !== expectedTotal) ||
       (expectedPresent !== null && present !== expectedPresent)) return false;
@@ -339,23 +346,28 @@ export function subjectDetailMatchesOverview(
     }
     return known ? true : null;
   };
-  const types = ["L", "T", "P"].filter(type => features.getAttendanceComponentIds(row[`${type}subjectcomponentid`]).length);
   let known = false;
-  const stats = new Map(types.map(type => [type, parseClassLogs(detail![type], type, false)]));
-  for (const type of types) {
-    const parsed = stats.get(type);
-    const [expectedTotal, expectedPresent] = componentCounts(type);
+  let total = 0;
+  let present = 0;
+  let exactComponents = true;
+  let hasCombinedComponent = false;
+  for (const type of ["L", "T", "P"]) {
+    if (!features.getAttendanceComponentIds(row[`${type}subjectcomponentid`]).length) continue;
+    const parsed = parseClassLogs(detail![type], type, false);
+    const [expectedTotal, expectedPresent] = overviewCounts(row, type);
     const result = compare(parsed?.total ?? 0, parsed?.attended ?? 0, expectedTotal, expectedPresent, row[`${type}percentage`]);
     if (result === false) return false;
     known ||= result === true;
+    if (type !== "P" || !hasCombinedComponent) {
+      hasCombinedComponent = true;
+      total += parsed?.total ?? 0;
+      present += parsed?.attended ?? 0;
+      exactComponents &&= expectedTotal !== null && expectedPresent !== null;
+    }
   }
-  const combinedTypes = types.filter(type => type !== "P" || !types.some(t => t === "L" || t === "T"));
-  if (combinedTypes.length) {
-    const total = combinedTypes.reduce((sum, type) => sum + (stats.get(type)?.total ?? 0), 0);
-    const present = combinedTypes.reduce((sum, type) => sum + (stats.get(type)?.attended ?? 0), 0);
-    const exactComponents = combinedTypes.every(type => componentCounts(type).every(value => value !== null));
+  if (hasCombinedComponent) {
     const percentage = exactComponents ? undefined : isLabRow(row) ? row.Ppercentage : row.LTpercantage ?? row.LTpercentage;
-    const result = compare(total, present, count("totalclass", "totalclasses", "Totalclass"), count("totalpresent", "totalpresents", "Totalpresent"), percentage);
+    const result = compare(total, present, ...overviewCounts(row), percentage);
     if (result === false) return false;
     known ||= result === true;
   }

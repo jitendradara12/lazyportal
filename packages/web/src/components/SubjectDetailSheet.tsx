@@ -63,15 +63,13 @@ interface CombinedClassLogData {
 
 function buildCombinedClassLog(data: Record<string, unknown> | null | undefined): CombinedClassLogData {
   if (!data) return { total: 0, attended: 0, absent: 0, allClasses: [] };
-  const parsedEntries = Object.entries(data)
-    .map(([type, raw]) => ({ type, stats: parseClassLogs(raw, type) }))
-    .filter((item): item is { type: string; stats: NonNullable<ReturnType<typeof parseClassLogs>> } => item.stats !== null);
-
   let tot = 0;
   let att = 0;
   const classes: { record: ClassRecord; ts: number }[] = [];
 
-  for (const { stats } of parsedEntries) {
+  for (const [type, raw] of Object.entries(data)) {
+    const stats = parseClassLogs(raw, type);
+    if (!stats) continue;
     tot += stats.total;
     att += stats.attended;
     for (const c of stats.classes) {
@@ -323,19 +321,14 @@ export function SubjectDetailSheet({
     if (visible && pending) return pauseAttendanceSync();
   }, [visible, pending]);
 
-  const onDetailLoadedRef = useRef(onDetailLoaded);
   const slow = useSlowRequest(pending);
-  onDetailLoadedRef.current = onDetailLoaded;
-
   useEffect(() => {
-    if (detail.data && onDetailLoadedRef.current) {
-      const subId = rowSubId(row);
-      onDetailLoadedRef.current(subId, detail.data, detail.updatedAt);
-    }
-  }, [detail.data, detail.updatedAt, row]);
+    if (detail.data) onDetailLoaded?.(rowSubId(row), detail.data, detail.updatedAt);
+  }, [onDetailLoaded, detail.data, detail.updatedAt, row]);
 
   const activeDetail = detail.data ?? cachedDetail ?? entry.data;
-  const savedBreakdown = Boolean(activeDetail) && (entry.provisional || doesSubjectNeedDeepFetch(row, activeDetail, entry.updatedAt, entry.checksum, Date.now(), entry.provisional));
+  const savedBreakdown = Boolean(activeDetail) && (entry.provisional || (activeDetail === entry.data
+    ? needsFetch : doesSubjectNeedDeepFetch(row, activeDetail, entry.updatedAt, entry.checksum, Date.now(), entry.provisional)));
   const attInfo = combinedAttendance(row, activeDetail, target / 100, savedBreakdown);
   const emptyHistory = !attInfo.hasHeldClasses && attInfo.pctNum === null && isSubjectDetailComplete(row, activeDetail);
 

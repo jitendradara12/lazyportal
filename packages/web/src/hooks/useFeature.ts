@@ -129,14 +129,6 @@ export function useFeature<T>({
     });
   }, [enabled]);
 
-  // Store the newly selected key after render; visibleState already switches
-  // synchronously, while this keeps later updates based on the same key.
-  useEffect(() => {
-    setState((previous) =>
-      previous.cacheKey === cacheKey ? previous : createFeatureState<T>(cacheKey, enabled),
-    );
-  }, [cacheKey, enabled]);
-
   const retry = useCallback(() => {
     forceRef.current = true;
     setRetryKey((k) => k + 1);
