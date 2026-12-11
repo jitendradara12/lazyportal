@@ -46,3 +46,55 @@ test("mismatched recovery CORS permission fails safely without navigating", asyn
   await expect(page).toHaveURL("https://localhost/offline.html");
   await expect(page.getByRole("button", { name: "Try Again" })).toBeEnabled();
 });
+
+// Dev mode never registers sw.js. Exercise the emitted worker in a fresh
+// origin, with no Vite proxy or external portal connectivity.
+test("one production visit supports a cold offline launch and unopened tabs", async ({ page, context, browserName }) => {
+  test.skip(browserName !== "chromium", "Playwright service worker inspection requires Chromium");
+  const { build, preview } = await import("vite");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const outDir = await mkdtemp(join(tmpdir(), "lazyportal-offline-"));
+  let server;
+  try {
+    await build({ logLevel: "error", build: { outDir } });
+    server = await preview({
+      configFile: false, build: { outDir }, preview: { host: "127.0.0.1", port: 0 },
+    });
+    const origin = "http://127.0.0.1:" + server.httpServer.address().port;
+    await context.route("**/api/**", route => route.fulfill({ json: { response: { semlist: [] } } }));
+    await page.addInitScript(() => {
+      localStorage.setItem("juet.portal.session.v1", JSON.stringify({ username: "offline", token: "test", instituteid: "i" }));
+      localStorage.setItem("juet.portal.install.dismissedAt.v1", String(Date.now()));
+      localStorage.setItem("juet.cache.marks.latest:offline:i", JSON.stringify({
+        updatedAt: Date.now(), data: {
+          semesters: [{ registrationid: "r", registrationcode: "2026ODDSEM" }], historyRecovered: true,
+          rows: [{ subjectcode: "PH304", eventcode: "T1", obtainedmarks: 12, fullmarks: 15 }],
+        },
+      }));
+    });
+    await page.goto(origin);
+    await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+    const cached = await page.evaluate(async () => {
+      const cache = await caches.open((await caches.keys()).find(key => key.startsWith("juet-portal-")));
+      return (await cache.keys()).map(request => new URL(request.url).pathname);
+    });
+    expect(cached.some(path => path.startsWith("/assets/marks-"))).toBe(true);
+    expect(cached.filter(path => /pdf|^\/api/.test(path))).toEqual([]);
+
+    await page.close();
+    await context.setOffline(true);
+    const offlinePage = await context.newPage();
+    await offlinePage.goto(origin);
+    await expect(offlinePage.getByRole("heading", { name: "Attendance" })).toBeVisible();
+    const nav = offlinePage.getByRole("navigation");
+    await nav.getByText("Results").click();
+    await expect(offlinePage.locator(".score-header .score-value")).toHaveText("12/15");
+    await nav.getByText("Calendar").click();
+    await expect(offlinePage.getByRole("heading", { name: "Academic calendar", exact: true })).toBeVisible();
+  } finally {
+    await server?.close();
+    await rm(outDir, { recursive: true, force: true });
+  }
+});
