@@ -78,6 +78,35 @@ test("Attendance navigation still consumes the app's tab history after a reload"
   await expect(page).toHaveURL("http://127.0.0.1:5173/#more");
 });
 
+test("notification and manual tab switches share a history entry and keep calendar state", async ({ page }) => {
+  await mockPortal(page);
+  await mockNative(page);
+  await page.clock.install({ time: new Date("2026-10-25T12:00:00+05:30") });
+  await page.addInitScript(session => {
+    localStorage.setItem("juet.portal.session.v1", JSON.stringify(session));
+    window.refreshes = [];
+    window.addEventListener("juet:refresh-tab", e => window.refreshes.push(e.detail.key));
+  }, SESSION);
+  await page.goto("/?tab=calendar&refresh=1");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const holidays = page.getByRole("button", { name: "Holidays", exact: true });
+  await expect(holidays).toBeVisible();
+  await expect(page).toHaveURL("http://127.0.0.1:5173/#calendar");
+  expect(await page.evaluate(() => [window.__native.haptics, window.refreshes])).toEqual([0, ["calendar"]]);
+  const entries = await page.evaluate(() => history.length);
+  await holidays.click();
+  await page.evaluate(() => window.scrollTo({ top: 180, behavior: "instant" }));
+  await nav.getByRole("button", { name: "More", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "More", exact: true })).toBeVisible();
+  await nav.getByRole("button", { name: "Calendar", exact: true }).click();
+  await expect(holidays).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(180, 0);
+  expect(await page.evaluate(() => history.length)).toBe(entries);
+  await back(page);
+  await expect(page.getByRole("heading", { name: "Attendance", exact: true })).toBeVisible();
+  await expect(page).toHaveURL("http://127.0.0.1:5173/");
+});
+
 test("a missing prefetched chunk reloads once while healthy chunks still load", async ({ page }) => {
   let reads = 0, navigations = 0;
   await page.route("**/src/pages/MorePage.tsx*", route => { reads++; return route.abort(); });
