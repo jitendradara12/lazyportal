@@ -446,11 +446,13 @@ test("pruneForecasts and projectTerms reconcile forecasts when portal recovers f
   };
 
   // Before upstream publishes results, both S1 and S5 are kept
-  assert.deepEqual(Object.keys(pruneForecasts([], savedForecasts)), ["1", "5"]);
+  assert.equal(pruneForecasts([], savedForecasts), savedForecasts);
 
   // Portal recovers with real S1-S4
   const realTerms = toTerms(REAL_S1_TO_S4_ROWS);
   const pruned = pruneForecasts(realTerms, savedForecasts);
+  assert.deepEqual(Object.keys(savedForecasts), ["1", "5"]);
+  assert.equal(pruneForecasts(realTerms, pruned), pruned);
   assert.deepEqual(pruned, { 5: { sgpa: 8.5, credits: 21 } });
 
   const projected = projectTerms(realTerms, savedForecasts);
