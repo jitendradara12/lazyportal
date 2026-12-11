@@ -972,3 +972,31 @@ test("7. Proxy mode skips background detail sync on mount, resume, and manual re
     await mounted.unmount();
   }
 });
+
+test("nine independent history completions read just their own entries and survive a batched update", async t => {
+  const session = makeSession({ username: "incremental" });
+  const rows = Array.from({ length: 9 }, (_, i) => ({
+    subjectid: "s" + i, subjectcode: "Subject " + i, Lsubjectcomponentid: "l" + i,
+  }));
+  seedOverview(session, rows);
+  const keys = rows.map(row => getSubjectCacheKey(session.username, "sem1", row, session.instituteid));
+  const mounted = await mount(createElement(AttendancePage, { session, onLogout() {} }));
+  try {
+    await flush();
+    const reads = t.mock.method(localStorage, "getItem");
+    for (const [i, key] of keys.entries()) {
+      await act(async () => { setCached(key, { L: logs(10, i + 1) }); });
+    }
+    const historyReads = reads.mock.calls.map(call => call.arguments[0]).filter(k => k.startsWith("juet.cache.att.subject:"));
+    assert.deepEqual(historyReads, keys.map(key => "juet.cache." + key));
+    for (let i = 1; i <= 9; i++) assert.ok(mounted.container.textContent.includes(i + "/10 classes"));
+    await act(async () => {
+      setCached(keys[0], { L: logs(11, 8) });
+      setCached(keys[1], { L: logs(12, 9) });
+    });
+    assert.match(mounted.container.textContent, /8\/11 classes/);
+    assert.match(mounted.container.textContent, /9\/12 classes/);
+  } finally {
+    await mounted.unmount();
+  }
+});

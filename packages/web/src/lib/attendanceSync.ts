@@ -165,12 +165,19 @@ export async function readSubjectDetail(
       subjectDetailMatchesOverview(row, Object.fromEntries(completed)) === false) completed.clear();
   const reused = [...completed.keys()];
   const current = () => !signal?.aborted && isCacheGenerationCurrent(generation) && getPortalDayKey() === portalDay;
-  const saveProgress = () => {
-    if (current()) setCached(key, Object.fromEntries([...completed].filter(validComponent)), { snapshot, portalDay, componentChecksums: checksums });
+  // A complete result is about to be written to the subject cache. Avoid
+  // serializing it again as a checkpoint just to clear it one tick later.
+  let hasCheckpoint = Object.keys(checkpoint.data ?? {}).length > 0;
+  const saveProgress = (provisional = false) => {
+    if (!current()) return;
+    const partial = Object.fromEntries([...completed].filter(validComponent));
+    if (!provisional && isSubjectDetailComplete(row, partial)) return;
+    setCached(key, partial, { snapshot, portalDay, componentChecksums: checksums });
+    hasCheckpoint = Object.keys(partial).length > 0;
   };
   try {
     const read = () => features.getSubjectAttendanceAll(client, session, row, base, "current", {
-      completed, signal, onComponent: saveProgress,
+      completed, signal, onComponent: () => saveProgress(),
       onUnavailable: (error: unknown) => {
         if (!current()) return;
         state.unavailable = error;
@@ -186,10 +193,13 @@ export async function readSubjectDetail(
     if (getPortalDayKey() !== portalDay) throw new Error("The portal day changed while loading. Please retry.");
     if (!isSubjectDetailComplete(row, data)) throw new Error("Portal returned incomplete class records");
     if (subjectDetailMatchesOverview(row, data) === false) {
+      // A disagreement can keep the old history on screen. Retain this
+      // attempt separately so a subsequent retry can reuse verified parts.
+      saveProgress(true);
       onProvisional?.();
       return isSubjectDetailComplete(row, saved.data) ? saved.data! : data;
     }
-    if (current()) setCached(key, {}, { snapshot, portalDay });
+    if (hasCheckpoint && current()) setCached(key, {}, { snapshot, portalDay });
     return data;
   } finally { state.active = false; release(); }
 }
