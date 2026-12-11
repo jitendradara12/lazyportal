@@ -35,6 +35,7 @@ const DEFAULT_STATUS: AlertsStatus = { supported: false, muted: false, enabled: 
 
 let currentStatus: AlertsStatus = DEFAULT_STATUS;
 let statusSeq = 0;
+let pendingChange: number | undefined;
 const statusListeners = new Set<(status: AlertsStatus) => void>();
 const pendingTabRefreshes = new Set<string>();
 
@@ -77,10 +78,11 @@ export function getCachedAlertsStatus(): AlertsStatus {
 // and visibilitychange on resume, so read the bridge once for that frame.
 let resumeFrame: number | undefined;
 function onResume() {
-  if (document.visibilityState === "hidden" || resumeFrame !== undefined) return;
+  // The native permission dialog can resume the app before its result arrives.
+  if (pendingChange !== undefined || document.visibilityState === "hidden" || resumeFrame !== undefined) return;
   resumeFrame = requestAnimationFrame(() => {
     resumeFrame = undefined;
-    void getAlertsStatus();
+    if (pendingChange === undefined) void getAlertsStatus();
   });
 }
 
@@ -90,7 +92,7 @@ export function subscribeAlertsStatus(listener: (status: AlertsStatus) => void):
   if (statusListeners.size === 1) {
     window.addEventListener("focus", onResume);
     document.addEventListener("visibilitychange", onResume);
-    void getAlertsStatus();
+    if (pendingChange === undefined) void getAlertsStatus();
   }
   return () => {
     statusListeners.delete(listener);
@@ -116,6 +118,7 @@ export async function getAlertsStatus(): Promise<AlertsStatus> {
 export async function setAlertsMuted(muted: boolean): Promise<AlertsStatus> {
   if (!isAvailable()) return setCachedStatus(DEFAULT_STATUS);
   const seq = ++statusSeq;
+  pendingChange = seq;
   const prev = currentStatus;
   if (muted || prev.permission !== "prompt") {
     setCachedStatus({ ...prev, muted, enabled: prev.supported && !muted && prev.permission === "granted" });
@@ -127,6 +130,8 @@ export async function setAlertsMuted(muted: boolean): Promise<AlertsStatus> {
     // An older failure must not undo a newer choice from a different tab.
     if (seq === statusSeq) setCachedStatus(prev);
     throw error;
+  } finally {
+    if (pendingChange === seq) pendingChange = undefined;
   }
 }
 

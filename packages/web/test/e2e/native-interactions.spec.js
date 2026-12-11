@@ -286,7 +286,12 @@ test("Results and More share one alerts status read when the app resumes", async
   const mute = page.getByRole("switch", { name: "Mute alerts" });
   await mute.click();
   await expect(mute).toBeChecked();
-  await page.evaluate(() => window.rejectMute());
+  await page.evaluate(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await new Promise(resolve => requestAnimationFrame(() => resolve()));
+    window.rejectMute();
+  });
+  expect(await page.evaluate(() => window.reads)).toBe(1);
   await expect(mute).not.toBeChecked();
   await nav.getByText("Results").click();
   await expect(page.getByText("Get notified when marks or SGPA drop")).toHaveCount(0);
