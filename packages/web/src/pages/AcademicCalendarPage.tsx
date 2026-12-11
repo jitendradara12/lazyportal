@@ -1,3 +1,4 @@
+import "./academic-calendar.css";
 import { memo, useMemo, useRef, useState } from "react";
 import { TopBar } from "../components/AppBar";
 import { CalendarButton } from "../components/CalendarButton";

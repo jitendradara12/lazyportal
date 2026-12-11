@@ -1,3 +1,4 @@
+import "./more.css";
 import { Suspense, useCallback, useRef, useState, type FormEvent } from "react";
 import { Capacitor } from "@capacitor/core";
 import { usePageRefresh } from "../hooks/usePageRefresh";
