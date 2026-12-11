@@ -80,6 +80,7 @@ test("one production visit supports a cold offline launch and unopened tabs", as
     expect(bootStyles).toHaveLength(1);
     const critical = await (await context.request.get(bootStyles[0])).text();
     expect(critical).toContain(".att-subject-row");
+    expect(critical).toContain(".att-log-type-tag");
     expect(critical).not.toMatch(/\.score-header|\.mg-grid|\.auth-canvas|\.more-preferences-group|\.att-sheet-card/);
     await page.evaluate(async () => { await navigator.serviceWorker.ready; });
     const cached = await page.evaluate(async () => {

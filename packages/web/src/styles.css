@@ -606,6 +606,20 @@ tr:last-child td { border-bottom: 0; }
 .chip-btn.active { background: var(--primary); color: var(--onPrimary); }
 .chip-btn.chip-absent.active { background: var(--danger); color: var(--onError); }
 
+/* Component labels appear in both Faculty and attendance history. */
+.att-log-type-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: var(--r-xs);
+  background: var(--surfaceContainerHigh);
+  color: var(--onSurfaceVariant);
+  line-height: 1.2;
+}
+
 /* ==== Generic modals ==== */
 
 .modal-backdrop {
