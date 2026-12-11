@@ -230,3 +230,26 @@ test("getMarks returns detail without historyRecovered when readPdfText is omitt
   assert.equal("historyRecovered" in result, false);
   assert.equal("historyError" in result, false);
 });
+
+test("cancelling a pending marks report never publishes a completed partial result", async () => {
+  const controller = new AbortController();
+  const rows = [{ subjectcode: "CS303", eventcode: "T2", obtainedmarks: 14, fullmarks: 25 }];
+  const previews = [];
+  const client = {
+    post: async (_, body, { signal }) => {
+      assert.equal(signal, controller.signal);
+      return { response: { viewmarksbystudent: rows } };
+    },
+    getReport: async (_, { signal }) => {
+      assert.equal(signal, controller.signal);
+      controller.abort();
+      signal.throwIfAborted();
+    },
+  };
+  await assert.rejects(getMarks(client, { instituteid: "i1" }, {
+    registrationid: "sem1", registrationcode: "2026ODDSEM",
+    signal: controller.signal, onRows: preview => previews.push(preview),
+    readPdfText: () => assert.fail("should not decode"),
+  }), { name: "AbortError" });
+  assert.deepEqual(previews, [{ registrationid: "sem1", rows }]);
+});

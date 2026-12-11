@@ -465,20 +465,20 @@ export async function getSubjectAttendanceAll(client, session, row, { registrati
 }
 
 /** Marks LOV: semester list. Encrypted — official app AES-encrypts {instituteid} here. */
-export async function getMarksSemesters(client, session) {
+export async function getMarksSemesters(client, session, { signal } = {}) {
   const body = await client.post(featurePostEndpoints.marks.semesters, {
     instituteid: session.instituteid,
-  });
+  }, { signal });
   return asArray(body.response?.semestercode);
 }
 
 /** Marks detail rows + display flags. Encrypted {instituteid, registrationid, companyid}. */
-export async function getMarks(client, session, { registrationid, registrationcode, registrationdesc, readPdfText }) {
+export async function getMarks(client, session, { registrationid, registrationcode, registrationdesc, readPdfText, onRows, signal }) {
   const body = await client.post(featurePostEndpoints.marks.rows, {
     instituteid: session.instituteid,
     registrationid,
     companyid: session.companyid,
-  });
+  }, { signal });
   const detail = {
     rows: asArray(body.response?.viewmarksbystudent),
     fullMarksFlag: body.response?.fullMarksFlag,
@@ -490,9 +490,13 @@ export async function getMarks(client, session, { registrationid, registrationco
   if (detail.rows.length === 0 && isFutureSemester({ registrationcode, registrationdesc })) {
     return { ...detail, historyRecovered: true };
   }
+  // The report can take seconds. Let the UI show these rows without
+  // treating the provisional list as a completed semester or cache write.
+  signal?.throwIfAborted();
+  onRows?.({ registrationid, rows: detail.rows });
   let recoveryStep = "report request";
   try {
-    const history = await getMarksReport(client, session, { registrationid, registrationcode,
+    const history = await getMarksReport(client, session, { registrationid, registrationcode, signal,
       readPdfText: async (data) => {
         recoveryStep = "PDF decoding";
         const pages = await readPdfText(data);
@@ -502,22 +506,22 @@ export async function getMarks(client, session, { registrationid, registrationco
     });
     return { ...detail, rows: mergeMarkRows(history, detail.rows), historyRecovered: true };
   } catch (error) {
-    if (error.code === "SESSION_EXPIRED") throw error;
+    if (signal?.aborted || error.name === "AbortError" || error.code === "SESSION_EXPIRED") throw error;
     return { ...detail, historyRecovered: false,
       historyError: `Earlier exam marks could not be recovered from the portal's report. Please retry. Failed step: ${recoveryStep}.` };
   }
 }
 
 /** The official PDF retains every event even when the JSON read returns only the latest. */
-export async function getMarksReport(client, session, { registrationid, registrationcode, readPdfText }) {
+export async function getMarksReport(client, session, { registrationid, registrationcode, readPdfText, signal }) {
   const path = `${marksReportEndpoints.standard}/${session.instituteid}/${registrationid}/${registrationcode}`;
   if (!isMarksReportPath(path)) throw new PortalError("Invalid marks report selection.", { code: "INVALID_RESPONSE" });
-  return parseMarksReport(await readPdfText(await client.getReport(path)), registrationcode);
+  return parseMarksReport(await readPdfText(await client.getReport(path, { signal })), registrationcode);
 }
 
 /** Marks in one call: LOV -> latest non-empty registration -> detail rows. */
 export async function getMarksLatest(client, session, options = {}) {
-  const semesters = await getMarksSemesters(client, session);
+  const semesters = await getMarksSemesters(client, session, options);
   options.onSemesters?.(semesters);
   const sem = semesters[0];
   if (!sem)
@@ -542,7 +546,7 @@ export async function getMarksLatest(client, session, options = {}) {
       registrationdesc: sem.registrationdesc,
     });
   } catch (err) {
-    if (isFatalPortalError(err) || !semesters[1]) throw err;
+    if (isFatalPortalError(err, options.signal) || !semesters[1]) throw err;
     primaryError = err;
   }
   if ((primaryError || (detail.rows.length === 0 && !detail.historyError)) && semesters[1]) {
@@ -558,7 +562,7 @@ export async function getMarksLatest(client, session, options = {}) {
         return { semesters, registrationid: prevSem.registrationid, registrationcode: prevSem.registrationcode, ...fallback };
       }
     } catch (fallbackErr) {
-      if (isFatalPortalError(fallbackErr)) throw fallbackErr;
+      if (isFatalPortalError(fallbackErr, options.signal)) throw fallbackErr;
     }
   }
   if (primaryError) throw primaryError;

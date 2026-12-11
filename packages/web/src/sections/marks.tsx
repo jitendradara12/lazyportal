@@ -8,7 +8,7 @@ import { client } from "../lib/portal";
 import { useFeature, sessionCacheKey, getCached } from "../hooks/useFeature";
 import { useSemester } from "../hooks/useSemester";
 import { FEATURE_TTL, isCurrentPortalDay } from "../lib/portalSchedule";
-import { readPdfText } from "../lib/readPdfText";
+import { preloadPdfDecoder, readPdfText } from "../lib/readPdfText";
 import {
   diffMarkRows,
   formatEventCode,
@@ -222,14 +222,34 @@ export function MarksSection(props: SectionProps) {
   return mode === "cgpa" ? <CgpaPanel {...props} modeToggle={toggle} /> : <MarksPanel {...props} modeToggle={toggle} />;
 }
 
+// Keep previews local to the read. A refresh with existing scores keeps its
+// complete totals until recovery finishes, including the baseline for New.
+function useMarksPreview() {
+  const [preview, setPreview] = useState<{ key: string; registrationid: string; rows: MarkRow[] } | null>(null);
+  const start = (key: string, signal: AbortSignal) => {
+    setPreview(null);
+    return {
+      signal,
+      readPdfText,
+      onRows({ registrationid, rows }: { registrationid: string; rows: MarkRow[] }) {
+        preloadPdfDecoder();
+        if (rows.length && registrationid != null) setPreview({ key, registrationid, rows });
+      },
+    };
+  };
+  return { preview, start };
+}
+
 function MarksPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactNode }) {
   const headingBaseId = useId();
   const latestKey = sessionCacheKey("marks.latest", session);
   const [discovered, setDiscovered] = useState<{ key: string; semesters: Semester[] } | null>(null);
+  const latestRead = useMarksPreview();
+  const detailRead = useMarksPreview();
   const lov = useFeature<MarksLatest>({
-    run: async () => {
+    run: async (signal) => {
       const latest = await features.getMarksLatest(client, session, {
-        readPdfText,
+        ...latestRead.start(latestKey, signal),
         onSemesters: (sems) => setDiscovered({ key: latestKey, semesters: sems }),
       });
       const previous = getCached<MarksLatest>(latestKey).data;
@@ -254,23 +274,24 @@ function MarksPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactN
     },
   });
   const semesters = (discovered?.key === latestKey ? discovered.semesters : null) ?? lov.data?.semesters ?? [];
-  const defaultSemId = lov.data?.registrationid ?? semesters[0]?.registrationid;
-  const selectableSemesters = lov.data || lov.error ? semesters : undefined;
+  const latestPreview = lov.refreshing && !lov.data && latestRead.preview?.key === latestKey ? latestRead.preview : null;
+  const defaultSemId = lov.data?.registrationid ?? latestPreview?.registrationid ?? lov.data?.semesters[0]?.registrationid ?? semesters[0]?.registrationid;
+  const selectableSemesters = lov.data || lov.error || latestPreview ? semesters : undefined;
   const [semId, setSemId, sem] = useSemester(
     sessionCacheKey("semester", session, "marks"),
     selectableSemesters?.length ? selectableSemesters : undefined,
     undefined,
-    lov.data?.registrationid,
+    lov.data?.registrationid ?? latestPreview?.registrationid,
   );
   const isDefault = semesters.length > 0 && semId === String(defaultSemId);
   const detailKey = semId ? sessionCacheKey("marks.detail", session, semId) : undefined;
   const detail = useFeature<MarksDetail>({
-    run: async () => {
+    run: async (signal) => {
       const latest = await features.getMarks(client, session, {
         registrationid: sem?.registrationid,
         registrationcode: sem?.registrationcode,
         registrationdesc: sem?.registrationdesc,
-        readPdfText,
+        ...detailRead.start(detailKey!, signal),
       });
       const previous = getCached<MarksDetail>(detailKey).data;
       const prevRows = previous?.rows ?? [];
@@ -285,7 +306,10 @@ function MarksPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactN
   });
 
   const showDefault = semesters.length === 0 || isDefault;
-  const rawRows = showDefault ? (lov.data?.rows ?? []) : (detail.data?.rows ?? []);
+  const detailPreview = detail.refreshing && !detail.data && detailRead.preview?.key === detailKey ? detailRead.preview : null;
+  const preview = showDefault ? latestPreview : detailPreview;
+  const previewRows = preview && String(preview.registrationid) === semId ? preview.rows : null;
+  const rawRows = previewRows ?? (showDefault ? lov.data?.rows : detail.data?.rows) ?? [];
   const updatedKeys = showDefault ? (lov.data?.updatedKeys ?? []) : (detail.data?.updatedKeys ?? []);
   const updatedSet = useMemo(() => new Set(updatedKeys), [updatedKeys]);
   const code =
@@ -329,10 +353,11 @@ function MarksPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactN
         <div className="page-toolbar">
           {modeToggle}
           {semesters.length > 1 && (
-            <SemesterPicker semesters={semesters} value={semId} onChange={setSemId} disabled={loading} format={formatSemester} />
+            <SemesterPicker semesters={semesters} value={semId} onChange={setSemId} disabled={loading && !previewRows} format={formatSemester} />
           )}
         </div>
         <AlertsPromptBanner />
+        {previewRows && <p className="muted page-note" role="status">Latest marks only. Loading earlier exams…</p>}
         {loading && rawRows.length === 0 && <ListSkeleton rows={4} label="Loading…" />}
         {courses.length > 0 && (
           <ScoreGroup
