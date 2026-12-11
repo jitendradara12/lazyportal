@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useImperativeHandle, useMemo, useState, type Ref } from "react";
 import { features } from "@juet/core";
 import { client } from "../lib/portal";
 import { useFeature, sessionCacheKey, getCached } from "../hooks/useFeature";
@@ -7,7 +7,6 @@ import { useSemester } from "../hooks/useSemester";
 import { FEATURE_TTL } from "../lib/portalSchedule";
 import { subjectName } from "../lib/attendanceCalc";
 import {
-  CollapsibleCard,
   ListSkeleton,
   SectionError,
   titleCase,
@@ -85,14 +84,52 @@ export function groupCoursesAndFaculty(
   return [...byKey.values()];
 }
 
-export function FacultySection({ session, onRegisterRefresh }: SectionProps) {
+function CourseRow({ course }: { course: GroupedCourseFaculty }) {
+  const headline = course.courseName || course.instructors.map((i) => i.name).join(", ") || course.code || "Course";
+  const showInstructorsInMeta = Boolean(course.courseName) && course.instructors.length > 0;
+  return (
+    <li className="more-data-row">
+      <div className="more-data-main">
+        <span className="more-data-title">{headline}</span>
+        <span className="more-data-meta">
+          {course.code && <span className="att-code">{course.code}</span>}
+          {showInstructorsInMeta ? (
+            course.instructors.map((inst, idx) => (
+              <span key={idx} className="more-faculty-chip">
+                {inst.components.length > 0 && (
+                  <span className="att-log-type-tag">{inst.components.join("/")}</span>
+                )}
+                <span>{inst.name}</span>
+              </span>
+            ))
+          ) : (
+            course.instructors.flatMap((inst) => inst.components).map((comp, idx) => (
+              <span key={idx} className="att-log-type-tag">{comp}</span>
+            ))
+          )}
+        </span>
+      </div>
+      {(course.courseType || course.credits) && (
+        <div className="more-data-trailing-group">
+          {course.courseType && <span className="more-data-tag">{course.courseType}</span>}
+          {course.credits && <span className="more-data-trailing">{course.credits} cr</span>}
+        </div>
+      )}
+    </li>
+  );
+}
+
+export const FacultySection = memo(function FacultySection({ session, refreshRef }: SectionProps & {
+  refreshRef?: Ref<() => Promise<unknown>>;
+}) {
   const [open, setOpen] = usePersistentState("card.faculty", "0");
   const isOpen = open !== "0";
-  const [opened, setOpened] = useState(isOpen);
+  // Keep the body mounted after the first toggle, including while it animates closed.
+  const [touched, setTouched] = useState(false);
+  const opened = isOpen || touched;
   const toggle = () => {
-    const next = isOpen ? "0" : "1";
-    if (next === "1") setOpened(true);
-    setOpen(next);
+    setTouched(true);
+    setOpen(isOpen ? "0" : "1");
   };
 
   const lov = useFeature<Semester[]>({
@@ -111,17 +148,17 @@ export function FacultySection({ session, onRegisterRefresh }: SectionProps) {
     staleTimeMs: FEATURE_TTL.faculty,
   });
 
-  const refreshRef = useRef<() => Promise<unknown>>();
-  refreshRef.current = () => Promise.all([
+  // More can explicitly refresh a closed card without enabling background reads.
+  useImperativeHandle(refreshRef, () => () => Promise.allSettled([
     lov.refresh(),
     ...(sem !== null ? [detail.refresh()] : []),
-  ]);
-  useEffect(() => onRegisterRefresh?.(() => refreshRef.current!()), [onRegisterRefresh]);
+  ]), [lov.refresh, sem, detail.refresh]);
 
-  const rows = detail.data?.rows ?? [];
+  const rows = detail.data?.rows;
   const semesters = lov.data ?? [];
 
   const courses = useMemo(() => {
+    if (!rows?.length) return [];
     const catalog = new Map<string, { name?: string; type?: string }>();
     const addCatalogRow = (r: { subjectcode?: string; subjectdesc?: string; subjecttypedesc?: string }) => {
       const parsed = subjectName(r.subjectcode);
@@ -141,8 +178,8 @@ export function FacultySection({ session, onRegisterRefresh }: SectionProps) {
     const cachedMarksLatest = getCached<{ rows?: FacultyRow[] }>(sessionCacheKey("marks.latest", session)).data?.rows ?? [];
     const cachedMarksDetail = semId ? (getCached<{ rows?: FacultyRow[] }>(sessionCacheKey("marks.detail", session, semId)).data?.rows ?? []) : [];
 
-    for (const r of [...cachedAttInitial, ...cachedAttDetail, ...cachedMarksLatest, ...cachedMarksDetail]) {
-      addCatalogRow(r);
+    for (const source of [cachedAttInitial, cachedAttDetail, cachedMarksLatest, cachedMarksDetail]) {
+      if (Array.isArray(source)) source.forEach(addCatalogRow);
     }
 
     return groupCoursesAndFaculty(rows, catalog);
@@ -161,69 +198,57 @@ export function FacultySection({ session, onRegisterRefresh }: SectionProps) {
   const hasAction = Boolean(totalCredits) || semesters.length > 1;
 
   return (
-    <CollapsibleCard
-      id="faculty"
-      title="Faculty & courses"
-      badge={badgeText}
-      defaultOpen={false}
-      isOpen={isOpen}
-      onToggle={toggle}
-      action={
-        hasAction ? (
-          <div className="more-card-toolbar">
-            {totalCredits ? (
-              <span className="more-credits-pill">
-                Total credits: <strong>{totalCredits}</strong>
-              </span>
-            ) : <span />}
-            <SemesterPicker semesters={semesters} value={semId} onChange={setSemId} disabled={loading} format={formatSemester} />
+    <section className={`m3-card ${isOpen ? "open" : "collapsed"}`} id="faculty">
+      <div className="m3-card-header">
+        <button type="button" className="m3-list-item m3-card-toggle-btn" onClick={toggle}
+          aria-expanded={isOpen} aria-controls="faculty-body">
+          <div className="m3-leading-icon-circle">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+            </svg>
           </div>
-        ) : undefined
-      }
-    >
-      {loading && courses.length === 0 && <ListSkeleton rows={3} label="Loading…" variant="inline" />}
-      {courses.length > 0 && (
-        <ul className="more-data-list" aria-label="Courses and faculty">
-          {courses.map((course) => {
-            const headline = course.courseName || course.instructors.map((i) => i.name).join(", ") || course.code || "Course";
-            const showInstructorsInMeta = Boolean(course.courseName) && course.instructors.length > 0;
-            return (
-              <li key={course.key} className="more-data-row">
-                <div className="more-data-main">
-                  <span className="more-data-title">{headline}</span>
-                  <span className="more-data-meta">
-                    {course.code && <span className="att-code">{course.code}</span>}
-                    {showInstructorsInMeta ? (
-                      course.instructors.map((inst, idx) => (
-                        <span key={idx} className="more-faculty-chip">
-                          {inst.components.length > 0 && (
-                            <span className="att-log-type-tag">{inst.components.join("/")}</span>
-                          )}
-                          <span>{inst.name}</span>
-                        </span>
-                      ))
-                    ) : (
-                      course.instructors.flatMap((inst) => inst.components).map((comp, idx) => (
-                        <span key={idx} className="att-log-type-tag">{comp}</span>
-                      ))
-                    )}
+          <div className="m3-item-content">
+            <span className="m3-item-headline">Faculty &amp; courses</span>
+            <span className="m3-item-supporting">{badgeText}</span>
+          </div>
+          <div className={`m3-trailing-chevron ${isOpen ? "open" : ""}`} aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+          </div>
+        </button>
+      </div>
+      <div className={`m3-accordion-wrapper ${isOpen ? "expanded" : "collapsed"}`} id="faculty-body" aria-hidden={!isOpen}>
+        <div className="m3-accordion-inner">
+          <div className="m3-card-body">
+            {hasAction && <div className="m3-expanded-action-bar">
+              <div className="more-card-toolbar">
+                {totalCredits ? (
+                  <span className="more-credits-pill">
+                    Total credits: <strong>{totalCredits}</strong>
                   </span>
-                </div>
-                {(course.courseType || course.credits) && (
-                  <div className="more-data-trailing-group">
-                    {course.courseType && <span className="more-data-tag">{course.courseType}</span>}
-                    {course.credits && <span className="more-data-trailing">{course.credits} cr</span>}
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {lov.data && courses.length === 0 && !error && !loading && (
-        <p className="muted">No course or faculty records found for {semLabel || "this semester"}.</p>
-      )}
-      {error && <SectionError label="Faculty" error={error} retry={retry} />}
-    </CollapsibleCard>
+                ) : <span />}
+                <SemesterPicker semesters={semesters} value={semId} onChange={setSemId} disabled={loading} format={formatSemester} />
+              </div>
+            </div>}
+            {opened && <>
+              {loading && courses.length === 0 && <ListSkeleton rows={3} label="Loading…" variant="inline" />}
+              {courses.length > 0 && (
+                <ul className="more-data-list" aria-label="Courses and faculty">
+                  {courses.map((course) => <CourseRow key={course.key} course={course} />)}
+                </ul>
+              )}
+              {lov.data && courses.length === 0 && !error && !loading && (
+                <p className="muted">No course or faculty records found for {semLabel || "this semester"}.</p>
+              )}
+              {error && <SectionError label="Faculty" error={error} retry={retry} />}
+            </>}
+          </div>
+        </div>
+      </div>
+    </section>
   );
-}
+});
