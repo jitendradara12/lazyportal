@@ -492,7 +492,7 @@ export async function getMarks(client, session, { registrationid, registrationco
   }
   // The report can take seconds. Let the UI show these rows without
   // treating the provisional list as a completed semester or cache write.
-  signal?.throwIfAborted();
+  if (signal?.aborted) throw signal.reason ?? new DOMException("The operation was aborted", "AbortError");
   onRows?.({ registrationid, rows: detail.rows });
   let recoveryStep = "report request";
   try {

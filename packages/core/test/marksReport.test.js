@@ -253,3 +253,12 @@ test("cancelling a pending marks report never publishes a completed partial resu
   }), { name: "AbortError" });
   assert.deepEqual(previews, [{ registrationid: "sem1", rows }]);
 });
+
+test("marks previews respect cancellation in webviews without throwIfAborted", async () => {
+  const client = { post: async () => ({ response: { viewmarksbystudent: [{ subjectcode: "CS303" }] } }) };
+  await assert.rejects(getMarks(client, { instituteid: "i1" }, {
+    registrationid: "sem1", registrationcode: "2026ODDSEM", signal: { aborted: true },
+    onRows: () => assert.fail("should not preview"),
+    readPdfText: () => assert.fail("should not decode"),
+  }), { name: "AbortError" });
+});
