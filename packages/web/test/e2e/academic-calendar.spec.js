@@ -2,9 +2,9 @@ import { test, expect } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { mockPortal, SESSION } from "./helpers.js";
 
-async function setup(page, hash = "more") {
+async function setup(page, hash = "more", time = "2026-10-25T12:00:00+05:30") {
   await mockPortal(page);
-  await page.clock.install({ time: new Date("2026-10-25T12:00:00+05:30") });
+  await page.clock.install({ time: new Date(time) });
   await page.addInitScript((session) => {
     localStorage.setItem("juet.portal.session.v1", JSON.stringify(session));
     localStorage.setItem("juet.portal.install.dismissedAt.v1", String(Date.now()));
@@ -133,7 +133,9 @@ test("holidays stay accessible inside month groups", async ({ page }) => {
   await expect(vacation.getByRole("heading", { name: "Deepawali", exact: true })).toBeVisible();
   await vacation.getByRole("button", { name: "Add Deepawali to calendar", exact: true }).click();
   expect(new URL(await page.getByRole("link", { name: "Google Calendar", exact: true }).getAttribute("href")).searchParams.get("dates")).toBe("20261108/20261109");
-  await page.keyboard.press("Escape");
+  await page.goBack();
+  await expect(vacation.getByRole("button", { name: "Add Deepawali to calendar", exact: true })).toBeFocused();
+  await expect(page.getByRole("link", { name: "Google Calendar" })).toHaveCount(0);
 });
 
 test("month grid selects a day to show its events and respects the category filter", async ({ page }) => {
@@ -151,6 +153,30 @@ test("month grid selects a day to show its events and respects the category filt
   await page.getByRole("group", { name: "Event categories" }).getByRole("button", { name: "Exams", exact: true }).click();
   await expect(grid.getByRole("button", { name: /^8 November:/ })).toHaveCount(0);
   await expect(grid.getByRole("button", { name: /^30 November:/ })).toHaveCount(1);
+});
+
+test("a selected day survives browsing and midnight IST without restricting the filtered export", async ({ page }) => {
+  await setup(page, "calendar", "2026-11-05T23:59:00+05:30");
+  await page.getByRole("button", { name: "Holidays", exact: true }).click();
+  const grid = page.getByRole("region", { name: "Month view" });
+  const day = grid.getByRole("button", { name: /^8 November:/ });
+  await day.click();
+  await grid.getByRole("button", { name: "Next month" }).click();
+  await expect(grid.getByText("December")).toBeVisible();
+  await expect(page.getByRole("heading", { name: /8 Nov/ })).toBeVisible();
+  await grid.getByRole("button", { name: "Previous month" }).click();
+  await expect(day).toHaveAttribute("aria-pressed", "true");
+  const vacation = page.getByRole("article").filter({ hasText: "Deepawali break" });
+  await expect(vacation.getByText(/Tomorrow/)).toBeVisible();
+  await page.clock.fastForward(120_000);
+  await expect(vacation.getByText("Happening now")).toBeVisible();
+  await expect(day).toHaveAttribute("aria-pressed", "true");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export upcoming academic events" }).click();
+  const content = await calendarContent(await download);
+  expect(content).toContain("SUMMARY:Deepawali break");
+  expect(content).toContain("SUMMARY:Holi break");
+  expect(content).not.toContain("SUMMARY:Test");
 });
 
 test("academic calendar fits mobile and desktop", async ({ page }, testInfo) => {

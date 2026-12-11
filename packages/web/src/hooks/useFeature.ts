@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import {
   getCached,
   setCached,
@@ -20,6 +20,8 @@ export {
   requestFeature,
   STALE_MS,
 };
+
+const useCommitEffect = typeof document !== "undefined" && typeof document.createElement === "function" ? useLayoutEffect : useEffect;
 
 interface UseFeatureOptions<T> {
   run: (signal: AbortSignal) => Promise<T>;
@@ -43,30 +45,18 @@ function toMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-interface CacheEntry<T> {
-  data: T;
-  updatedAt: number;
-  checksum?: string | null;
-  [key: string]: unknown;
-}
-
 export interface FeatureState<T> {
   cacheKey: string | undefined;
   data: T | null;
   updatedAt: number | null;
   error: string | null;
   loading: boolean;
+  refreshing: boolean;
 }
 
 function createFeatureState<T>(cacheKey: string | undefined, enabled: boolean): FeatureState<T> {
-  const cached = getCached<T>(cacheKey);
-  return {
-    cacheKey,
-    data: cached.data,
-    updatedAt: cached.updatedAt,
-    error: null,
-    loading: enabled && cached.data === null,
-  };
+  const { data, updatedAt } = getCached<T>(cacheKey);
+  return { cacheKey, data, updatedAt, error: null, loading: enabled && data === null, refreshing: false };
 }
 
 /** Never expose one cache key's in-memory result as another key's data. */
@@ -78,144 +68,85 @@ export function resolveFeatureState<T>(
   return state.cacheKey === cacheKey ? state : createFeatureState<T>(cacheKey, enabled);
 }
 
-export const NOT_REFRESHING = Symbol("idle");
-export type RefreshingKey = string | undefined | typeof NOT_REFRESHING;
+export function useFeature<T>(options: UseFeatureOptions<T>) {
+  const { cacheKey, enabled = true, requestVersion, deps = [], staleTimeMs = STALE_MS, isFresh } = options;
+  const [state, setState] = useState(() => createFeatureState<T>(cacheKey, enabled));
+  const latest = useRef<UseFeatureOptions<T> | null>(options);
+  const pending = useRef<Promise<unknown> | null>(null);
+  useCommitEffect(() => {
+    latest.current = options;
+    return () => { latest.current = null; };
+  }, [options]);
 
-/** True only when the active refresh belongs to the currently visible cache key (including unkeyed undefined). */
-export function isRefreshingForKey(refreshingKey: RefreshingKey, cacheKey: string | undefined): boolean {
-  return refreshingKey === cacheKey;
-}
-
-/** Clear refreshing state only if no newer key has superseded it. */
-export function clearRefreshingForKey(prev: RefreshingKey, cacheKey: string | undefined): RefreshingKey {
-  return prev === cacheKey ? NOT_REFRESHING : prev;
-}
-
-export function useFeature<T>({
-  run,
-  deps = [],
-  enabled = true,
-  cacheKey,
-  requestVersion,
-  staleTimeMs = STALE_MS,
-  isFresh,
-  writeExtra,
-}: UseFeatureOptions<T>) {
-  const [state, setState] = useState<FeatureState<T>>(() => createFeatureState<T>(cacheKey, enabled));
-  // Resolve against the requested key during render, so an institute/semester
-  // switch cannot briefly show the previous key's data before effects run.
-  const visibleState = resolveFeatureState(state, cacheKey, enabled);
-  const [retryKey, setRetryKey] = useState(0);
-  const [refreshingKey, setRefreshingKey] = useState<RefreshingKey>(NOT_REFRESHING);
-  const refreshing = isRefreshingForKey(refreshingKey, cacheKey);
-  const mounted = useRef(false);
-  const activeKey = useRef(cacheKey);
-  activeKey.current = cacheKey;
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-  const forceRef = useRef(false);
-  const runRef = useRef(run);
-  runRef.current = run;
-  const writeExtraRef = useRef(writeExtra);
-  writeExtraRef.current = writeExtra;
-
-  const setStateForKey = useCallback((key: string | undefined, update: Partial<FeatureState<T>>) => {
-    if (!mounted.current) return;
-    setState((previous) => {
-      const base = previous.cacheKey === key ? previous : createFeatureState<T>(key, enabled);
-      return { ...base, ...update, cacheKey: key };
+  const update = useCallback((patch: Partial<FeatureState<T>>) => {
+    setState((prev) => {
+      const base = resolveFeatureState(prev, cacheKey, enabled);
+      const next = { ...base, ...patch };
+      if (patch.refreshing && base.data === null) next.loading = true;
+      // A fresh mount or a cache notification for our own result often changes nothing.
+      return prev.cacheKey === cacheKey && prev.data === next.data && prev.updatedAt === next.updatedAt &&
+        prev.error === next.error && prev.loading === next.loading && prev.refreshing === next.refreshing ? prev : next;
     });
-  }, [enabled]);
+  }, [cacheKey, enabled]);
 
-  const retry = useCallback(() => {
-    forceRef.current = true;
-    setRetryKey((k) => k + 1);
-  }, []);
-
+  // The hook owns the indicator. The cache owns the shared request, which may
+  // still be needed by another reader after a semester switch or unmount.
   const refresh = useCallback(async () => {
+    const current = latest.current;
+    if (!current || current.cacheKey !== cacheKey || current.requestVersion !== requestVersion) {
+      throw new DOMException("Request cancelled.", "AbortError");
+    }
     const generation = getCacheGeneration();
-    const current = () => mounted.current && activeKey.current === cacheKey && isCacheGenerationCurrent(generation);
-    if (mounted.current) setRefreshingKey(cacheKey);
-    setStateForKey(cacheKey, { error: null });
+    const request = requestFeature(cacheKey, current.run, current.writeExtra, requestVersion);
+    pending.current = request;
+    const active = () => pending.current === request && isCacheGenerationCurrent(generation);
+    update({ refreshing: true, error: null });
     try {
-      const result = await requestFeature(cacheKey, runRef.current, writeExtraRef.current, requestVersion);
-      if (current()) setStateForKey(cacheKey, { ...result, loading: false, error: null });
+      const result = await request;
+      if (active()) update({ ...result, loading: false, refreshing: false, error: null });
       return result.data;
     } catch (error) {
-      if (current()) setStateForKey(cacheKey, { error: toMessage(error), loading: false });
+      if (active()) update({ error: toMessage(error), loading: false, refreshing: false });
       throw error;
     } finally {
-      if (current()) setRefreshingKey((prev) => clearRefreshingForKey(prev, cacheKey));
+      if (pending.current === request) pending.current = null;
     }
-  }, [cacheKey, requestVersion, setStateForKey]);
+  }, [cacheKey, requestVersion, update]);
 
-  // A completed manual/background read updates every mounted consumer without
-  // broadcasting another network refresh (e.g. the dashboard attendance hero).
+  // Reconnect may renew the session and request a retry in the same tick.
+  // Start the read in the effect with the newly committed institute and key.
+  const [retryCount, retry] = useReducer((count: number) => count + 1, 0);
+  const handledRetry = useRef(0);
+
   useEffect(() => {
     if (!cacheKey) return;
-    const update = (event: Event) => {
+    const receive = (event: Event) => {
       if ((event as CustomEvent<{ key: string }>).detail?.key !== cacheKey) return;
-      const cached = getCached<T>(cacheKey);
-      setStateForKey(cacheKey, { data: cached.data, updatedAt: cached.updatedAt, error: null, loading: false });
+      const { data, updatedAt } = getCached<T>(cacheKey);
+      update({ data, updatedAt, error: null, loading: false });
     };
-    window.addEventListener("juet:cache-updated", update);
-    return () => window.removeEventListener("juet:cache-updated", update);
-  }, [cacheKey, setStateForKey]);
+    window.addEventListener("juet:cache-updated", receive);
+    return () => window.removeEventListener("juet:cache-updated", receive);
+  }, [cacheKey, update]);
 
   useEffect(() => {
+    const forced = handledRetry.current !== retryCount;
+    handledRetry.current = retryCount;
     if (!enabled) {
-      setRefreshingKey(NOT_REFRESHING);
-      forceRef.current = false;
-      setStateForKey(cacheKey, { loading: false, error: null });
-      return;
+      update({ loading: false, refreshing: false, error: null });
+    } else {
+      const { data, updatedAt } = getCached<T>(cacheKey);
+      const fresh = isFresh ? isFresh(updatedAt) : updatedAt && Date.now() - updatedAt < staleTimeMs;
+      if (!forced && data !== null && updatedAt && fresh) {
+        update({ data, updatedAt, loading: false, refreshing: false, error: null });
+      } else {
+        void refresh().catch(() => {}); // refresh has already recorded the error
+      }
     }
-    let live = true;
-    const isForce = forceRef.current;
-    forceRef.current = false;
-    const cached = getCached<T>(cacheKey);
-    const isFreshEntry = isFresh
-      ? isFresh(cached.updatedAt)
-      : Boolean(cached.updatedAt && Date.now() - cached.updatedAt < staleTimeMs);
-    if (!isForce && cached.data && cached.updatedAt && isFreshEntry) {
-      setRefreshingKey(NOT_REFRESHING);
-      setStateForKey(cacheKey, {
-        data: cached.data,
-        updatedAt: cached.updatedAt,
-        loading: false,
-        error: null,
-      });
-      return () => { live = false; };
-    }
-    setStateForKey(cacheKey, { error: null, loading: cached.data === null });
+    return () => { pending.current = null; };
+    // Fetches follow caller-controlled deps, not inline run/freshness functions.
+  }, [refresh, retryCount, ...deps]);
 
-    setRefreshingKey(cacheKey);
-    const promise = requestFeature(cacheKey, runRef.current, writeExtraRef.current, requestVersion);
-
-    promise.then(
-      ({ data: d, updatedAt: time }) => {
-        if (!live) return;
-        setRefreshingKey((prev) => clearRefreshingForKey(prev, cacheKey));
-        setStateForKey(cacheKey, { data: d as T, updatedAt: time, loading: false, error: null });
-      },
-      (e) => {
-        if (!live) return;
-        setRefreshingKey((prev) => clearRefreshingForKey(prev, cacheKey));
-        setStateForKey(cacheKey, { error: toMessage(e), loading: false });
-      },
-    );
-    return () => { live = false; };
-    // Deps are caller-controlled (session, selected ids) plus retry counter and cacheKey.
-  }, [enabled, retryKey, cacheKey, requestVersion, ...deps]);
-
-  return {
-    data: visibleState.data,
-    error: visibleState.error,
-    loading: visibleState.loading,
-    retry,
-    refresh,
-    refreshing,
-    updatedAt: visibleState.updatedAt,
-  };
+  const { data, updatedAt, error, loading, refreshing } = resolveFeatureState(state, cacheKey, enabled);
+  return { data, updatedAt, error, loading, refreshing, retry, refresh };
 }

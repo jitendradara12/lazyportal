@@ -920,3 +920,22 @@ test("updating breakdown shows animated status and a single class skeleton above
   await expect(dialog.locator(".att-log-row")).toHaveCount(29);
   await expect(dialog.locator(".att-log-row").first()).toContainText("29 Oct, 9:00 AM");
 });
+
+test("pulls and calculator edits do not read back the saved class history", async ({ page }) => {
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", { name: "All (28)" })).toBeVisible();
+  await page.evaluate(() => {
+    const read = Storage.prototype.getItem;
+    window.historyReads = 0;
+    Storage.prototype.getItem = function(key) {
+      if (key.startsWith("juet.cache.att.subject")) window.historyReads++;
+      return read.call(this, key);
+    };
+  });
+  await pull(page, 15, { slow: true });
+  await dialog.getByRole("button", { name: "What-if calculator" }).click();
+  await dialog.getByRole("button", { name: "Increase Absent" }).click();
+  await expect(dialog.locator(".att-sheet-score")).toHaveText("96.6%");
+  await expect(dialog.getByRole("button", { name: "All (28)" })).toBeVisible();
+  expect(await page.evaluate(() => window.historyReads)).toBe(0);
+});

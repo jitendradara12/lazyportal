@@ -268,3 +268,69 @@ test("reconnecting explicitly revalidates even freshly cached attendance", async
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("juet:refresh-attendance", { detail: { force: true } })));
   await expect.poll(() => paths(calls)).toEqual(["getstudentattendancedetail"]);
 });
+
+test("late feature reads cannot end another semester's refresh or overwrite its data", async ({ page }) => {
+  await mockPortal(page);
+  await page.goto("/");
+  await page.evaluate(async () => {
+    window.reader = (await import("/test/fixtures/featureHarness.js")).mount();
+    reader.select("sem1");
+  });
+  const state = () => page.evaluate(() => reader.read());
+  await expect.poll(state).toEqual([null, true, true, null, 1]);
+  await page.evaluate(() => reader.select("sem2"));
+  await expect.poll(state).toEqual([null, true, true, null, 2]);
+  await page.evaluate(() => {
+    reader.resolve(0, "old");
+    reader.setCached("sem2", "interim");
+  });
+  await expect.poll(state).toEqual(["interim", false, true, null, 2]);
+  await page.evaluate(() => reader.resolve(1, "new"));
+  await expect.poll(state).toEqual(["new", false, false, null, 2]);
+  await page.evaluate(() => reader.select("sem1"));
+  await expect.poll(state).toEqual(["old", false, false, null, 2]);
+});
+
+test("unkeyed feature reads retry from an error and ignore a superseded response", async ({ page }) => {
+  await mockPortal(page);
+  await page.goto("/");
+  await page.evaluate(async () => {
+    window.reader = (await import("/test/fixtures/featureHarness.js")).mount();
+    reader.select(undefined);
+  });
+  const state = () => page.evaluate(() => reader.read());
+  await expect.poll(state).toEqual([null, true, true, null, 1]);
+  await page.evaluate(() => reader.fail(0));
+  await expect.poll(state).toEqual([null, false, false, "offline", 1]);
+  await page.evaluate(() => reader.retry());
+  await expect.poll(state).toEqual([null, true, true, null, 2]);
+  await page.evaluate(() => { window.result = reader.refresh(); });
+  await expect.poll(state).toEqual([null, true, true, null, 3]);
+  await page.evaluate(() => reader.resolve(2, "current"));
+  expect(await page.evaluate(() => window.result)).toBe("current");
+  await expect.poll(state).toEqual(["current", false, false, null, 3]);
+  await page.evaluate(() => reader.resolve(1, "superseded"));
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect(await state()).toEqual(["current", false, false, null, 3]);
+});
+
+test("a retry batched with an institute switch refreshes only the newly selected institute", async ({ page }) => {
+  await mockPortal(page);
+  await page.goto("/");
+  await page.evaluate(async () => {
+    window.reader = (await import("/test/fixtures/featureHarness.js")).mount();
+    reader.setCached("campus-1", "first");
+    reader.setCached("campus-2", "second");
+    reader.select("campus-1");
+  });
+  const state = () => page.evaluate(() => reader.read());
+  await expect.poll(state).toEqual(["first", false, false, null, 0]);
+  await page.evaluate(() => {
+    reader.select("campus-2");
+    reader.retry();
+  });
+  await expect.poll(() => page.evaluate(() => reader.keys())).toEqual(["campus-2"]);
+  await expect.poll(state).toEqual(["second", false, true, null, 1]);
+  await page.evaluate(() => reader.resolve(0, "updated"));
+  await expect.poll(state).toEqual(["updated", false, false, null, 1]);
+});
