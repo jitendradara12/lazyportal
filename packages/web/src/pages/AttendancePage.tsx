@@ -228,12 +228,19 @@ export function AttendancePage({
       getSubjectCacheKey(session.username ?? "", semId, row, session.instituteid), rowSubId(row),
     ]));
     const onCacheUpdated = (event: Event) => {
-      const key = (event as CustomEvent<{ key?: string }>).detail?.key;
+      // Another tab writes the same entry via localStorage, without our custom event.
+      const key = event.type === "storage"
+        ? (event as StorageEvent).key?.replace(/^juet\.cache\./, "")
+        : (event as CustomEvent<{ key?: string }>).detail?.key;
       const id = typeof key === "string" ? ids.get(key) : undefined;
       if (id != null) detailAvailable(id);
     };
     window.addEventListener("juet:cache-updated", onCacheUpdated);
-    return () => window.removeEventListener("juet:cache-updated", onCacheUpdated);
+    window.addEventListener("storage", onCacheUpdated);
+    return () => {
+      window.removeEventListener("juet:cache-updated", onCacheUpdated);
+      window.removeEventListener("storage", onCacheUpdated);
+    };
   }, [rows, session.username, session.instituteid, semId, detailAvailable]);
 
   useEffect(() => {

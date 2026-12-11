@@ -991,7 +991,10 @@ test("nine independent history completions read just their own entries and survi
     assert.deepEqual(historyReads, keys.map(key => "juet.cache." + key));
     for (let i = 1; i <= 9; i++) assert.ok(mounted.container.textContent.includes(i + "/10 classes"));
     await act(async () => {
-      setCached(keys[0], { L: logs(11, 8) });
+      // A write from another tab and a same-tab completion in one render.
+      const key = "juet.cache." + keys[0];
+      localStorage.setItem(key, JSON.stringify({ data: { L: logs(11, 8) }, updatedAt: Date.now() }));
+      window.dispatchEvent(Object.assign(new Event("storage"), { key }));
       setCached(keys[1], { L: logs(12, 9) });
     });
     assert.match(mounted.container.textContent, /8\/11 classes/);
