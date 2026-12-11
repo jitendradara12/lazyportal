@@ -234,3 +234,29 @@ test("switching institutes after token rotation preserves the renewed token", as
     return { token: session.token, instituteid: session.instituteid };
   })).toEqual({ token: "rotated-test-token", instituteid: "second" });
 });
+
+test("renewal without a saved password shares keyboard navigation and submits once", async ({ page }) => {
+  await mockPortal(page);
+  const submitted = await mockLogin(page);
+  await page.goto("/");
+  await waitForLogin(page);
+  await showExpiredDashboard(page);
+  await page.getByRole("button", { name: "Reconnect", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Renew session" });
+  const field = dialog.getByLabel("Password", { exact: true });
+  await field.fill(password);
+  await dialog.getByRole("button", { name: "Show password" }).click();
+  await expect(field).toHaveAttribute("type", "text");
+  await dialog.getByText("Remember password on this device").click();
+  await field.press("Enter");
+  const answer = dialog.getByLabel("Captcha", { exact: true });
+  await expect(answer).toBeFocused();
+  await answer.fill("abcde");
+  await dialog.locator("form").evaluate(form => {
+    form.requestSubmit();
+    form.requestSubmit();
+  });
+  await expect(dialog).toHaveCount(0);
+  expect(submitted).toEqual([password]);
+  expect(await readSaved(page)).toBe("");
+});
