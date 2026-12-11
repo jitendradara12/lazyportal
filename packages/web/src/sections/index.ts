@@ -1,7 +1,6 @@
 import { lazy, memo, type ComponentType, type ExoticComponent } from "react";
 import type { SectionProps } from "../types";
 import { lazyImport } from "../lib/lazyImport";
-import { FacultySection } from "./faculty";
 import { MarksIcon, ExamsIcon, CalendarIcon } from "../components/icons";
 
 /**
@@ -18,15 +17,12 @@ const marks = split("marks", () => import("./marks").then((m) => ({ default: m.M
 const exams = split("exams", () => import("./exams").then((m) => ({ default: m.ExamsSection })));
 const calendar = split("calendar", () => import("../pages/AcademicCalendarPage").then((m) => ({ default: m.AcademicCalendarPage })));
 
-export interface SectionEntry {
+interface TabEntry {
   id: string;
   label: string;
   Component: ComponentType<SectionProps> | ExoticComponent<SectionProps>;
   /** Flip to false to hide without deleting the file. */
   enabled?: boolean;
-}
-
-export interface TabEntry extends SectionEntry {
   Icon: ComponentType;
 }
 
@@ -42,11 +38,3 @@ export const TABS: TabEntry[] = [
 
 /** Warm every tab chunk once the first screen is idle, so first visits and offline use stay instant. */
 export const prefetchTabs = () => [marks, exams, calendar].forEach((tab) => tab.prefetch());
-
-/**
- * Sections listed on the More page, rendered in order.
- * To turn a section off, set enabled: false. To drop it, delete its line + file.
- */
-export const SECTIONS: SectionEntry[] = [
-  { id: "faculty", label: "Faculty", Component: FacultySection },
-];

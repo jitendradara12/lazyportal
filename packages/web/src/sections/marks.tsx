@@ -1,3 +1,4 @@
+import "./results.css";
 import { usePageRefresh } from "../hooks/usePageRefresh";
 import { Fragment, useId, useMemo, useState, type ReactNode } from "react";
 import { usePersistentState } from "../hooks/usePersistentState";

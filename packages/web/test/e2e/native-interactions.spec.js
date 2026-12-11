@@ -244,3 +244,55 @@ test("login keyboard advances fields and keeps the active field above a reduced 
   });
   await expect(page.locator("html")).not.toHaveAttribute("data-keyboard-open", "");
 });
+
+test("Results and More share one alerts status read when the app resumes", async ({ page }) => {
+  await mockPortal(page);
+  await page.addInitScript(session => {
+    localStorage.setItem("juet.portal.session.v1", JSON.stringify(session));
+    window.androidBridge = {};
+    window.reads = 0;
+    window.permission = "prompt";
+    window.Capacitor = {
+      PluginHeaders: [{ name: "Alerts", methods: [
+        { name: "getStatus", rtype: "promise" },
+        { name: "setMuted", rtype: "promise" },
+        { name: "consumePendingAction", rtype: "promise" },
+        { name: "addListener", rtype: "callback" },
+      ] }],
+      nativeCallback() { return "listener"; },
+      async nativePromise(plugin, method) {
+        if (method === "setMuted") return new Promise((_, reject) => {
+          window.rejectMute = () => reject(new Error("Could not save"));
+        });
+        if (method !== "getStatus") return {};
+        window.reads++;
+        return { supported: true, permission: window.permission, muted: false };
+      },
+    };
+  }, SESSION);
+  await page.goto("/#marks");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(page.getByText("Get notified when marks or SGPA drop")).toBeVisible();
+  await nav.getByText("More").click();
+  await expect(page.getByText("Permission needed")).toBeVisible();
+  await page.evaluate(() => {
+    window.reads = 0;
+    window.permission = "granted";
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(page.getByText("Marks & exams", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => window.reads)).toBe(1);
+  const mute = page.getByRole("switch", { name: "Mute alerts" });
+  await mute.click();
+  await expect(mute).toBeChecked();
+  await page.evaluate(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await new Promise(resolve => requestAnimationFrame(() => resolve()));
+    window.rejectMute();
+  });
+  expect(await page.evaluate(() => window.reads)).toBe(1);
+  await expect(mute).not.toBeChecked();
+  await nav.getByText("Results").click();
+  await expect(page.getByText("Get notified when marks or SGPA drop")).toHaveCount(0);
+});

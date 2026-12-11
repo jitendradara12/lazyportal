@@ -113,6 +113,32 @@ test("old caches survive navigation, focus, day rollover and reload without othe
   expect(calls).toEqual([]);
 });
 
+test("Faculty fetches on first expansion, then remembers the card across navigation and reload", async ({ page }) => {
+  const calls = await setup(page);
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("juet.cache.faculty.")) localStorage.removeItem(key);
+    }
+  });
+  await navigate(page, "More");
+  const card = page.getByRole("button", { name: /^Faculty/ });
+  await expect(card).toHaveAttribute("aria-expanded", "false");
+  expect(calls).toEqual([]);
+  await card.click();
+  await expect(page.getByText(/No course or faculty records/)).toBeVisible();
+  expect(paths(calls)).toEqual(["getfaculties", "getregistrationList"]);
+  calls.length = 0;
+  await navigate(page, "Attendance");
+  await navigate(page, "More");
+  await expect(card).toHaveAttribute("aria-expanded", "true");
+  await page.reload();
+  await expect(card).toHaveAttribute("aria-expanded", "true");
+  await card.click();
+  await page.reload();
+  await expect(card).toHaveAttribute("aria-expanded", "false");
+  expect(calls).toEqual([]);
+});
+
 test("refresh is per page, cooldowns are independent, and More refreshes Faculty unconditionally", async ({ page }) => {
   const calls = await setup(page);
   for (const name of ["Results", "Exams", "More", "Attendance"]) await navigate(page, name);

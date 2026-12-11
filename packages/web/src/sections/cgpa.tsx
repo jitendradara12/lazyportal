@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { features } from "@juet/core";
 import { client } from "../lib/portal";
 import { useFeature, sessionCacheKey, getCached } from "../hooks/useFeature";
@@ -12,7 +12,6 @@ import {
   GRADE_SCALE,
   cumulativeStats,
   detailRows,
-  forecastCoursesToGrades,
   formatCredits,
   formatGpa,
   formatSubjectName,
@@ -20,8 +19,7 @@ import {
   nearestLetterGrade,
   nextCredit,
   parseForecasts,
-  projectTerms,
-  pruneForecasts,
+  projectForecasts,
   requiredSgpaForTargets,
   seedCoursesFromRows,
   smoothPath,
@@ -76,6 +74,61 @@ function seedCoursesFromCache(
   return seedCoursesFromRows([...facultyRows, ...attRows], sty, defaultSgpa);
 }
 
+// Memoized rows and bars need stable handlers that always edit the latest committed plan.
+function useStableHandler<Args extends unknown[]>(handler: (...args: Args) => void) {
+  const latest = useRef(handler);
+  useLayoutEffect(() => { latest.current = handler; });
+  return useCallback((...args: Args) => latest.current(...args), []);
+}
+
+const SemesterBar = memo(function SemesterBar({
+  sty, active, sgpa, cgpa, forecasted, min, max, onSelect,
+}: {
+  sty: number;
+  active: boolean;
+  sgpa?: number | null;
+  cgpa?: number | null;
+  forecasted?: boolean;
+  min: number;
+  max: number;
+  onSelect: (sty: number) => void;
+}) {
+  const future = sgpa === undefined;
+  const pct = (v: number) => ((v - min) / (max - min)) * 100;
+  const barPct = sgpa == null ? 0 : pct(sgpa);
+  const dotPct = cgpa == null ? null : pct(cgpa);
+  const hitsDot = dotPct != null && dotPct >= barPct - 4 && dotPct <= barPct + 14;
+  const bottom = hitsDot ? `calc(${Math.max(barPct, dotPct)}% + 10px)` : `calc(${barPct}% + 4px)`;
+  const label = future
+    ? `Forecast Semester ${sty}`
+    : forecasted
+    ? `Forecast Semester ${sty}: SGPA ${formatGpa(sgpa)}, Projected CGPA ${formatGpa(cgpa ?? null)}`
+    : `Semester ${sty}: SGPA ${formatGpa(sgpa)}, CGPA ${formatGpa(cgpa ?? null)}`;
+
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={active}
+      aria-label={label}
+      className={`gpa-col${future ? " is-future" : forecasted ? " is-forecast" : ""}${active ? " is-active" : ""}`}
+      onClick={() => {
+        if (active && !future) return;
+        selectionHaptic();
+        onSelect(sty);
+      }}
+    >
+      <span className="gpa-track">
+        <span className="gpa-bar" style={future ? undefined : { height: `${barPct}%` }}>
+          {future && <span className="gpa-future-plus" aria-hidden="true">+</span>}
+        </span>
+        {!future && <span className="gpa-bar-value" style={{ bottom }}>{formatGpa(sgpa)}</span>}
+      </span>
+      <span className="gpa-label">S{sty}</span>
+    </button>
+  );
+});
+
 function GpaChart({
   terms,
   selected,
@@ -83,7 +136,7 @@ function GpaChart({
 }: {
   terms: Term[];
   selected?: number | null;
-  onSelect?: (sty: number) => void;
+  onSelect: (sty: number) => void;
 }) {
   const slots = Math.max(SLOTS, terms.at(-1)?.sty ?? 0);
   const { min, max } = gpaRange(terms);
@@ -116,78 +169,22 @@ function GpaChart({
             </span>
           ))}
         </div>
-        <div className="gpa-cols" role={onSelect ? "radiogroup" : undefined} aria-label={onSelect ? "Semester" : undefined}>
+        <div className="gpa-cols" role="radiogroup" aria-label="Semester">
           {Array.from({ length: slots }, (_, i) => {
             const sty = i + 1;
             const term = bySty.get(sty);
-            const active = sty === selected;
-
-            if (!onSelect) {
-              return (
-                <div key={sty} className="gpa-col is-future" aria-hidden="true">
-                  <span className="gpa-track"><span className="gpa-bar" /></span>
-                  <span className="gpa-label">S{sty}</span>
-                </div>
-              );
-            }
-
-            if (!term) {
-              return (
-                <button
-                  key={sty}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  aria-label={`Forecast Semester ${sty}`}
-                  className={`gpa-col is-future${active ? " is-active" : ""}`}
-                  onClick={() => {
-                    selectionHaptic();
-                    onSelect(sty);
-                  }}
-                >
-                  <span className="gpa-track">
-                    <span className="gpa-bar">
-                      <span className="gpa-future-plus" aria-hidden="true">+</span>
-                    </span>
-                  </span>
-                  <span className="gpa-label">S{sty}</span>
-                </button>
-              );
-            }
-
-            const barPct = term.sgpa == null ? 0 : pct(term.sgpa);
-            const dotPct = term.cgpa == null ? null : pct(term.cgpa);
-            const hitsDot = dotPct != null && dotPct >= barPct - 4 && dotPct <= barPct + 14;
-            const valueStyle: CSSProperties = {
-              bottom: hitsDot && dotPct != null ? `calc(${Math.max(barPct, dotPct)}% + 10px)` : `calc(${barPct}% + 4px)`,
-            };
-
             return (
-              <button
+              <SemesterBar
                 key={sty}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                aria-label={
-                  term.forecasted
-                    ? `Forecast Semester ${sty}: SGPA ${formatGpa(term.sgpa)}, Projected CGPA ${formatGpa(term.cgpa)}`
-                    : `Semester ${sty}: SGPA ${formatGpa(term.sgpa)}, CGPA ${formatGpa(term.cgpa)}`
-                }
-                className={`gpa-col${term.forecasted ? " is-forecast" : ""}${active ? " is-active" : ""}`}
-                onClick={() => {
-                  if (active) return;
-                  selectionHaptic();
-                  onSelect(sty);
-                }}
-              >
-                <span className="gpa-track">
-                  <span className="gpa-bar" style={{ height: `${barPct}%` }} />
-                  <span className="gpa-bar-value" style={valueStyle}>
-                    {formatGpa(term.sgpa)}
-                  </span>
-                </span>
-                <span className="gpa-label">S{sty}</span>
-              </button>
+                sty={sty}
+                active={sty === selected}
+                sgpa={term?.sgpa}
+                cgpa={term?.cgpa}
+                forecasted={term?.forecasted}
+                min={min}
+                max={max}
+                onSelect={onSelect}
+              />
             );
           })}
         </div>
@@ -216,24 +213,45 @@ function GpaChart({
           </div>
         )}
       </div>
-      {onSelect && (
-        <figcaption className="gpa-legend">
-          <span className="gpa-key is-bar">SGPA</span>
-          <span className="gpa-key is-line">CGPA</span>
-          {hasForecasts && <span className="gpa-key is-forecast">Forecast</span>}
-        </figcaption>
-      )}
+      <figcaption className="gpa-legend">
+        <span className="gpa-key is-bar">SGPA</span>
+        <span className="gpa-key is-line">CGPA</span>
+        {hasForecasts && <span className="gpa-key is-forecast">Forecast</span>}
+      </figcaption>
     </figure>
   );
 }
 
-function PointsCell({ course }: { course: CourseGrade }) {
+function PointsCell({ course }: { course: Pick<CourseGrade, "credits" | "points" | "maxPoints"> }) {
   if (!course.credits) return <td className="num paper-points is-nil">—</td>;
   return (
     <td className="num paper-points">
       <strong>{formatCredits(course.points)}</strong>
       <span className="paper-of">/{formatCredits(course.maxPoints)}</span>
     </td>
+  );
+}
+
+function PointsFooter({ sum }: { sum: ReturnType<typeof totals> }) {
+  if (!sum.count) return null;
+  return (
+    <tfoot>
+      <tr>
+        <th scope="row">Total</th>
+        <td className="grade-col" />
+        <td className="num paper-points">
+          <strong>{formatCredits(sum.points)}</strong>
+          <span className="paper-of">/{formatCredits(sum.max)}</span>
+        </td>
+      </tr>
+      {sum.sgpa != null && (
+        <tr className="paper-sum">
+          <td colSpan={3}>
+            {formatCredits(sum.points)} points ÷ {formatCredits(sum.credits)} credits = <strong>{formatGpa(sum.sgpa)}</strong> SGPA
+          </td>
+        </tr>
+      )}
+    </tfoot>
   );
 }
 
@@ -265,28 +283,66 @@ function PaperTable({ caption, courses }: { caption: string; courses: CourseGrad
           );
         })}
       </tbody>
-      {sum.count > 0 && (
-        <tfoot>
-          <tr>
-            <th scope="row">Total</th>
-            <td className="grade-col" />
-            <td className="num paper-points">
-              <strong>{formatCredits(sum.points)}</strong>
-              <span className="paper-of">/{formatCredits(sum.max)}</span>
-            </td>
-          </tr>
-          {sum.sgpa != null && (
-            <tr className="paper-sum">
-              <td colSpan={3}>
-                {formatCredits(sum.points)} points ÷ {formatCredits(sum.credits)} credits = <strong>{formatGpa(sum.sgpa)}</strong> SGPA
-              </td>
-            </tr>
-          )}
-        </tfoot>
-      )}
+      <PointsFooter sum={sum} />
     </table>
   );
 }
+
+const PlannerRow = memo(function PlannerRow({
+  course: c, points, maxPoints, fail, canRemove, onEdit,
+}: {
+  course: ForecastCourse;
+  points: number | null;
+  maxPoints: number | null;
+  fail: boolean;
+  canRemove: boolean;
+  onEdit: (id: string, patch: Partial<ForecastCourse> | null) => void;
+}) {
+  return (
+    <tr className={`${fail ? "is-fail" : ""}${!c.credits ? " is-nil" : ""}`}>
+      <th scope="row">
+        <span className="paper-subject">{c.name}</span>
+        <span className="planner-row-controls">
+          <button
+            type="button"
+            className="planner-credit-btn"
+            onClick={() => onEdit(c.id, { credits: nextCredit(c.credits) })}
+            aria-label={`Change credits for ${c.name}, currently ${formatCredits(c.credits)}`}
+          >
+            {formatCredits(c.credits)} cr
+          </button>
+          <button
+            type="button"
+            className="planner-remove-btn"
+            onClick={() => onEdit(c.id, null)}
+            disabled={!canRemove}
+            aria-label={`Remove ${c.name}`}
+          >
+            ×
+          </button>
+        </span>
+      </th>
+      <td className="paper-grade">
+        <div className="planner-grade-wrap">
+          <select
+            className="planner-grade-select"
+            value={c.grade}
+            onChange={(e) => onEdit(c.id, { grade: e.target.value as LetterGrade })}
+            aria-label={`Grade for ${c.name}`}
+          >
+            {GRADE_SCALE.map((entry) => (
+              <option key={entry.grade} value={entry.grade}>
+                {entry.grade}
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="planner-grade-caret" size={12} />
+        </div>
+      </td>
+      <PointsCell course={{ credits: c.credits, points, maxPoints }} />
+    </tr>
+  );
+});
 
 function ForecastWorkbench({
   sty,
@@ -309,12 +365,9 @@ function ForecastWorkbench({
 }) {
   const useCourses = Boolean(forecast.useCourses);
   const courses = forecast.courses ?? [];
-  const courseGrades = useMemo(() => forecastCoursesToGrades(courses), [courses]);
-  const courseTotals = useMemo(() => totals(courseGrades), [courseGrades]);
+  const courseTotals = term?.coursePlan?.sum;
 
-  const activeCredits = useCourses && courses.length > 0
-    ? courseTotals.credits
-    : (forecast.credits ?? defaultCredits);
+  const activeCredits = term?.credits ?? forecast.credits ?? defaultCredits;
   const effectiveSgpa = term?.sgpa ?? forecast.sgpa;
 
   const setSgpa = (nextSgpa: number) => {
@@ -343,7 +396,7 @@ function ForecastWorkbench({
       onUpdate({ ...forecast, useCourses: true, courses: seeded });
     } else {
       const carriedSgpa =
-        courseTotals.sgpa != null
+        courseTotals?.sgpa != null
           ? Math.min(10, Math.max(4, Math.round(courseTotals.sgpa * 100) / 100))
           : forecast.sgpa;
       onUpdate({ ...forecast, useCourses: false, sgpa: carriedSgpa });
@@ -357,22 +410,19 @@ function ForecastWorkbench({
     onUpdate({
       ...forecast,
       sgpa: nextSgpa,
-      credits: activeCredits,
+      credits: activeCredits || undefined,
       useCourses: false,
     });
   };
 
-  const updateCourse = (id: string, patch: Partial<ForecastCourse>) => {
-    const nextCourses = courses.map((c) => (c.id === id ? { ...c, ...patch } : c));
-    onUpdate({ ...forecast, useCourses: true, courses: nextCourses });
-  };
-
-  const removeCourse = (id: string) => {
-    if (courses.length <= 1) return;
+  const editCourse = useStableHandler((id: string, patch: Partial<ForecastCourse> | null) => {
+    if (!patch && courses.length <= 1) return;
     selectionHaptic();
-    const nextCourses = courses.filter((c) => c.id !== id);
+    const nextCourses = patch
+      ? courses.map((c) => (c.id === id ? { ...c, ...patch } : c))
+      : courses.filter((c) => c.id !== id);
     onUpdate({ ...forecast, useCourses: true, courses: nextCourses });
-  };
+  });
 
   const addCourse = () => {
     selectionHaptic();
@@ -532,58 +582,18 @@ function ForecastWorkbench({
             </tr>
           </thead>
           <tbody>
-            {courses.map((c, idx) => {
-              const cg = courseGrades[idx];
-              const nonCredit = !cg.credits;
+            {term?.coursePlan?.grades.map((grade, idx) => {
+              const c = courses[idx];
               return (
-                <tr key={c.id} className={`${cg.fail ? "is-fail" : ""}${nonCredit ? " is-nil" : ""}`}>
-                  <th scope="row">
-                    <span className="paper-subject">{c.name}</span>
-                    <span className="planner-row-controls">
-                      <button
-                        type="button"
-                        className="planner-credit-btn"
-                        onClick={() => {
-                          selectionHaptic();
-                          updateCourse(c.id, { credits: nextCredit(c.credits) });
-                        }}
-                        aria-label={`Change credits for ${c.name}, currently ${formatCredits(c.credits)}`}
-                      >
-                        {formatCredits(c.credits)} cr
-                      </button>
-                      <button
-                        type="button"
-                        className="planner-remove-btn"
-                        onClick={() => removeCourse(c.id)}
-                        disabled={courses.length <= 1}
-                        aria-label={`Remove ${c.name}`}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  </th>
-                  <td className="paper-grade">
-                    <div className="planner-grade-wrap">
-                      <select
-                        className="planner-grade-select"
-                        value={c.grade}
-                        onChange={(e) => {
-                          selectionHaptic();
-                          updateCourse(c.id, { grade: e.target.value as LetterGrade });
-                        }}
-                        aria-label={`Grade for ${c.name}`}
-                      >
-                        {GRADE_SCALE.map((entry) => (
-                          <option key={entry.grade} value={entry.grade}>
-                            {entry.grade}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown className="planner-grade-caret" size={12} />
-                    </div>
-                  </td>
-                  <PointsCell course={cg} />
-                </tr>
+                <PlannerRow
+                  key={c.id}
+                  course={c}
+                  fail={grade.fail}
+                  points={grade.points}
+                  maxPoints={grade.maxPoints}
+                  canRemove={courses.length > 1}
+                  onEdit={editCourse}
+                />
               );
             })}
             <tr className="planner-add-row">
@@ -594,25 +604,7 @@ function ForecastWorkbench({
               </td>
             </tr>
           </tbody>
-          {courseTotals.count > 0 && (
-            <tfoot>
-              <tr>
-                <th scope="row">Total</th>
-                <td className="grade-col" />
-                <td className="num paper-points">
-                  <strong>{formatCredits(courseTotals.points)}</strong>
-                  <span className="paper-of">/{formatCredits(courseTotals.max)}</span>
-                </td>
-              </tr>
-              {courseTotals.sgpa != null && (
-                <tr className="paper-sum">
-                  <td colSpan={3}>
-                    {formatCredits(courseTotals.points)} points ÷ {formatCredits(courseTotals.credits)} credits = <strong>{formatGpa(courseTotals.sgpa)}</strong> SGPA
-                  </td>
-                </tr>
-              )}
-            </tfoot>
-          )}
+          {courseTotals && <PointsFooter sum={courseTotals} />}
         </table>
       )}
     </section>
@@ -651,26 +643,26 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
 
   const forecastKey = sessionCacheKey("marks.cgpa.forecast", session);
   const [rawForecasts, setRawForecasts] = usePersistentState(forecastKey, null);
-  const rawParsedForecasts = useMemo(() => parseForecasts(rawForecasts), [rawForecasts]);
-  const forecasts = useMemo(
-    () => (hasTerms ? pruneForecasts(actualTerms, rawParsedForecasts) : rawParsedForecasts),
-    [hasTerms, actualTerms, rawParsedForecasts],
+  // A local edit already has validated inputs. Decode only on mount or an external change.
+  const [saved, setSaved] = useState<{ key: string; raw: string | null; inputs: Record<number, ForecastInput> }>();
+  const inputs = useMemo(
+    () => saved?.key === forecastKey && saved.raw === rawForecasts ? saved.inputs : parseForecasts(rawForecasts),
+    [saved, forecastKey, rawForecasts],
   );
+  const saveForecasts = useCallback((next: Record<number, ForecastInput>) => {
+    const raw = Object.keys(next).length === 0 ? null : JSON.stringify(next);
+    setSaved({ key: forecastKey, raw, inputs: next });
+    setRawForecasts(raw);
+  }, [forecastKey, setRawForecasts]);
 
+  const { terms: projectedTerms, forecasts, actualStats } = useMemo(
+    () => projectForecasts(actualTerms, inputs), [actualTerms, inputs],
+  );
+  const hasForecasts = projectedTerms.length > actualTerms.length;
   useEffect(() => {
-    if (!hasTerms) return;
-    if (Object.keys(forecasts).length < Object.keys(rawParsedForecasts).length) {
-      setRawForecasts(Object.keys(forecasts).length === 0 ? null : JSON.stringify(forecasts));
-    }
-  }, [hasTerms, forecasts, rawParsedForecasts, setRawForecasts]);
+    if (forecasts !== inputs) saveForecasts(forecasts);
+  }, [forecasts, inputs, saveForecasts]);
 
-  const saveForecasts = (next: Record<number, ForecastInput>) => {
-    setRawForecasts(Object.keys(next).length === 0 ? null : JSON.stringify(next));
-  };
-
-  const projectedTerms = useMemo(() => projectTerms(actualTerms, forecasts), [actualTerms, forecasts]);
-  const hasForecasts = projectedTerms.some((t) => Boolean(t.forecasted));
-  const actualStats = useMemo(() => cumulativeStats(actualTerms), [actualTerms]);
   const latestActual = actualTerms.at(-1) ?? null;
   const latestActualSty = latestActual?.sty ?? null;
 
@@ -683,16 +675,13 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
     }
   }
 
-  const slots = Math.max(SLOTS, projectedTerms.at(-1)?.sty ?? 0);
-  const fallbackSty = projectedTerms.at(-1)?.sty ?? latestActual?.sty ?? null;
-  const selected =
-    picked != null && (projectedTerms.some((t) => t.sty === picked) || (picked >= 1 && picked <= slots))
-      ? picked
-      : fallbackSty;
-
-  const activeTerm = projectedTerms.find((t) => t.sty === selected) ?? latestActual;
-  const isActualSelected = selected != null && actualTerms.some((t) => t.sty === selected);
+  // Another tab can remove the selected forecast. Fall back to a term that still exists.
+  const pickedIdx = picked == null ? -1 : projectedTerms.findIndex((t) => t.sty === picked);
+  const activeIdx = pickedIdx >= 0 ? pickedIdx : projectedTerms.length - 1;
+  const activeTerm = projectedTerms[activeIdx] ?? null;
+  const selected = activeTerm?.sty ?? null;
   const isForecastSelected = Boolean(activeTerm?.forecasted);
+  const isActualSelected = activeTerm != null && !isForecastSelected;
   const studentid = lov.data?.student?.studentid;
   const detailSty = isActualSelected ? selected : latestActual?.sty ?? null;
 
@@ -767,7 +756,6 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
     void refreshAll();
   });
 
-  const activeIdx = projectedTerms.findIndex((t) => t.sty === selected);
   const prevTerm = activeIdx > 0 ? projectedTerms[activeIdx - 1] : null;
   const delta =
     activeTerm?.cgpa != null && prevTerm?.cgpa != null ? activeTerm.cgpa - prevTerm.cgpa : null;
@@ -776,7 +764,7 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
     [projectedTerms, selected],
   );
 
-  const handleSelectSlot = (sty: number) => {
+  const handleSelectSlot = useStableHandler((sty: number) => {
     const isActual = actualTerms.some((t) => t.sty === sty);
     if (!isActual && !forecasts[sty]) {
       const baseCgpa = latestActual?.cgpa ?? actualStats.cgpa;
@@ -787,7 +775,7 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
       });
     }
     setPicked(sty);
-  };
+  });
 
   const resetAllForecasts = () => {
     selectionHaptic();
@@ -795,30 +783,22 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
     setPicked(latestActual?.sty ?? null);
   };
 
-  const resetTermForecast = (sty: number) => {
+  const resetTermForecast = () => {
+    if (selected == null) return;
     selectionHaptic();
     const next = { ...forecasts };
-    delete next[sty];
+    delete next[selected];
     saveForecasts(next);
-    const remaining = projectedTerms.filter((t) => t.sty !== sty);
-    const remainingPrior = remaining.filter((t) => t.sty < sty);
-    setPicked(remainingPrior.at(-1)?.sty ?? remaining.at(0)?.sty ?? latestActual?.sty ?? null);
+    setPicked(prevTerm?.sty ?? projectedTerms[activeIdx + 1]?.sty ?? null);
   };
 
   const activeForecast = selected != null && !isActualSelected ? forecasts[selected] : undefined;
-  const activeForecastCredits = useMemo(() => {
-    if (!activeForecast) return actualStats.defaultTermCredits;
-    if (activeForecast.useCourses && activeForecast.courses && activeForecast.courses.length > 0) {
-      return totals(forecastCoursesToGrades(activeForecast.courses)).credits || actualStats.defaultTermCredits;
-    }
-    return activeForecast.credits ?? actualStats.defaultTermCredits;
-  }, [activeForecast, actualStats.defaultTermCredits]);
-
+  const activeForecastCredits = activeTerm?.credits || actualStats.defaultTermCredits;
   const targetRequirements = useMemo(() => {
     if (selected == null || isActualSelected) return [];
-    const priorTerms = projectedTerms.filter((t) => t.sty < selected);
+    const priorTerms = projectedTerms.slice(0, activeIdx);
     return requiredSgpaForTargets(priorTerms, activeForecastCredits);
-  }, [selected, isActualSelected, projectedTerms, activeForecastCredits]);
+  }, [selected, activeIdx, isActualSelected, projectedTerms, activeForecastCredits]);
 
   const isPortalEmpty =
     useCard && card.data != null && !card.error && !cardDetail.loading && cardCourses.length === 0;
@@ -914,7 +894,7 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
                 targets={targetRequirements}
                 session={session}
                 onUpdate={(next) => saveForecasts({ ...forecasts, [selected]: next })}
-                onResetTerm={() => resetTermForecast(selected)}
+                onResetTerm={resetTermForecast}
               />
             )}
 

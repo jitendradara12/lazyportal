@@ -870,3 +870,50 @@ test("marks appear before either PDF finishes and stay scoped to the selected se
   await expect(course(page, "CS303").locator(".score-header .score-value")).toHaveText("20/40");
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
+
+test("forecast edits keep sibling courses and semesters across another tab's changes, reload and reset", async ({ page }) => {
+  await setup(page);
+  await page.getByRole("radio", { name: "CGPA", exact: true }).click();
+  const selectSemester = (sty) => page.getByRole("radio", { name: `Forecast Semester ${sty}` }).click();
+  await selectSemester(5);
+  await page.getByRole("radio", { name: "By subject" }).click();
+  const grades = page.locator(".planner-grade-select");
+  await grades.first().selectOption("O");
+  await grades.nth(1).selectOption("F");
+  await selectSemester(6);
+  const slider = page.getByRole("slider");
+  await slider.press("End");
+  await slider.press("ArrowLeft");
+  await expect(slider).toHaveValue("9.95");
+
+  // Write from another document so the browser delivers a genuine storage event.
+  const writer = await page.context().newPage();
+  await writer.route("**/writer", (route) => route.fulfill({ contentType: "text/html", body: "<p>Writer</p>" }));
+  await writer.goto("/writer");
+  await writer.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith("juet.portal.marks.cgpa.forecast"));
+    const plan = JSON.parse(localStorage.getItem(key));
+    plan[5].courses[2].grade = "P";
+    plan[6].sgpa = 7.5;
+    localStorage.setItem(key, JSON.stringify(plan));
+  });
+  await expect(slider).toHaveValue("7.5");
+
+  await selectSemester(5);
+  await grades.nth(3).selectOption("C");
+  await page.reload();
+  await expect(slider).toHaveValue("7.5");
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(page.locator(".gpa-col.is-forecast")).toHaveCount(1);
+  await expect(page.locator(".cgpa-term-head h2")).toHaveText("Semester 5");
+  await expect.poll(() => grades.evaluateAll((rows) => rows.slice(0, 4).map((row) => row.value)))
+    .toEqual(["O", "F", "P", "C"]);
+
+  await writer.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith("juet.portal.marks.cgpa.forecast"));
+    localStorage.removeItem(key);
+  });
+  await expect(page.locator(".cgpa-term-head h2")).toHaveText("Semester 4");
+  await expect(page.locator(".gpa-col.is-forecast")).toHaveCount(0);
+  await writer.close();
+});

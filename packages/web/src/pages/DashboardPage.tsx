@@ -7,7 +7,7 @@ import { NavigationBar, type NavItem } from "../components/NavigationBar";
 import { ShellContext, type Shell } from "../hooks/useShell";
 import { AttendanceIcon, MoreIcon } from "../components/icons";
 import type { Session } from "../types";
-import { BackScope, useAppBack } from "../hooks/useAppBack";
+import { TabActive, useAppBack } from "../hooks/useAppBack";
 import { selectionHaptic } from "../lib/nativeInteractions";
 import { usePersistentState, writePersistentValue } from "../hooks/usePersistentState";
 import {
@@ -142,24 +142,24 @@ export function DashboardPage({
       <div className="dashboard-shell" data-discreet={discreet ? "" : undefined}>
         <main className="dash">
           <div className="tab-panel" hidden={tab !== HOME}>
-            <BackScope.Provider value={tab === HOME}>
+            <TabActive.Provider value={tab === HOME}>
               <HomePage session={session} isExpired={isExpired} isRecovering={isRecovering} onLogout={onLogout} onOpenMore={openMore} />
-            </BackScope.Provider>
+            </TabActive.Provider>
           </div>
           {tabs.map(({ id, Component }) =>
             visited.has(id) ? (
               <div key={`${id}:${String(session.instituteid ?? "")}`} className="tab-panel" hidden={tab !== id}>
-                <BackScope.Provider value={tab === id}>
+                <TabActive.Provider value={tab === id}>
                   <Suspense fallback={TabLoading}>
                     <Component session={session} onLogout={onLogout} />
                   </Suspense>
-                </BackScope.Provider>
+                </TabActive.Provider>
               </div>
             ) : null,
           )}
           {visited.has("more") && (
             <div className="tab-panel" hidden={tab !== "more"}>
-              <BackScope.Provider value={tab === "more"}>
+              <TabActive.Provider value={tab === "more"}>
                 <Suspense fallback={TabLoading}>
                   <MorePage
                     session={session}
@@ -169,7 +169,7 @@ export function DashboardPage({
                     onDiscreetChange={onDiscreetChange}
                   />
                 </Suspense>
-              </BackScope.Provider>
+              </TabActive.Provider>
             </div>
           )}
         </main>

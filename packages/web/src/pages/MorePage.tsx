@@ -1,9 +1,10 @@
-import { Suspense, useCallback, useRef, useState, type FormEvent } from "react";
+import "./more.css";
+import { useRef, useState, type FormEvent } from "react";
 import { Capacitor } from "@capacitor/core";
 import { usePageRefresh } from "../hooks/usePageRefresh";
 import { parseAttendanceTargetChoices, useAttendanceTargets, useDefaultAttendanceTarget } from "../hooks/useDefaultAttendanceTarget";
 import { THEME_OPTIONS, useThemePreference } from "../hooks/useThemePreference";
-import { SECTIONS } from "../sections";
+import { FacultySection } from "../sections/faculty";
 import { SelectPill, TopBar } from "../components/AppBar";
 import { titleCase } from "../components/DataViews";
 import { BellIcon, CloseIcon, GitHubIcon } from "../components/icons";
@@ -35,17 +36,8 @@ export function MorePage({
   const name = discreet ? "Student" : titleCase(session.name ?? session.enrollmentno ?? "Student");
   const initial = name.trim().charAt(0) || "S";
 
-  const refreshers = useRef(new Set<() => Promise<unknown>>());
-  const registerRefresh = useCallback((fn: () => Promise<unknown>) => {
-    refreshers.current.add(fn);
-    return () => { refreshers.current.delete(fn); };
-  }, []);
-  const pageRefresh = usePageRefresh(
-    "more",
-    session,
-    false,
-    () => Promise.allSettled([...refreshers.current].map((fn) => fn())),
-  );
+  const refreshFaculty = useRef<() => Promise<unknown>>(null);
+  const pageRefresh = usePageRefresh("more", session, false, async () => refreshFaculty.current?.());
   const [targets, setTargets] = useAttendanceTargets();
   const [defaultTarget, setDefaultTarget] = useDefaultAttendanceTarget();
   const [editingTargets, setEditingTargets] = useState(false);
@@ -135,11 +127,7 @@ export function MorePage({
         <OfficialPortalEntry />
 
         <div className="m3-stacked-sections" role="list">
-          <Suspense fallback={null}>
-            {SECTIONS.filter((s) => s.enabled !== false).map(({ id, Component }) => (
-              <Component key={`${id}:${String(session.instituteid ?? "")}`} session={session} onLogout={onLogout} onRegisterRefresh={registerRefresh} />
-            ))}
-          </Suspense>
+          <FacultySection key={String(session.instituteid ?? "")} session={session} refreshRef={refreshFaculty} />
         </div>
 
         <div className="more-preferences-group">

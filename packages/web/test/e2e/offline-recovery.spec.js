@@ -75,6 +75,13 @@ test("one production visit supports a cold offline launch and unopened tabs", as
       }));
     });
     await page.goto(origin);
+    const bootStyles = await page.locator('head link[rel="stylesheet"]').evaluateAll(links =>
+      links.filter(link => link.getAttribute("href").startsWith("/assets/index-")).map(link => link.href));
+    expect(bootStyles).toHaveLength(1);
+    const critical = await (await context.request.get(bootStyles[0])).text();
+    expect(critical).toContain(".att-subject-row");
+    expect(critical).toContain(".att-log-type-tag");
+    expect(critical).not.toMatch(/\.score-header|\.mg-grid|\.auth-canvas|\.more-preferences-group|\.att-sheet-card/);
     await page.evaluate(async () => { await navigator.serviceWorker.ready; });
     const cached = await page.evaluate(async () => {
       const cache = await caches.open((await caches.keys()).find(key => key.startsWith("juet-portal-")));
@@ -90,15 +97,21 @@ test("one production visit supports a cold offline launch and unopened tabs", as
     await expect(offlinePage.getByRole("heading", { name: "Attendance" })).toBeVisible();
     // An open tab may outlive several deployments. Let idle imports finish,
     // then simulate the worker retiring this build before the first tab tap.
-    await offlinePage.waitForFunction(() => performance.getEntriesByType("resource")
-      .some(entry => new URL(entry.name).pathname.startsWith("/assets/AcademicCalendarPage-") && entry.responseEnd));
+    const lazyFiles = cached.filter(path => /^\/assets\/(marks|AcademicCalendarPage|CalendarButton)-/.test(path));
+    expect(lazyFiles.some(path => path.endsWith(".css"))).toBe(true);
+    await offlinePage.waitForFunction(files => {
+      const loaded = performance.getEntriesByType("resource").filter(entry => entry.responseEnd);
+      return files.every(path => loaded.some(entry => new URL(entry.name).pathname === path));
+    }, lazyFiles);
     await offlinePage.evaluate(async () => {
       for (const key of await caches.keys()) if (key.startsWith("juet-portal-")) await caches.delete(key);
     });
     const nav = offlinePage.getByRole("navigation");
     await nav.getByText("Results").click();
     await expect(offlinePage.locator(".score-header .score-value")).toHaveText("12/15");
+    await expect(offlinePage.locator(".score-header")).toHaveCSS("display", "flex");
     await nav.getByText("Calendar").click();
+    await expect(offlinePage.locator(".mg-grid")).toHaveCSS("display", "grid");
     await expect(offlinePage.getByRole("heading", { name: "Academic calendar", exact: true })).toBeVisible();
   } finally {
     await server?.close();
