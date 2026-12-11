@@ -25,6 +25,7 @@ export interface Term {
   credits: number | null;
   points?: number | null;
   forecasted?: boolean;
+  coursePlan?: { grades: CourseGrade[]; sum: ReturnType<typeof totals> };
   raw: Row;
 }
 
@@ -344,13 +345,13 @@ export function pruneForecasts(
   forecasts: Record<number, ForecastInput>,
 ): Record<number, ForecastInput> {
   const maxActualSty = actualTerms.reduce((m, t) => Math.max(m, t.sty), 0);
-  const actualStys = new Set(actualTerms.map((t) => t.sty));
-  const next: Record<number, ForecastInput> = {};
-
-  for (const [key, input] of Object.entries(forecasts ?? {})) {
+  // Preserve identity when nothing needs writing back to storage.
+  let next: Record<string, ForecastInput> = forecasts ?? {};
+  for (const [key, input] of Object.entries(next)) {
     const sty = Number(key);
-    if (!Number.isInteger(sty) || sty <= maxActualSty || actualStys.has(sty) || !input) continue;
-    next[sty] = input;
+    if (Number.isInteger(sty) && sty > maxActualSty && input) continue;
+    if (next === forecasts) next = { ...forecasts };
+    delete next[key];
   }
 
   return next;
@@ -358,19 +359,26 @@ export function pruneForecasts(
 
 /** Merge actual completed terms with forecasted future terms and compute running CGPA. */
 export function projectTerms(actualTerms: Term[], forecasts: Record<number, ForecastInput>): Term[] {
+  return projectForecasts(actualTerms, forecasts).terms;
+}
+
+export function projectForecasts(actualTerms: Term[], forecasts: Record<number, ForecastInput>) {
   const baseStats = cumulativeStats(actualTerms);
   const pruned = pruneForecasts(actualTerms, forecasts);
-  const combined: Term[] = actualTerms.map((t) => ({ ...t }));
+  const combined = actualTerms.slice();
 
   for (const [key, input] of Object.entries(pruned)) {
     const sty = Number(key);
 
+    let coursePlan: Term["coursePlan"];
     let credits: number | null;
     let points: number | null;
     let sgpa: number | null;
 
     if (input.useCourses && input.courses && input.courses.length > 0) {
-      const sum = totals(forecastCoursesToGrades(input.courses));
+      const grades = forecastCoursesToGrades(input.courses);
+      const sum = totals(grades);
+      coursePlan = { grades, sum };
       credits = sum.credits;
       points = sum.points;
       sgpa = sum.sgpa;
@@ -390,6 +398,7 @@ export function projectTerms(actualTerms: Term[], forecasts: Record<number, Fore
       credits,
       points,
       forecasted: true,
+      coursePlan,
       raw: {},
     });
   }
@@ -398,23 +407,22 @@ export function projectTerms(actualTerms: Term[], forecasts: Record<number, Fore
 
   let runningPoints = 0;
   let runningCredits = 0;
-  let sawForecast = false;
 
-  return combined.map((t) => {
-    if (t.forecasted) sawForecast = true;
+  const terms = combined.map((t) => {
     const pts = resolveTermPoints(t);
     if ((t.credits ?? 0) > 0 && pts != null) {
       runningPoints += pts;
       runningCredits += t.credits!;
     }
     const computedCgpa = runningCredits > 0 ? runningPoints / runningCredits : t.cgpa;
-    const cgpa = t.forecasted || sawForecast || t.cgpa == null ? computedCgpa : t.cgpa;
+    const cgpa = t.forecasted || t.cgpa == null ? computedCgpa : t.cgpa;
     return {
       ...t,
       points: pts,
       cgpa,
     };
   });
+  return { terms, forecasts: pruned, actualStats: baseStats };
 }
 
 export interface TargetRequirement {

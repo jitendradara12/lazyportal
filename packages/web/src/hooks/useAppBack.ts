@@ -1,11 +1,11 @@
 import { createContext, useContext, useEffect, useRef } from "react";
 import { appBack } from "../lib/nativeInteractions";
 
-// Tabs stay mounted; only the visible tab may register its overlays.
-export const BackScope = createContext(true);
+// Tabs stay mounted. Only the visible tab should run clocks or handle Back.
+export const TabActive = createContext(true);
 
 export function useAppBack(active: boolean, callback: () => void, priority = 100) {
-  const visible = useContext(BackScope);
+  const visible = useContext(TabActive);
   const current = useRef(callback);
   current.current = callback;
   useEffect(() => {

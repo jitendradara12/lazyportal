@@ -1,3 +1,4 @@
+import "./academic-calendar.css";
 import { memo, useMemo, useRef, useState } from "react";
 import { TopBar } from "../components/AppBar";
 import { CalendarButton } from "../components/CalendarButton";
@@ -38,7 +39,7 @@ const clampMonth = (month: string, first: string, last: string) => (month < firs
 
 export function AcademicCalendarPage() {
   // Academic dates and countdowns change only at midnight in India.
-  const today = portalDate(useNow());
+  const today = portalDate(useNow("day"));
   const now = Date.parse(`${today}T00:00:00+05:30`);
   const [yearId, setYearId] = useState(() => currentAcademicCalendar(calendars, now).academicYear);
   const year = years.find((entry) => entry.academicYear === yearId)!;

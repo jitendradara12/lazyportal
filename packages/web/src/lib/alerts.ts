@@ -35,6 +35,7 @@ const DEFAULT_STATUS: AlertsStatus = { supported: false, muted: false, enabled: 
 
 let currentStatus: AlertsStatus = DEFAULT_STATUS;
 let statusSeq = 0;
+let pendingChange: number | undefined;
 const statusListeners = new Set<(status: AlertsStatus) => void>();
 const pendingTabRefreshes = new Set<string>();
 
@@ -60,6 +61,8 @@ function normalizeStatus(raw: Partial<AlertsStatus> | null | undefined): AlertsS
 }
 
 function setCachedStatus(next: AlertsStatus): AlertsStatus {
+  if (next.supported === currentStatus.supported && next.muted === currentStatus.muted &&
+      next.permission === currentStatus.permission && next.enabled === currentStatus.enabled) return currentStatus;
   currentStatus = next;
   for (const listener of statusListeners) {
     try { listener(next); } catch {}
@@ -71,9 +74,34 @@ export function getCachedAlertsStatus(): AlertsStatus {
   return currentStatus;
 }
 
+// Results and More remain mounted together. Android can emit both focus
+// and visibilitychange on resume, so read the bridge once for that frame.
+let resumeFrame: number | undefined;
+function onResume() {
+  // The native permission dialog can resume the app before its result arrives.
+  if (pendingChange !== undefined || document.visibilityState === "hidden" || resumeFrame !== undefined) return;
+  resumeFrame = requestAnimationFrame(() => {
+    resumeFrame = undefined;
+    if (pendingChange === undefined) void getAlertsStatus();
+  });
+}
+
 export function subscribeAlertsStatus(listener: (status: AlertsStatus) => void): () => void {
+  if (!isAvailable()) return () => {};
   statusListeners.add(listener);
-  return () => { statusListeners.delete(listener); };
+  if (statusListeners.size === 1) {
+    window.addEventListener("focus", onResume);
+    document.addEventListener("visibilitychange", onResume);
+    if (pendingChange === undefined) void getAlertsStatus();
+  }
+  return () => {
+    statusListeners.delete(listener);
+    if (statusListeners.size) return;
+    window.removeEventListener("focus", onResume);
+    document.removeEventListener("visibilitychange", onResume);
+    if (resumeFrame !== undefined) cancelAnimationFrame(resumeFrame);
+    resumeFrame = undefined;
+  };
 }
 
 export async function getAlertsStatus(): Promise<AlertsStatus> {
@@ -90,14 +118,21 @@ export async function getAlertsStatus(): Promise<AlertsStatus> {
 export async function setAlertsMuted(muted: boolean): Promise<AlertsStatus> {
   if (!isAvailable()) return setCachedStatus(DEFAULT_STATUS);
   const seq = ++statusSeq;
-  const raw = await alertsPlugin.setMuted({ muted });
-  const next = normalizeStatus(raw);
-  return seq === statusSeq ? setCachedStatus(next) : currentStatus;
-}
-
-export function setOptimisticAlertsStatus(next: AlertsStatus): void {
-  statusSeq++;
-  setCachedStatus(next);
+  pendingChange = seq;
+  const prev = currentStatus;
+  if (muted || prev.permission !== "prompt") {
+    setCachedStatus({ ...prev, muted, enabled: prev.supported && !muted && prev.permission === "granted" });
+  }
+  try {
+    const next = normalizeStatus(await alertsPlugin.setMuted({ muted }));
+    return seq === statusSeq ? setCachedStatus(next) : currentStatus;
+  } catch (error) {
+    // An older failure must not undo a newer choice from a different tab.
+    if (seq === statusSeq) setCachedStatus(prev);
+    throw error;
+  } finally {
+    if (pendingChange === seq) pendingChange = undefined;
+  }
 }
 
 export async function openAlertSettings(): Promise<boolean> {

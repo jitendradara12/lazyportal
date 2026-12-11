@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { auth, session } from "@juet/core";
-import { client, savedCredentials } from "../lib/portal";
-import { MAX_AUTOSOLVE_ATTEMPTS } from "../lib/captchaSolve";
+import { session } from "@juet/core";
+import { savedCredentials } from "../lib/portal";
 import type { Session } from "../types";
-import { CaptchaFields } from "../components/CaptchaFields";
-import { useCaptcha } from "../hooks/useCaptcha";
+import { SignInError, SignInFields, SignInSubmit, useSignInForm } from "../components/SignInForm";
 
 export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
   const [username, setUsername] = useState(() => {
@@ -15,9 +13,6 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
     }
   });
   const [hasSavedProfile, setHasSavedProfile] = useState(false);
-  const [password, setPassword] = useState("");
-  const [rememberPw, setRememberPw] = useState(true);
-  const [showPassword, setShowPassword] = useState(false);
   const [usertype, setUsertype] = useState<"S" | "P">(() => {
     try {
       return (localStorage.getItem("juet.portal.last_usertype") as "S" | "P") ?? "S";
@@ -25,10 +20,15 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
       return "S";
     }
   });
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [expired, setExpired] = useState(false);
-  const [loginAttempt, setLoginAttempt] = useState(1);
+  const userRef = useRef<HTMLInputElement>(null);
+  const form = useSignInForm({
+    account: { username: username.trim(), usertype },
+    saved: hasSavedProfile,
+    onMissing: () => setHasSavedProfile(false),
+    onDone,
+  });
+  const { passRef } = form;
 
   useEffect(() => {
     let active = true;
@@ -40,26 +40,8 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
     return () => { active = false; };
   }, [username, usertype]);
 
-  const submitController = useRef<AbortController | null>(null);
-  const userRef = useRef<HTMLInputElement>(null);
-  const passRef = useRef<HTMLInputElement>(null);
-  const captchaInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    return () => {
-      submitController.current?.abort();
-    };
-  }, []);
-
-  const {
-    captcha, setCaptcha, captchaText, setCaptchaText,
-    isSolving, isAutoSolved, setIsAutoSolved, isCaptchaLoading,
-    loadCaptcha: load, stopSolving,
-  } = useCaptcha(captchaInputRef);
-
   useEffect(() => {
     if (session.consumeSessionExpired()) setExpired(true);
-    load().catch((e) => setError(e instanceof Error ? e.message : String(e)));
     if (username) {
       if (!savedCredentials.has({ username, usertype })) passRef.current?.focus();
     } else {
@@ -69,77 +51,18 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
 
   const handleClearSaved = () => {
     setUsername("");
-    setPassword("");
-    setRememberPw(false);
+    form.clearPassword();
     setHasSavedProfile(false);
-    savedCredentials.clear();
     try {
       localStorage.removeItem("juet.portal.last_user");
     } catch {}
     userRef.current?.focus();
   };
 
-  const ready = captcha !== null && !busy && !isCaptchaLoading && Boolean(username.trim()) && Boolean(password || hasSavedProfile) && Boolean(captchaText.trim());
-
   return (
     <main className="auth-canvas">
       <div className="auth-card-container">
-        <form
-          className="auth-card"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!captcha || busy || isCaptchaLoading) return;
-            stopSolving();
-            setBusy(true);
-            setLoginAttempt(1);
-            setError(null);
-            const ac = new AbortController();
-            submitController.current = ac;
-            try {
-              const account = { username: username.trim(), usertype };
-              const loginPassword = password || await savedCredentials.load(account);
-              if (ac.signal.aborted) return;
-              if (!loginPassword) {
-                setHasSavedProfile(false);
-                throw new Error("Please enter your password again.");
-              }
-              const s = (await auth.loginWithCaptchaRetry(client, {
-                username: username.trim(),
-                password: loginPassword,
-                captchaText: captchaText.trim(),
-                captcha,
-                usertype,
-              }, {
-                signal: ac.signal,
-                maxAttempts: isAutoSolved ? MAX_AUTOSOLVE_ATTEMPTS : 1,
-                onCaptcha: ({ captcha: image, text, attempt }) => {
-                  if (ac.signal.aborted) return;
-                  setCaptcha(image);
-                  setCaptchaText(text);
-                  setIsAutoSolved(Boolean(text));
-                  setLoginAttempt(attempt);
-                },
-              })) as unknown as Session;
-              if (ac.signal.aborted) return;
-              try {
-                localStorage.setItem("juet.portal.last_user", username.trim());
-                localStorage.setItem("juet.portal.last_usertype", usertype);
-              } catch {}
-              if (rememberPw) await savedCredentials.save(loginPassword, account);
-              else savedCredentials.clear();
-              if (!ac.signal.aborted) onDone(s);
-            } catch (err: unknown) {
-              if (ac.signal.aborted) return;
-              setError(err instanceof Error ? err.message : String(err));
-              if ((err as { code?: string })?.code === "CAPTCHA_INVALID") {
-                setError("Couldn't verify the captcha. Enter the characters from the new image.");
-                load(true).catch((e) => setError(e instanceof Error ? e.message : String(e)));
-              }
-            } finally {
-              if (!ac.signal.aborted) setBusy(false);
-            }
-          }}
-        >
+        <form className="auth-card" onSubmit={form.submit}>
           {/* Card Header */}
           <div className="auth-header">
             <div className="auth-header-text">
@@ -166,17 +89,7 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
             </div>
           )}
 
-          {/* Error Banner */}
-          {error && (
-            <div role="alert" className="auth-banner auth-banner-error">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
-                <circle cx="12" cy="12" r="10" />
-                <line x1="12" y1="8" x2="12" y2="12" />
-                <line x1="12" y1="16" x2="12.01" y2="16" />
-              </svg>
-              <span>{error}</span>
-            </div>
-          )}
+          <SignInError error={form.error} />
 
           {/* Role Selector: Segmented Pill Toggle */}
           <div className="auth-field-group">
@@ -202,8 +115,7 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
             </div>
           </div>
 
-          {/* Credentials Connected Group */}
-          <div className="auth-credentials-group">
+          <SignInFields form={form}>
             {/* Enrollment No Field */}
             <div className="auth-field-card">
               <div className="auth-label-row">
@@ -245,102 +157,8 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
                 className="auth-input"
               />
             </div>
-
-            {/* Password Field */}
-            <div className="auth-field-card">
-              <label htmlFor="auth-password" className="auth-field-label">
-                Password
-              </label>
-              <div className="auth-input-action-wrapper">
-                <input
-                  id="auth-password"
-                  ref={passRef}
-                  required={!hasSavedProfile}
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                  enterKeyHint="next"
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") { e.preventDefault(); captchaInputRef.current?.focus(); }
-                  }}
-                  placeholder={hasSavedProfile ? "Saved password — leave blank to use" : "password"}
-                  className="auth-input has-action"
-                />
-                <button
-                  type="button"
-                  className="auth-input-inline-btn"
-                  onClick={() => setShowPassword((v) => !v)}
-                  disabled={busy}
-                  aria-pressed={showPassword}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  title={showPassword ? "Hide password" : "Show password"}
-                >
-                  {showPassword ? (
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
-                      <line x1="1" y1="1" x2="23" y2="23"/>
-                    </svg>
-                  ) : (
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-                      <circle cx="12" cy="12" r="3"/>
-                    </svg>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Remember Password Checkbox */}
-          <label className="auth-checkbox-row">
-            <input
-              type="checkbox"
-              checked={rememberPw}
-              onChange={(e) => setRememberPw(e.target.checked)}
-              className="auth-checkbox-input"
-            />
-            <span className="auth-checkbox-box" aria-hidden="true">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M20 6L9 17l-5-5"/>
-              </svg>
-            </span>
-            <span className="auth-checkbox-text">Remember me (only saved locally)</span>
-          </label>
-
-          <CaptchaFields
-            id="auth-captcha-input"
-            captcha={captcha}
-            text={captchaText}
-            loading={isCaptchaLoading}
-            solving={isSolving}
-            autoSolved={isAutoSolved}
-            busy={busy}
-            attempt={loginAttempt}
-            inputRef={captchaInputRef}
-            onChange={(value) => {
-              stopSolving();
-              setCaptchaText(value);
-              setIsAutoSolved(false);
-            }}
-            onManual={() => { stopSolving(); captchaInputRef.current?.focus(); }}
-            onRefresh={() => {
-              setError(null);
-              load().catch((err) => setError(err instanceof Error ? err.message : String(err)));
-            }}
-          />
-
-          {/* Submit CTA */}
-          <button type="submit" disabled={!ready} className="auth-submit-btn">
-            {busy ? (
-              <span className="auth-btn-content">
-                <span className="auth-btn-spinner" aria-hidden="true" />
-                <span>Signing in…</span>
-              </span>
-            ) : (
-              <span>Enter portal</span>
-            )}
-          </button>
+          </SignInFields>
+          <SignInSubmit form={form} />
         </form>
 
         {/* FAQ Section — collapsed into a quiet disclosure so login stays app-like while preserving SEO */}

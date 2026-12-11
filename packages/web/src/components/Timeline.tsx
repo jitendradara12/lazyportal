@@ -1,3 +1,4 @@
+import "./timeline.css";
 import type { ReactNode } from "react";
 
 export type TimelineState = "past" | "current" | "next" | "later";
