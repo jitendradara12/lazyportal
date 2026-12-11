@@ -18,7 +18,7 @@ import {
   doesSubjectNeedDeepFetch,
 } from "../lib/portalSchedule";
 import { WhatIfStepper } from "./WhatIfStepper";
-import { BackScope, useAppBack } from "../hooks/useAppBack";
+import { TabActive, useAppBack } from "../hooks/useAppBack";
 import { useAttendanceTargets, useDefaultAttendanceTarget } from "../hooks/useDefaultAttendanceTarget";
 import { selectionHaptic } from "../lib/nativeInteractions";
 import { getSessionStatus, onSessionStatus } from "../lib/portal";
@@ -294,7 +294,7 @@ export function SubjectDetailSheet({
     setSessionStatus(getSessionStatus());
     return unsubscribe;
   }, []);
-  const visible = useContext(BackScope);
+  const visible = useContext(TabActive);
 
   const base = { registrationid, registrationcode };
   const detail = useSubjectDetail(session, row, base);

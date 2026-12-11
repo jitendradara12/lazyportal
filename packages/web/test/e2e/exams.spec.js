@@ -198,3 +198,17 @@ test("legacy APKs offer Google Calendar without broken file-export actions", asy
   await expect(page.getByRole("link", { name: "Google Calendar" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Calendar file (.ics)", exact: true })).toHaveCount(0);
 });
+
+test("parked Exams and Calendar clocks sleep and catch up on return", async ({ page }) => {
+  await setup(page);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(page.getByRole("img", { name: "Up next", exact: true })).toBeVisible();
+  await nav.getByText("Calendar").click();
+  await expect(page.getByRole("heading", { name: "Academic calendar", exact: true })).toBeVisible();
+  await nav.getByText("Attendance").click();
+  await page.clock.fastForward(2 * 60 * 60 * 1000);
+  await nav.getByText("Exams").click();
+  await expect(page.getByRole("img", { name: "In progress", exact: true })).toBeVisible();
+  await page.clock.fastForward(3 * 60 * 60 * 1000);
+  await expect(page.locator("summary[aria-label='Past exams (2)']")).toBeVisible();
+});
