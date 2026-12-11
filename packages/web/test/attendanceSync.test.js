@@ -468,3 +468,14 @@ test("runManualAttendanceRefresh with syncDetails: false refreshes only the over
   assert.equal(detailReads, 0);
   assert.deepEqual(changed, { changed: true, provisional: false });
 });
+
+test("single-component successes write only final entries, with no pending history copies", async t => {
+  const input = options("one-write");
+  client.post = async () => response;
+  const writes = t.mock.method(localStorage, "setItem");
+  assert.equal((await syncAttendanceDetails(input)).complete, true);
+  const keys = writes.mock.calls.map(call => call.arguments[0]).filter(k => k.startsWith("juet.cache.att.subject"));
+  assert.equal(keys.length, input.rows.length);
+  assert.ok(keys.every(key => key.startsWith("juet.cache.att.subject:")));
+  assert.equal(new Set(keys).size, input.rows.length);
+});

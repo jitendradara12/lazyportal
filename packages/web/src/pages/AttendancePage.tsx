@@ -1,4 +1,4 @@
-import { Suspense, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from "react";
+import { memo, Suspense, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from "react";
 import { canAutoSyncAttendanceDetails, client, getRefreshThrottleMs, getSessionStatus } from "../lib/portal";
 import { useFeature, sessionCacheKey, getCacheGeneration, isCacheGenerationCurrent } from "../hooks/useFeature";
 import { SectionError, ListSkeleton, formatLastSync } from "../components/DataViews";
@@ -172,12 +172,9 @@ export function AttendancePage({
 
   const [detailRevision, invalidateDetails] = useState(0);
   const detailScope = getSubjectCacheKey(session.username ?? "", semId, "", session.instituteid);
-  type SubjectState = {
-    entry: ReturnType<typeof getCachedSubjectDetailEntry>;
-    saved: boolean;
-    attendance: ReturnType<typeof combinedAttendance>;
-  };
-  const displayed = useRef<{ scope: string; states: Map<string, SubjectState> } | null>(null);
+  type Snapshot = { base: Map<string, SubjectState>; states: Map<string, SubjectState> };
+  const [updates, setUpdates] = useState<Snapshot | null>(null);
+  const displayed = useRef<(Snapshot & { scope: string }) | null>(null);
   const readDetail = useCallback((id: string) => {
     const cached = getCachedSubjectDetailEntry(session.username ?? "", semId, id, session.instituteid);
     const previous = displayed.current?.scope === detailScope ? displayed.current.states.get(id)?.entry : null;
@@ -185,19 +182,20 @@ export function AttendancePage({
     if (cached.data && cached.updatedAt && previous?.updatedAt && cached.updatedAt < previous.updatedAt) return previous;
     return cached;
   }, [session.username, session.instituteid, semId, detailScope]);
-  const subjectStates = useMemo(() => {
+  // A new overview, target, or sync restart gets a full snapshot. Each
+  // completion after that replaces one row in that exact snapshot only.
+  const base = useMemo(() => {
     const states = new Map<string, SubjectState>();
     for (const row of rows) {
       const id = rowSubId(row);
-      const entry = readDetail(id);
-      const saved = Boolean(entry.data) && (entry.provisional || doesSubjectNeedDeepFetch(row, entry.data, entry.updatedAt, entry.checksum, Date.now(), entry.provisional));
-      states.set(id, { entry, saved, attendance: combinedAttendance(row, entry.data, defaultTarget / 100, saved) });
+      states.set(id, subjectState(row, readDetail(id), defaultTarget));
     }
     return states;
   }, [rows, detailRevision, readDetail, defaultTarget]);
+  const subjectStates = updates?.base === base ? updates.states : base;
   useDisplayEffect(() => {
-    displayed.current = { scope: detailScope, states: subjectStates };
-  }, [detailScope, subjectStates]);
+    displayed.current = { scope: detailScope, base, states: subjectStates };
+  }, [detailScope, base, subjectStates]);
 
   const activeSelectedSubject = useMemo(() => {
     if (!selectedSubject) return null;
@@ -210,26 +208,40 @@ export function AttendancePage({
   // A sheet can likewise mount from cache without causing a new cache event.
   const detailAvailable = useCallback((id: string) => {
     const visible = displayed.current;
-    const previous = visible?.scope === detailScope ? visible.states.get(id)?.entry : null;
-    if (!previous) return;
+    if (!visible || visible.scope !== detailScope || !visible.states.has(id)) return;
     const entry = readDetail(id);
-    if (entry.data && (entry.data !== previous.data || entry.updatedAt !== previous.updatedAt ||
-        entry.provisional !== previous.provisional || entry.checksum !== previous.checksum)) {
-      invalidateDetails((revision) => revision + 1);
-    }
+    if (!entry.data) return;
+    setUpdates(current => {
+      const states = current?.base === visible.base ? current.states : visible.base;
+      const previous = states.get(id)!;
+      const old = previous.entry;
+      if (entry.updatedAt && old.updatedAt && entry.updatedAt < old.updatedAt) return current;
+      if (entry.data === old.data && entry.updatedAt === old.updatedAt &&
+          entry.provisional === old.provisional && entry.checksum === old.checksum) return current;
+      const next = subjectState(previous.row, entry, previous.target);
+      return { base: visible.base, states: new Map(states).set(id, next) };
+    });
   }, [readDetail, detailScope]);
 
   useEffect(() => {
+    const ids = new Map(rows.map(row => [
+      getSubjectCacheKey(session.username ?? "", semId, row, session.instituteid), rowSubId(row),
+    ]));
     const onCacheUpdated = (event: Event) => {
-      const key = (event as CustomEvent<{ key?: string }>).detail?.key;
-      if (typeof key !== "string" || !key.startsWith(detailScope)) return;
-      const matched = rows.find((row) =>
-        getSubjectCacheKey(session.username ?? "", semId, row, session.instituteid) === key);
-      if (matched) detailAvailable(rowSubId(matched));
+      // Another tab writes the same entry via localStorage, without our custom event.
+      const key = event.type === "storage"
+        ? (event as StorageEvent).key?.replace(/^juet\.cache\./, "")
+        : (event as CustomEvent<{ key?: string }>).detail?.key;
+      const id = typeof key === "string" ? ids.get(key) : undefined;
+      if (id != null) detailAvailable(id);
     };
     window.addEventListener("juet:cache-updated", onCacheUpdated);
-    return () => window.removeEventListener("juet:cache-updated", onCacheUpdated);
-  }, [rows, session.username, session.instituteid, semId, detailScope, detailAvailable]);
+    window.addEventListener("storage", onCacheUpdated);
+    return () => {
+      window.removeEventListener("juet:cache-updated", onCacheUpdated);
+      window.removeEventListener("storage", onCacheUpdated);
+    };
+  }, [rows, session.username, session.instituteid, semId, detailAvailable]);
 
   useEffect(() => {
     if (isExpired) {
@@ -520,61 +532,19 @@ export function AttendancePage({
             <ListSkeleton rows={5} label="Loading attendance records…" />
           )}
 
-          {filteredRows.length > 0 &&
-            filteredRows.map((r, i) => {
-              const { name, badge } = subjectName(r.subjectcode);
-              const subId = rowSubId(r);
-              const isSubjectSyncing = syncingHistory && syncState.pending.has(subId);
-              const subject = subjectStates.get(subId)!;
-              const attInfo = subject.attendance;
-              const hasPercentage = attInfo.pctNum !== null;
-              const hasDetail = isSubjectDetailComplete(r, subject.entry.data);
-
-              return (
-                <button
-                  key={String(r.subjectid ?? r.individualsubjectcode ?? r.subjectcode ?? i)}
-                  type="button"
-                  className={`att-subject-row ${attInfo.isShort ? "is-short-row" : ""}`}
-                  onClick={() => setSelectedSubject(r as AttRow & Record<string, unknown>)}
-                  aria-label={`${name}, ${attInfo.pct} attendance`}
-                >
-                  <div className="att-subject-info">
-                    <span className="att-subject-name">{name}</span>
-                    <span className="att-subject-supporting">
-                      {attInfo.totalClasses > 0 ? (
-                        <>
-                          <span>{`${subject.saved ? "Saved " : ""}${attInfo.totalPresent}/${attInfo.totalClasses} classes`}</span>
-                          {attInfo.margin.text && (
-                            <span className="att-row-margin">
-                              <span className="att-proj-sep" aria-hidden="true">·</span>
-                              <span className={attInfo.margin.type === "attend" ? "att-margin-need" : "att-margin-bunk"}>
-                                {attInfo.margin.type === "bunk" && attInfo.margin.count > 0
-                                  ? `Can bunk ${attInfo.margin.count}`
-                                  : attInfo.margin.text}
-                              </span>
-                            </span>
-                          )}
-                        </>
-                      ) : !hasDetail || hasPercentage ? (
-                        isSyncing ? "Loading classes…" : (badge ? <span className="att-code">{badge}</span> : "Tap for history")
-                      ) : (
-                        "No attendance recorded"
-                      )}
-                      {isSubjectSyncing && (
-                        <span className="att-count-syncing" role="status" aria-label="Updating class details">
-                          <span className="sync-pulse-dot" aria-hidden="true" />
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                  <span className={`att-row-pct ${hasPercentage ? attInfo.colorClass : "is-empty"}`}>
-                    {hasPercentage ? (
-                      <>{attInfo.pct.replace("%", "")}<span className="att-pct-sign">%</span></>
-                    ) : "--"}
-                  </span>
-                </button>
-              );
-            })}
+          {filteredRows.map((row, i) => {
+            const id = rowSubId(row);
+            return (
+              <SubjectRow
+                key={String(row.subjectid ?? row.individualsubjectcode ?? row.subjectcode ?? i)}
+                row={row}
+                subject={subjectStates.get(id)!}
+                isSubjectSyncing={syncingHistory && syncState.pending.has(id)}
+                isSyncing={isSyncing}
+                onSelect={setSelectedSubject}
+              />
+            );
+          })}
 
           {/* Empty filter message */}
           {rows.length > 0 && filteredRows.length === 0 && (
@@ -613,3 +583,73 @@ export function AttendancePage({
     </div>
   );
 }
+
+type SubjectState = {
+  row: AttRow & Record<string, unknown>;
+  target: number;
+  entry: ReturnType<typeof getCachedSubjectDetailEntry>;
+  saved: boolean;
+  attendance: ReturnType<typeof combinedAttendance>;
+};
+
+function subjectState(row: SubjectState["row"], entry: SubjectState["entry"], target: number): SubjectState {
+  const saved = Boolean(entry.data) && (entry.provisional ||
+    doesSubjectNeedDeepFetch(row, entry.data, entry.updatedAt, entry.checksum, Date.now(), entry.provisional));
+  return { row, entry, target, saved, attendance: combinedAttendance(row, entry.data, target / 100, saved) };
+}
+
+const SubjectRow = memo(function SubjectRow({ row, subject, isSubjectSyncing, isSyncing, onSelect }: {
+  row: SubjectState["row"];
+  subject: SubjectState;
+  isSubjectSyncing: boolean;
+  isSyncing: boolean;
+  onSelect: (row: SubjectState["row"]) => void;
+}) {
+  const attInfo = subject.attendance;
+  const { name, badge } = subjectName(row.subjectcode);
+  const hasPercentage = attInfo.pctNum !== null;
+  const hasDetail = isSubjectDetailComplete(row, subject.entry.data);
+  return (
+    <button
+      type="button"
+      className={`att-subject-row ${attInfo.isShort ? "is-short-row" : ""}`}
+      onClick={() => onSelect(row)}
+      aria-label={`${name}, ${attInfo.pct} attendance`}
+    >
+      <div className="att-subject-info">
+        <span className="att-subject-name">{name}</span>
+        <span className="att-subject-supporting">
+          {attInfo.totalClasses > 0 ? (
+            <>
+              <span>{`${subject.saved ? "Saved " : ""}${attInfo.totalPresent}/${attInfo.totalClasses} classes`}</span>
+              {attInfo.margin.text && (
+                <span className="att-row-margin">
+                  <span className="att-proj-sep" aria-hidden="true">·</span>
+                  <span className={attInfo.margin.type === "attend" ? "att-margin-need" : "att-margin-bunk"}>
+                    {attInfo.margin.type === "bunk" && attInfo.margin.count > 0
+                      ? `Can bunk ${attInfo.margin.count}`
+                      : attInfo.margin.text}
+                  </span>
+                </span>
+              )}
+            </>
+          ) : !hasDetail || hasPercentage ? (
+            isSyncing ? "Loading classes…" : (badge ? <span className="att-code">{badge}</span> : "Tap for history")
+          ) : (
+            "No attendance recorded"
+          )}
+          {isSubjectSyncing && (
+            <span className="att-count-syncing" role="status" aria-label="Updating class details">
+              <span className="sync-pulse-dot" aria-hidden="true" />
+            </span>
+          )}
+        </span>
+      </div>
+      <span className={`att-row-pct ${hasPercentage ? attInfo.colorClass : "is-empty"}`}>
+        {hasPercentage ? (
+          <>{attInfo.pct.replace("%", "")}<span className="att-pct-sign">%</span></>
+        ) : "--"}
+      </span>
+    </button>
+  );
+});

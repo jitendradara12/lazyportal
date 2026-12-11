@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { TopBar } from "../components/AppBar";
 import { CalendarButton } from "../components/CalendarButton";
 import { CalendarAddIcon, ChevronDown, CloseIcon, GitHubIcon, SearchIcon } from "../components/icons";
@@ -15,7 +15,6 @@ const fullDay = dateFormatter("en-IN", { weekday: "short", day: "numeric", month
 const monthShort = dateFormatter("en-IN", { month: "short", timeZone: "UTC" });
 const weekdayIst = dateFormatter("en-IN", { weekday: "short", timeZone: "Asia/Kolkata" });
 const calendars = Object.values(import.meta.glob<AcademicCalendar>("../data/academic-calendars/*.json", { eager: true, import: "default" })).sort((a, b) => a.startsOn.localeCompare(b.startsOn));
-const years = academicYears(calendars);
 const filters = [
   { id: "all", label: "All" },
   { id: "exam", label: "Exams" },
@@ -24,15 +23,25 @@ const filters = [
   { id: "academic", label: "Academic" },
 ];
 
-const yearMonths = (entry: AcademicYear) =>
-  entry.events.flatMap((event) => event.startDate ? [event.startDate, event.endDate ?? event.startDate] : []).map((date) => date.slice(0, 7)).sort();
+const years = academicYears(calendars).map((year) => {
+  const months = year.events.flatMap((event) => event.startDate ? [event.startDate, event.endDate ?? event.startDate] : []).map((date) => date.slice(0, 7)).sort();
+  return { ...year, firstMonth: months[0], lastMonth: months.at(-1) };
+});
+
+function matchingEvents(year: AcademicYear, filter: string, query: string) {
+  return year.events.filter((event) => event.audience !== "Faculty & staff" &&
+    (filter === "all" || event.category === filter || (filter === "break" && event.category === "holiday")) &&
+    (!query || matchesAcademicSearch(event, query)));
+}
+
 const clampMonth = (month: string, first: string, last: string) => (month < first ? first : month > last ? last : month);
 
 export function AcademicCalendarPage() {
-  const now = useNow();
+  // Academic dates and countdowns change only at midnight in India.
+  const today = portalDate(useNow());
+  const now = Date.parse(`${today}T00:00:00+05:30`);
   const [yearId, setYearId] = useState(() => currentAcademicCalendar(calendars, now).academicYear);
   const year = years.find((entry) => entry.academicYear === yearId)!;
-  const currentSemester = currentAcademicCalendar(calendars, now).startsOn;
   const [filter, setFilter] = useState("all");
   const [day, setDay] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -42,22 +51,18 @@ export function AcademicCalendarPage() {
   const query = search.trim();
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
-  const months = yearMonths(year);
-  const firstMonth = months[0];
-  const lastMonth = months.at(-1);
-  const todayMonth = portalDate(now).slice(0, 7);
+  const { firstMonth, lastMonth } = year;
+  const todayMonth = today.slice(0, 7);
   const defaultMonth = firstMonth && lastMonth ? clampMonth(todayMonth, firstMonth, lastMonth) : "";
   const [month, setMonth] = useState(defaultMonth);
-  const matching = year.events.filter((event) => event.audience !== "Faculty & staff" &&
-    (filter === "all" || event.category === filter || (filter === "break" && event.category === "holiday")) && matchesAcademicSearch(event, query));
-  const days = academicDays(matching);
+  const matching = useMemo(() => matchingEvents(year, filter, query), [year, filter, query]);
+  const days = useMemo(() => academicDays(matching), [matching]);
   const activeDay = day && days.has(day) ? day : null;
   const events = activeDay ? days.get(activeDay)!.events : matching;
-  const { past, upcoming, guidance } = groupAcademicEvents(events, now);
-  const shownGuidance = guidance.filter((event) => query || event.semester!.startsOn >= currentSemester);
-  const next = activeDay ? undefined : upcoming.find((event) => academicBounds(event)!.start > now);
-  const exportPool = activeDay ? groupAcademicEvents(matching, now).upcoming : upcoming;
-  const exportable = exportPool.map((event) => academicCalendarEvent(year, event)).filter((event) => event !== null);
+  // The bulk export always covers the filtered year, even when viewing one day.
+  const groups = useMemo(() => groupAcademicEvents(matching, now), [matching, now]);
+  const visible = useMemo(() => events === matching ? groups : groupAcademicEvents(events, now), [events, matching, groups, now]);
+  const exportable = useMemo(() => groups.upcoming.map((event) => academicCalendarEvent(year, event)).filter((event) => event !== null), [groups, year]);
 
   function closeSearch() {
     setSearchOpen(false);
@@ -77,8 +82,7 @@ export function AcademicCalendarPage() {
       setMonth(defaultMonth);
       return;
     }
-    const nextMatching = year.events.filter((event) => event.audience !== "Faculty & staff" &&
-      (nextFilter === "all" || event.category === nextFilter || (nextFilter === "break" && event.category === "holiday")) && matchesAcademicSearch(event, query));
+    const nextMatching = matchingEvents(year, nextFilter, query);
     const targetDate = groupAcademicEvents(nextMatching, now).upcoming[0]?.startDate ?? nextMatching.find((event) => event.startDate)?.startDate;
     if (targetDate) setMonth(clampMonth(targetDate.slice(0, 7), firstMonth, lastMonth));
   }
@@ -91,6 +95,69 @@ export function AcademicCalendarPage() {
     catch { setExportError("Couldn’t save calendar. Try again."); }
     finally { setExporting(false); }
   }
+
+  return <div className="page academic-calendar-page">
+    <TopBar title="Academic calendar" subtitle={years.length > 1 ? <span className="academic-sem">
+        <select aria-label="Academic year" value={yearId} onChange={(event) => {
+          const nextId = event.target.value;
+          const nextYear = years.find((entry) => entry.academicYear === nextId)!;
+          setYearId(nextId);
+          setDay(null);
+          setExportError(null);
+          if (nextYear.lastMonth) setMonth(clampMonth(todayMonth, nextYear.firstMonth, nextYear.lastMonth));
+        }}>
+          {years.map((entry) => <option key={entry.academicYear} value={entry.academicYear}>{entry.academicYear}</option>)}
+        </select>
+        <ChevronDown />
+      </span> : `JUET · ${year.academicYear}`} noRefresh
+      actions={<>
+        {!searchOpen && <button ref={searchButton} type="button" className="exam-calendar-button academic-search-toggle" aria-label="Search calendar" title="Search calendar" aria-expanded={false} aria-controls="academic-search" onClick={() => setSearchOpen(true)}><SearchIcon /></button>}
+        {canExportCalendar() && exportable.length > 0 && <button type="button" className="exam-calendar-button exam-export" aria-label="Export upcoming academic events" title="Export upcoming academic events" disabled={exporting} onClick={exportUpcoming}><CalendarAddIcon /></button>}
+      </>} />
+    <div className="page-body">
+      {searchOpen && <div className="academic-search" role="search" aria-label="Academic calendar">
+        <SearchIcon />
+        <input ref={searchInput} id="academic-search" type="search" aria-label="Search calendar events" placeholder="Search events, dates…" value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); closeSearch(); } }} autoFocus />
+        <button type="button" className="academic-search-close" aria-label="Close calendar search" title="Close calendar search" onClick={closeSearch}><CloseIcon /></button>
+      </div>}
+      {lastMonth && <MonthGrid key={yearId} days={days} today={today} first={firstMonth} last={lastMonth} selected={activeDay} onSelect={setDay} month={month} onMonthChange={setMonth} />}
+      <div className="chip-row academic-filters" role="group" aria-label="Event categories">
+        {filters.map(({ id, label }) => <button key={id} type="button" className={`chip-btn ${filter === id ? "active" : ""}`} aria-pressed={filter === id} onClick={() => selectFilter(id)}>{id !== "all" && <span className={`chip-dot tone-${id}`} aria-hidden="true" />}{label}</button>)}
+      </div>
+      <div className="academic-schedule-heading">{activeDay
+        ? <><h2 className="page-subhead">{fullDay(new Date(`${activeDay}T00:00:00Z`))}</h2><button type="button" className="academic-clear-day" onClick={() => setDay(null)}>Show all</button></>
+        : <><h2 className="page-subhead">{query ? "Search results" : "Coming up"}</h2><span role="status">{query ? `${events.length} ${events.length === 1 ? "result" : "results"}` : `${visible.upcoming.length} events`}</span></>}</div>
+      {exportError && <SectionError label="Calendar" error={exportError} retry={exportUpcoming} />}
+      {!visible.upcoming.length && !activeDay && (!query || events.length === 0) && <div className="academic-empty">
+        <p className="muted page-note">{query ? "No events match your search. Try another term or change the filters." : events.length === 0 ? "No events match this filter." : "No upcoming events for this selection."}</p>
+        <div className="academic-empty-actions">
+          {query && <button type="button" onClick={clearSearch}>Clear search</button>}
+          {filter !== "all" && <button type="button" onClick={() => { selectFilter("all"); searchInput.current?.focus(); }}>{query ? "Search all categories" : "Show all categories"}</button>}
+        </div>
+      </div>}
+      <AcademicSchedule key={`${yearId}:${filter}:${activeDay}:${query}`} year={year} groups={visible} now={now} activeDay={activeDay} query={query} />
+      <footer className="academic-contribute">
+        <span>Something wrong in data?</span>
+        <a href="https://github.com/jitendradara12/lazyportal/blob/master/packages/web/src/data/academic-calendars/README.md" target="_blank" rel="noopener noreferrer">
+          <GitHubIcon />
+          <span>Make a pull request.</span>
+        </a>
+      </footer>
+    </div>
+  </div>;
+}
+
+const AcademicSchedule = memo(function AcademicSchedule({ year, groups, now, activeDay, query }: {
+  year: AcademicYear;
+  groups: ReturnType<typeof groupAcademicEvents>;
+  now: number;
+  activeDay: string | null;
+  query: string;
+}) {
+  const { past, upcoming, guidance } = groups;
+  const currentSemester = currentAcademicCalendar(calendars, now).startsOn;
+  const shownGuidance = guidance.filter((event) => query || event.semester!.startsOn >= currentSemester);
+  const next = activeDay ? undefined : upcoming.find((event) => academicBounds(event)!.start > now);
 
   function stop(event: AcademicEvent, holidays: AcademicEvent[] = []) {
     const bounds = academicBounds(event)!;
@@ -107,65 +174,17 @@ export function AcademicCalendarPage() {
     </li>);
   }
 
-  return <div className="page academic-calendar-page">
-    <TopBar title="Academic calendar" subtitle={years.length > 1 ? <span className="academic-sem">
-        <select aria-label="Academic year" value={yearId} onChange={(event) => {
-          const nextId = event.target.value;
-          const nextMonths = yearMonths(years.find((entry) => entry.academicYear === nextId)!);
-          setYearId(nextId);
-          setDay(null);
-          setExportError(null);
-          if (nextMonths.length > 0) setMonth(clampMonth(todayMonth, nextMonths[0], nextMonths.at(-1)!));
-        }}>
-          {years.map((entry) => <option key={entry.academicYear} value={entry.academicYear}>{entry.academicYear}</option>)}
-        </select>
-        <ChevronDown />
-      </span> : `JUET · ${year.academicYear}`} noRefresh
-      actions={<>
-        {!searchOpen && <button ref={searchButton} type="button" className="exam-calendar-button academic-search-toggle" aria-label="Search calendar" title="Search calendar" aria-expanded={false} aria-controls="academic-search" onClick={() => setSearchOpen(true)}><SearchIcon /></button>}
-        {canExportCalendar() && exportable.length > 0 && <button type="button" className="exam-calendar-button exam-export" aria-label="Export upcoming academic events" title="Export upcoming academic events" disabled={exporting} onClick={exportUpcoming}><CalendarAddIcon /></button>}
-      </>} />
-    <div className="page-body">
-      {searchOpen && <div className="academic-search" role="search" aria-label="Academic calendar">
-        <SearchIcon />
-        <input ref={searchInput} id="academic-search" type="search" aria-label="Search calendar events" placeholder="Search events, dates…" value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); closeSearch(); } }} autoFocus />
-        <button type="button" className="academic-search-close" aria-label="Close calendar search" title="Close calendar search" onClick={closeSearch}><CloseIcon /></button>
-      </div>}
-      {months.length > 0 && <MonthGrid key={yearId} days={days} today={portalDate(now)} first={firstMonth} last={lastMonth!} selected={activeDay} onSelect={setDay} month={month} onMonthChange={setMonth} />}
-      <div className="chip-row academic-filters" role="group" aria-label="Event categories">
-        {filters.map(({ id, label }) => <button key={id} type="button" className={`chip-btn ${filter === id ? "active" : ""}`} aria-pressed={filter === id} onClick={() => selectFilter(id)}>{id !== "all" && <span className={`chip-dot tone-${id}`} aria-hidden="true" />}{label}</button>)}
-      </div>
-      <div className="academic-schedule-heading">{activeDay
-        ? <><h2 className="page-subhead">{fullDay(new Date(`${activeDay}T00:00:00Z`))}</h2><button type="button" className="academic-clear-day" onClick={() => setDay(null)}>Show all</button></>
-        : <><h2 className="page-subhead">{query ? "Search results" : "Coming up"}</h2><span role="status">{query ? `${events.length} ${events.length === 1 ? "result" : "results"}` : `${upcoming.length} events`}</span></>}</div>
-      {exportError && <SectionError label="Calendar" error={exportError} retry={exportUpcoming} />}
-      {upcoming.length > 0 ? <Timeline label="Academic schedule" className="academic-timeline" key={`${yearId}:${filter}:${activeDay}:${query}`}>
-        {schedule(upcoming)}
-        {past.length > 0 && <TimelineGroup label="Past events" count={past.length} defaultOpen={Boolean(query || activeDay)}>{schedule(past, true)}</TimelineGroup>}
-      </Timeline> : <>
-        {!activeDay && (!query || events.length === 0) && <div className="academic-empty">
-          <p className="muted page-note">{query ? "No events match your search. Try another term or change the filters." : events.length === 0 ? "No events match this filter." : "No upcoming events for this selection."}</p>
-          <div className="academic-empty-actions">
-            {query && <button type="button" onClick={clearSearch}>Clear search</button>}
-            {filter !== "all" && <button type="button" onClick={() => { selectFilter("all"); searchInput.current?.focus(); }}>{query ? "Search all categories" : "Show all categories"}</button>}
-          </div>
-        </div>}
-        {past.length > 0 && <Timeline label="Academic schedule" className="academic-timeline" key={`${yearId}:${filter}:${activeDay}:${query}`}><TimelineGroup label="Past events" count={past.length} defaultOpen={Boolean(query || activeDay)}>{schedule(past, true)}</TimelineGroup></Timeline>}
-      </>}
-      {shownGuidance.length > 0 && <section className="academic-guidance" aria-labelledby="academic-guidance">
-        <h2 className="page-subhead" id="academic-guidance">Date guidance</h2>
-        {shownGuidance.map((event) => <AcademicEventCard key={academicEventKey(event)} year={year} event={event} now={now} />)}
-      </section>}
-      <footer className="academic-contribute">
-        <span>Something wrong in data?</span>
-        <a href="https://github.com/jitendradara12/lazyportal/blob/master/packages/web/src/data/academic-calendars/README.md" target="_blank" rel="noopener noreferrer">
-          <GitHubIcon />
-          <span>Make a pull request.</span>
-        </a>
-      </footer>
-    </div>
-  </div>;
-}
+  return <>
+    {(upcoming.length > 0 || past.length > 0) && <Timeline label="Academic schedule" className="academic-timeline">
+      {schedule(upcoming)}
+      {past.length > 0 && <TimelineGroup label="Past events" count={past.length} defaultOpen={Boolean(query || activeDay)}>{schedule(past, true)}</TimelineGroup>}
+    </Timeline>}
+    {shownGuidance.length > 0 && <section className="academic-guidance" aria-labelledby="academic-guidance">
+      <h2 className="page-subhead" id="academic-guidance">Date guidance</h2>
+      {shownGuidance.map((event) => <AcademicEventCard key={academicEventKey(event)} year={year} event={event} now={now} />)}
+    </section>}
+  </>;
+});
 
 function AcademicEventCard({ year, event, holidays = [], featured = false, state, now }: { year: AcademicYear; event: AcademicEvent; holidays?: AcademicEvent[]; featured?: boolean; state?: string; now?: number }) {
   const startDateObj = event.startDate ? new Date(`${event.startDate}T00:00:00+05:30`) : null;

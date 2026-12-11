@@ -1,7 +1,7 @@
 import { Suspense, memo, useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { TABS } from "../sections";
 import { AttendancePage } from "./AttendancePage";
-import { MorePage, ReconnectModal, prefetchIdle } from "../lazy";
+import { MorePage as LazyMorePage, ReconnectModal, prefetchIdle } from "../lazy";
 import { ListSkeleton } from "../components/DataViews";
 import { NavigationBar, type NavItem } from "../components/NavigationBar";
 import { ShellContext, type Shell } from "../hooks/useShell";
@@ -22,10 +22,13 @@ import {
 const HOME = "attendance";
 // Hidden tabs stay mounted; memo keeps them from re-rendering on every tab switch or badge update.
 const HomePage = memo(AttendancePage);
+const MorePage = memo(LazyMorePage);
 const TabLoading = <ListSkeleton rows={4} label="Loading…" />;
-const tabFromHash = (ids: string[]) => {
+const tabs = TABS.filter((t) => t.enabled !== false);
+const ids = new Set([HOME, ...tabs.map((t) => t.id), "more"]);
+const tabFromHash = () => {
   const h = typeof window !== "undefined" ? window.location.hash.slice(1) : "";
-  return ids.includes(h) ? h : HOME;
+  return ids.has(h) ? h : HOME;
 };
 
 export function DashboardPage({
@@ -60,55 +63,63 @@ export function DashboardPage({
     setShorts,
   }), [isExpired, isRecovering]);
 
-  const tabs = TABS.filter((t) => t.enabled !== false);
   const navItems: NavItem[] = [
     { id: HOME, label: "Attendance", Icon: AttendanceIcon, badge: shorts },
-    ...tabs.map((t) => ({ id: t.id, label: t.label, Icon: t.Icon })),
+    ...tabs,
     { id: "more", label: "More", Icon: MoreIcon },
   ];
-  const ids = navItems.map((n) => n.id);
-
-  const [tab, setTab] = useState(() => tabFromHash(ids));
-  const tabRef = useRef(tab);
-  tabRef.current = tab;
-  const idsKey = ids.join();
-  // Tabs mount on first visit and stay alive, so switching back is instant.
-  const [visited, setVisited] = useState(() => new Set([HOME, tab]));
   const scrollByTab = useRef<Record<string, number>>({});
+  // Mount a tab on its first visit, in the same render that selects it.
+  const [{ tab, visited }, setNavigation] = useState(() => {
+    const tab = tabFromHash();
+    return { tab, visited: new Set([tab]) };
+  });
+  const visit = useCallback((tab: string) => {
+    setNavigation((prev) => prev.tab === tab ? prev : { tab, visited: new Set(prev.visited).add(tab) });
+  }, []);
+
+  const goHome = useCallback(() => {
+    // A direct link may have no in-app history entry.
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+    visit(HOME);
+  }, [visit]);
+
+  // Leaving home adds one entry. Subsequent switches replace it so Back returns home.
+  const select = useCallback((next: string, source: "tap" | "notification" = "tap") => {
+    const current = tabFromHash();
+    if (next === current) {
+      if (source === "tap") window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    if (source === "tap") selectionHaptic();
+    scrollByTab.current[current] = window.scrollY;
+    if (next === HOME) {
+      if (source === "tap" && (history.state?.juetTab || history.state?.juetOverlay)) history.back();
+      else goHome();
+      return;
+    }
+    if (current === HOME) history.pushState({ juetTab: true }, "", `#${next}`);
+    else history.replaceState(history.state, "", `#${next}`);
+    visit(next);
+  }, [goHome, visit]);
+  const openMore = useCallback(() => select("more"), [select]);
+  useAppBack(tab !== HOME, goHome, 0);
 
   useEffect(() => {
-    const onHash = () => setTab(tabFromHash(ids));
+    const onHash = () => visit(tabFromHash());
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, [idsKey]);
+  }, [visit]);
 
   useEffect(() => {
     const applyAction = (action: NotificationAction) => {
-      if (action.mode) {
-        writePersistentValue("results.mode", action.mode);
-      }
-      const currentTab = tabRef.current;
-      const targetTab = action.tab && ids.includes(action.tab) ? action.tab : undefined;
-      if (targetTab && targetTab !== currentTab) {
-        scrollByTab.current[currentTab] = window.scrollY;
-        if (targetTab === HOME) {
-          history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
-          setTab(HOME);
-        } else if (currentTab === HOME) {
-          window.location.hash = targetTab;
-          history.replaceState({ juetTab: true }, "");
-          setTab(targetTab);
-        } else {
-          history.replaceState(history.state, "", `#${targetTab}`);
-          setTab(targetTab);
-        }
-      }
-      if (action.refresh && (!action.tab || targetTab)) {
-        requestTabRefresh(targetTab ?? (currentTab as AlertTab), action.mode);
-      }
+      if (action.mode) writePersistentValue("results.mode", action.mode);
+      if (action.tab && !ids.has(action.tab)) return;
+      if (action.tab) select(action.tab, "notification");
+      if (action.refresh) requestTabRefresh(action.tab ?? (tabFromHash() as AlertTab), action.mode);
     };
 
-    const searchAction = typeof window !== "undefined" ? parseNotificationSearch(window.location.search) : null;
+    const searchAction = parseNotificationSearch(window.location.search);
     if (searchAction) {
       const cleanUrl = `${window.location.pathname}${window.location.hash}`;
       window.history.replaceState(window.history.state, "", cleanUrl);
@@ -118,45 +129,13 @@ export function DashboardPage({
       if (pending) applyAction(pending);
     });
     return subscribeNotificationAction(applyAction);
-  }, [idsKey]);
+  }, [select]);
 
   useEffect(prefetchIdle, []);
 
   useEffect(() => {
-    setVisited((v) => (v.has(tab) ? v : new Set(v).add(tab)));
     window.scrollTo({ top: scrollByTab.current[tab] ?? 0, behavior: "instant" });
   }, [tab]);
-
-  // Back always returns to Attendance (Android start-destination rule):
-  // leaving home pushes one entry, hopping between other tabs replaces it.
-  const select = (next: string) => {
-    if (next === tab) {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-      return;
-    }
-    selectionHaptic();
-    scrollByTab.current[tab] = window.scrollY;
-    if (next === HOME) {
-      if (window.location.hash && (history.state?.juetTab || history.state?.juetOverlay)) history.back();
-      else {
-        history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
-        setTab(HOME);
-      }
-    } else if (tab === HOME) {
-      window.location.hash = next;
-      history.replaceState({ juetTab: true }, "");
-    } else {
-      history.replaceState(history.state, "", `#${next}`);
-      setTab(next);
-    }
-  };
-
-  useAppBack(tab !== HOME, () => {
-    // A direct link may have no in-app history entry. Replace rather than leaving the app.
-    history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
-    setTab(HOME);
-    window.scrollTo({ top: scrollByTab.current[HOME] ?? 0, behavior: "instant" });
-  }, 0);
 
   return (
     <ShellContext.Provider value={shell}>
@@ -164,7 +143,7 @@ export function DashboardPage({
         <main className="dash">
           <div className="tab-panel" hidden={tab !== HOME}>
             <BackScope.Provider value={tab === HOME}>
-              <HomePage session={session} isExpired={isExpired} isRecovering={isRecovering} onLogout={onLogout} onOpenMore={() => select("more")} />
+              <HomePage session={session} isExpired={isExpired} isRecovering={isRecovering} onLogout={onLogout} onOpenMore={openMore} />
             </BackScope.Provider>
           </div>
           {tabs.map(({ id, Component }) =>

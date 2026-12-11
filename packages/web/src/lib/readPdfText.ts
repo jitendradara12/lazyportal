@@ -1,8 +1,15 @@
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 
+// Start loading the decoder alongside the report. A failed preload is
+// best-effort, so readPdfText still owns the normal error path.
+const loadDecoder = () => import("pdfjs-dist/legacy/build/pdf.mjs");
+export function preloadPdfDecoder() {
+  void loadDecoder().catch(() => {});
+}
+
 /** PDF decoding only; the portal's table format and endpoints belong to core. */
 export async function readPdfText(data: Uint8Array) {
-  const { getDocument, GlobalWorkerOptions } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const { getDocument, GlobalWorkerOptions } = await loadDecoder();
   GlobalWorkerOptions.workerSrc = workerUrl;
   const task = getDocument({ data, isEvalSupported: false, useSystemFonts: true });
   try {

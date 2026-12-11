@@ -2,11 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
+import { shellManifest } from "../scripts/offline-shell.mjs";
 
 const source = await readFile(new URL("../public/sw.js", import.meta.url), "utf8");
 const origin = "https://app.example";
 
-function worker({ network = async () => new Response("fresh"), failWrites = false, beforeWrite = async () => {} } = {}) {
+const js = "/assets/index-11111111.js";
+const css = "/assets/index-22222222.css";
+const tab = "/assets/marks-33333333.js";
+const html = `<script src="${js}"></script><link href="${css}">`;
+const shell = { version: "build", required: [js, css], optional: [tab] };
+const serve = async path => path === "/" ? new Response(html, { headers: { "content-type": "text/html" } })
+  : new Response(path, { headers: { "content-type": path.endsWith(".css") ? "text/css" : "text/javascript" } });
+
+function worker({ saveData = false, network = async () => new Response("fresh"), failWrites = false, beforeWrite = async () => {} } = {}) {
   const listeners = new Map();
   const entries = new Map();
   const calls = [];
@@ -24,7 +33,7 @@ function worker({ network = async () => new Response("fresh"), failWrites = fals
     },
   };
   vm.runInNewContext(source, {
-    self: { addEventListener: (name, fn) => listeners.set(name, fn), skipWaiting: () => {} },
+    self: { shell, navigator: { connection: { saveData } }, addEventListener: (name, fn) => listeners.set(name, fn), skipWaiting: () => {} },
     location: { origin }, URL, Response, caches,
     setTimeout: (fn, ms) => { const timer = { fn, ms, cleared: false }; timers.push(timer); return timer; },
     clearTimeout: (timer) => { if (timer) timer.cleared = true; },
@@ -91,7 +100,7 @@ test("unversioned assets still revalidate in the background", async () => {
   }
 });
 
-test("navigation stays network-first and stores the updated shell for offline use", async () => {
+test("navigation stays network-first but only an installed build replaces the offline shell", async () => {
   let online = true;
   const sw = worker({ network: async () => {
     if (!online) throw new Error("Offline");
@@ -102,8 +111,8 @@ test("navigation stays network-first and stores the updated shell for offline us
   assert.equal(await (await event.response).text(), "new shell");
   await event.settled();
   online = false;
-  assert.equal(await (await sw.dispatch("/", { mode: "navigate" }).response).text(), "new shell");
-  assert.equal(await (await sw.dispatch("/other", { mode: "navigate" }).response).text(), "new shell");
+  assert.equal(await (await sw.dispatch("/", { mode: "navigate" }).response).text(), "old shell");
+  assert.equal(await (await sw.dispatch("/other", { mode: "navigate" }).response).text(), "old shell");
 });
 
 test("cache write failures never break an online page or asset load", async () => {
@@ -119,7 +128,7 @@ test("cache writes extend worker lifetime without delaying the response", async 
   let finishWrite;
   const pending = new Promise((resolve) => { finishWrite = resolve; });
   const sw = worker({ beforeWrite: () => pending });
-  const event = sw.dispatch("/", { mode: "navigate" });
+  const event = sw.dispatch(js);
   assert.equal(await (await event.response).text(), "fresh");
   let settled = false;
   const writing = event.settled().then(() => { settled = true; });
@@ -127,7 +136,7 @@ test("cache writes extend worker lifetime without delaying the response", async 
   assert.equal(settled, false);
   finishWrite();
   await writing;
-  assert.equal(await sw.read("/"), "fresh");
+  assert.equal(await sw.read(js), "fresh");
 });
 
 test("failed network responses are not saved as successful assets", async () => {
@@ -164,7 +173,7 @@ test("offline cache misses return a network error rather than an invalid undefin
   }
 });
 
-test("a stalled navigation opens the cached shell after the patience period and still refreshes the cache", async () => {
+test("a stalled navigation opens the cached shell within 200ms and ignores late HTML from another build", async () => {
   let finish;
   const sw = worker({ network: () => new Promise((resolve) => { finish = resolve; }) });
   sw.seed("/", "old shell");
@@ -173,7 +182,8 @@ test("a stalled navigation opens the cached shell after the patience period and 
   assert.equal(await (await event.response).text(), "old shell");
   finish(new Response("new shell"));
   await event.settled();
-  assert.equal(await sw.read("/"), "new shell");
+  assert.equal(sw.timers[0].ms, 200);
+  assert.equal(await sw.read("/"), "old shell");
 });
 
 test("a stalled navigation with no cached shell keeps waiting for the network", async () => {
@@ -212,14 +222,41 @@ test("reload navigations wait for the fresh shell instead of racing the patience
   assert.equal(await (await event.response).text(), "new shell");
 });
 
-test("install precaches the app shell so a first-visit offline launch still opens", async () => {
-  let online = true;
-  const sw = worker({ network: async () => {
-    if (!online) throw new Error("Offline");
-    return new Response("first shell");
-  } });
-  await sw.install();
-  online = false;
-  const event = sw.dispatch("/", { mode: "navigate" });
-  assert.equal(await (await event.response).text(), "first shell");
+test("first install covers offline startup and unvisited tabs, respecting Save-Data", async () => {
+  for (const saveData of [true, false]) {
+    const sw = worker({ saveData, network: serve });
+    await sw.install();
+    const files = saveData ? [js, css] : [js, css, tab];
+    assert.deepEqual(sw.calls, ["/", ...files]);
+    assert.equal(await sw.read("/"), html);
+    for (const path of files) assert.equal(await (await sw.dispatch(path).response).text(), path);
+    assert.equal(sw.calls.length, 1 + files.length);
+  }
+});
+
+test("missing, redirected, HTML or mismatched resources cannot install a broken build", async () => {
+  for (const [path, bad] of [
+    [tab, new Response("", { status: 404 })],
+    [css, Response.redirect(origin)],
+    [js, new Response(html, { headers: { "content-type": "text/html" } })],
+    ["/", new Response("other deployment", { headers: { "content-type": "text/html" } })],
+  ]) {
+    const sw = worker({ network: async url => url === path ? bad : serve(url) });
+    await assert.rejects(sw.install());
+    assert.equal(await sw.read("/"), undefined);
+  }
+  await assert.rejects(worker({ network: serve, failWrites: true }).install());
+});
+
+test("build includes tab chunks but excludes the PDF decoder and worker", () => {
+  const chunk = (name, path) => ({ name, type: "chunk", fileName: path.slice(1) });
+  const bundle = [
+    chunk("index", js), chunk("marks", tab), chunk("pdf", "/assets/pdf-12345678.js"),
+    { type: "asset", fileName: css.slice(1) }, { type: "asset", fileName: "assets/pdf.worker.min-12345678.mjs" },
+  ];
+  const manifest = shellManifest(bundle, html);
+  assert.deepEqual(manifest.required, [js, css]);
+  assert.deepEqual(manifest.optional, [tab]);
+  assert.notEqual(manifest.version, shellManifest(bundle, html + " ").version);
+  assert.throws(() => shellManifest(bundle, "no assets"));
 });

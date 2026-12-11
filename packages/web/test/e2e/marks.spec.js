@@ -823,3 +823,50 @@ test("refresh from empty portal state prunes superseded S1 forecast while keepin
   await page.getByRole("button", { name: "8.00 CGPA → 8.33 SGPA" }).click();
   await expect(page.locator(".cgpa-hero-value")).toHaveText("8.00");
 });
+
+test("marks appear before either PDF finishes and stay scoped to the selected semester", async ({ page }) => {
+  await mockPortal(page);
+  await page.addInitScript((session) => {
+    localStorage.setItem("juet.portal.session.v1", JSON.stringify(session));
+    localStorage.setItem("juet.portal.install.dismissedAt.v1", String(Date.now()));
+  }, SESSION);
+  const semesters = [
+    { registrationid: "current", registrationcode: "2026ODDSEM" },
+    { registrationid: "past", registrationcode: "2026EVESEM" },
+  ];
+  await page.route("**/api/studentcommonsontroller/getsemestercode-exammarks", (route) =>
+    route.fulfill({ json: { response: { semestercode: semesters } } }));
+  await page.route("**/api/studentsexamview/getstudent-exammarks", (route) => {
+    const past = route.request().postDataJSON().registrationid === "past";
+    const row = { subjectcode: past ? "CS109" : "CS303", eventcode: "TEST-2", obtainedmarks: past ? 9 : 13, fullmarks: 25 };
+    return route.fulfill({ json: { response: { viewmarksbystudent: [row] } } });
+  });
+  const reports = new Map();
+  await page.route("**/api/studentsexamview/printstudent-exammarks/**", (route) => {
+    reports.set(route.request().url().split("/").at(-2), route);
+  });
+  await page.goto("/#marks");
+  const picker = page.getByRole("combobox", { name: "Select semester" });
+  const status = page.getByText(/Loading earlier exams/);
+  const score = page.locator(".score-header .score-value");
+  await expect(score).toHaveText("13/25");
+  await expect(status).toBeVisible();
+  await picker.selectOption("past");
+  await expect(score).toHaveText("9/25");
+  await expect.poll(() => reports.size).toBe(2);
+  const cachedMarks = () => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("juet.cache.marks.")));
+  expect(await cachedMarks()).toEqual([]);
+  await reports.get("current").fulfill({
+    contentType: "application/pdf", path: fileURLToPath(new URL("../fixtures/marks-history.pdf", import.meta.url)),
+  });
+  await expect.poll(cachedMarks).toHaveLength(1);
+  await expect(score).toHaveText("9/25");
+  await expect(status).toBeVisible();
+  await reports.get("past").fulfill({ status: 503, body: "Unavailable" });
+  await expect(status).toHaveCount(0);
+  await expect(page.getByRole("alert")).toContainText("Earlier exam marks");
+  await expect(score).toHaveText("9/25");
+  await picker.selectOption("current");
+  await expect(course(page, "CS303").locator(".score-header .score-value")).toHaveText("20/40");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
