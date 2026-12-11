@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, useCallback, useContext, type PointerEvent } from "react";
+import { memo, useState, useEffect, useMemo, useRef, useCallback, useContext, type PointerEvent } from "react";
 import { SectionError, parseIndianDateTime } from "./DataViews";
 import type { Session } from "../types";
 import {
@@ -99,7 +99,7 @@ function ClassSkeletonRow() {
   );
 }
 
-export function CombinedClassLog({
+export const CombinedClassLog = memo(function CombinedClassLog({
   log,
   flippedIndices,
   isCalculatorOpen = false,
@@ -232,7 +232,7 @@ export function CombinedClassLog({
       )}
     </div>
   );
-}
+});
 
 /** Full saved history stays visible; a first load can show completed components. */
 export function useSubjectDetail(
@@ -288,19 +288,6 @@ export function SubjectDetailSheet({
   onClose: () => void;
   onLogout: () => void;
 }) {
-  const [isClosing, setIsClosing] = useState(false);
-  const [dragOffset, setDragOffset] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
-  const drag = useRef<{ pointerId: number; startY: number; startedAt: number } | null>(null);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [targets] = useAttendanceTargets();
-  const [defaultTarget] = useDefaultAttendanceTarget();
-  const [target, setTarget] = useState(defaultTarget);
-  const [attendCount, setAttendCount] = useState(0);
-  const [bunkCount, setBunkCount] = useState(0);
-  const [flippedOrder, setFlippedOrder] = useState<number[]>([]);
-  const [unbackedWronglyAbsent, setUnbackedWronglyAbsent] = useState(0);
-  const [isCalcOpen, setIsCalcOpen] = useState(false);
   const [sessionStatus, setSessionStatus] = useState(getSessionStatus);
   useEffect(() => {
     const unsubscribe = onSessionStatus(setSessionStatus);
@@ -309,9 +296,6 @@ export function SubjectDetailSheet({
   }, []);
   const visible = useContext(BackScope);
 
-  const { name, badge } = subjectName(row.subjectcode);
-  const rawCode = row.individualsubjectcode ? String(row.individualsubjectcode).trim() : "";
-  const sheetCode = badge || (rawCode && rawCode.toLowerCase() !== name.toLowerCase() ? rawCode : "");
   const base = { registrationid, registrationcode };
   const detail = useSubjectDetail(session, row, base);
   const entry = getCachedSubjectDetailEntry(session.username ?? "", registrationid, row, session.instituteid);
@@ -329,11 +313,53 @@ export function SubjectDetailSheet({
   const activeDetail = detail.data ?? cachedDetail ?? entry.data;
   const savedBreakdown = Boolean(activeDetail) && (entry.provisional || (activeDetail === entry.data
     ? needsFetch : doesSubjectNeedDeepFetch(row, activeDetail, entry.updatedAt, entry.checksum, Date.now(), entry.provisional)));
-  const attInfo = combinedAttendance(row, activeDetail, target / 100, savedBreakdown);
+  return (
+    <SubjectBreakdown
+      row={row}
+      activeDetail={activeDetail}
+      savedBreakdown={Boolean(savedBreakdown)}
+      detail={detail}
+      recovering={sessionStatus === "recovering"}
+      slow={slow}
+      onClose={onClose}
+    />
+  );
+}
+
+// Calculator and gesture updates are local. They never need to re-read the
+// persistent cache or validate the portal snapshot that produced this view.
+function SubjectBreakdown({
+  row, activeDetail, savedBreakdown, detail, recovering, slow, onClose,
+}: {
+  row: AttRow & Record<string, unknown>;
+  activeDetail: Record<string, Record<string, unknown>> | null;
+  savedBreakdown: boolean;
+  detail: ReturnType<typeof useSubjectDetail>;
+  recovering: boolean;
+  slow: boolean;
+  onClose: () => void;
+}) {
+  const isUpdating = detail.loading || detail.refreshing;
+  const [isClosing, setIsClosing] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ pointerId: number; startY: number; startedAt: number } | null>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [targets] = useAttendanceTargets();
+  const [defaultTarget] = useDefaultAttendanceTarget();
+  const [target, setTarget] = useState(defaultTarget);
+  const [attendCount, setAttendCount] = useState(0);
+  const [bunkCount, setBunkCount] = useState(0);
+  const [flippedOrder, setFlippedOrder] = useState<number[]>([]);
+  const [unbackedWronglyAbsent, setUnbackedWronglyAbsent] = useState(0);
+  const [isCalcOpen, setIsCalcOpen] = useState(false);
+  const { name, badge } = subjectName(row.subjectcode);
+  const rawCode = row.individualsubjectcode ? String(row.individualsubjectcode).trim() : "";
+  const sheetCode = badge || (rawCode && rawCode.toLowerCase() !== name.toLowerCase() ? rawCode : "");
+  const attInfo = useMemo(() => combinedAttendance(row, activeDetail, target / 100, savedBreakdown),
+    [row, activeDetail, target, savedBreakdown]);
   const emptyHistory = !attInfo.hasHeldClasses && attInfo.pctNum === null && isSubjectDetailComplete(row, activeDetail);
 
   const combinedLog = useMemo(() => buildCombinedClassLog(activeDetail), [activeDetail]);
-  const isUpdating = detail.loading || detail.refreshing;
 
   const absentIndices = useMemo(
     () => combinedLog.allClasses.filter((c) => !c.isAttended).map((c) => c.index),
@@ -456,12 +482,13 @@ export function SubjectDetailSheet({
         window.matchMedia("(min-width: 640px)").matches) return;
     drag.current = { pointerId: event.pointerId, startY: event.clientY, startedAt: event.timeStamp };
     event.currentTarget.setPointerCapture(event.pointerId);
-    setIsDragging(true);
+    card.current!.setAttribute("data-dragging", "");
   };
 
   const moveDrag = (event: PointerEvent<HTMLDivElement>) => {
     if (drag.current?.pointerId !== event.pointerId) return;
-    setDragOffset(Math.max(0, event.clientY - drag.current.startY));
+    // Only translation changes during a pull. No layout reads or React work.
+    card.current!.style.translate = `0 ${Math.max(0, event.clientY - drag.current.startY)}px`;
   };
 
   const endDrag = (event: PointerEvent<HTMLDivElement>) => {
@@ -469,20 +496,20 @@ export function SubjectDetailSheet({
     const distance = Math.max(0, event.clientY - drag.current.startY);
     const speed = distance / Math.max(1, event.timeStamp - drag.current.startedAt);
     drag.current = null;
-    setIsDragging(false);
+    card.current!.removeAttribute("data-dragging");
     if (distance >= 96 || (distance >= 24 && speed > 0.65)) {
-      setDragOffset(Math.max(distance, 600));
+      card.current!.style.translate = `0 ${Math.max(distance, 600)}px`;
       handleClose();
     } else {
-      setDragOffset(0);
+      card.current!.style.translate = "";
     }
   };
 
   const cancelDrag = () => {
     if (!drag.current) return;
     drag.current = null;
-    setIsDragging(false);
-    setDragOffset(0);
+    card.current!.removeAttribute("data-dragging");
+    card.current!.style.translate = "";
   };
 
   const dragHandlers = {
@@ -504,8 +531,8 @@ export function SubjectDetailSheet({
   return (
     <div className={`att-sheet-backdrop ${isClosing ? "closing" : ""}`} onClick={handleClose} role="presentation">
       <div
-        className={`att-sheet-card ${isClosing ? "closing" : ""} ${isDragging ? "dragging" : ""}`}
-        style={{ translate: `0 ${dragOffset}px` }}
+        ref={card}
+        className={`att-sheet-card ${isClosing ? "closing" : ""}`}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -639,7 +666,7 @@ export function SubjectDetailSheet({
               <p className="att-breakdown-status" role="status">
                 <span className="att-status-spinner" aria-hidden="true" />
                 <span className="att-breakdown-status-text">
-                  {sessionStatus === "recovering" ? "Reconnecting to JUET's portal…"
+                  {recovering ? "Reconnecting to JUET's portal…"
                     : slow ? SLOW_PORTAL_MESSAGE
                     : activeDetail ? "Updating breakdown…" : "Loading class breakdown…"}
                 </span>
