@@ -20,9 +20,7 @@ export function prefetchIdle() {
   if (prefetched) return;
   prefetched = true;
   const saveData = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
-  // A controlling worker already keeps these chunks available on disk.
-  // Avoid evaluating every tab on an attendance-only visit.
-  if (saveData || navigator.serviceWorker?.controller) return;
+  if (saveData) return;
   const run = () => {
     prefetchTabs();
     for (const load of [loadMore, loadSubjectSheet, loadReconnect]) void load().catch(() => {});

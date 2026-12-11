@@ -88,6 +88,13 @@ test("one production visit supports a cold offline launch and unopened tabs", as
     const offlinePage = await context.newPage();
     await offlinePage.goto(origin);
     await expect(offlinePage.getByRole("heading", { name: "Attendance" })).toBeVisible();
+    // An open tab may outlive several deployments. Let idle imports finish,
+    // then simulate the worker retiring this build before the first tab tap.
+    await offlinePage.waitForFunction(() => performance.getEntriesByType("resource")
+      .some(entry => new URL(entry.name).pathname.startsWith("/assets/AcademicCalendarPage-") && entry.responseEnd));
+    await offlinePage.evaluate(async () => {
+      for (const key of await caches.keys()) if (key.startsWith("juet-portal-")) await caches.delete(key);
+    });
     const nav = offlinePage.getByRole("navigation");
     await nav.getByText("Results").click();
     await expect(offlinePage.locator(".score-header .score-value")).toHaveText("12/15");
