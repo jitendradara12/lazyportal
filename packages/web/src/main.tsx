@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { Suspense, useEffect } from "react";
+import { Capacitor } from "@capacitor/core";
 import { Analytics } from "@vercel/analytics/react";
 import { useSession } from "./hooks/useSession";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -7,7 +8,7 @@ import { LoginPage } from "./lazy";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { InstallBanner } from "./components/InstallBanner";
 import "./styles.css";
-import { initializeNativeInteractions, hideKeyboard } from "./lib/nativeInteractions";
+import { getNativeAppInfo, initializeNativeInteractions, hideKeyboard } from "./lib/nativeInteractions";
 import { useKeyboardViewport } from "./hooks/useKeyboardViewport";
 import { applyThemePreference } from "./hooks/useThemePreference";
 
@@ -75,21 +76,19 @@ createRoot(el).render(
 );
 
 if (typeof window !== "undefined" && "serviceWorker" in navigator && import.meta.env.PROD) {
-  const isNative =
-    typeof (globalThis as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
-      ?.isNativePlatform === "function"
-      ? (globalThis as unknown as { Capacitor: { isNativePlatform: () => boolean } }).Capacitor.isNativePlatform()
-      : false;
-  if (isNative) {
-    navigator.serviceWorker
-      .getRegistrations()
-      .then((regs) => Promise.all(regs.map((r) => r.unregister())))
-      .catch(() => {});
-  } else {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    });
+  window.addEventListener("load", () => {
+    void installOfflineShell().catch(() => {}); // Private browsing and some WebViews disable storage.
+  });
+}
+
+async function installOfflineShell() {
+  if (Capacitor.isNativePlatform() && (await getNativeAppInfo())?.offlineShell !== true) {
+    // Preserve the existing network-only behavior on older APKs and WebViews.
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(registrations.map(registration => registration.unregister()));
+    return;
   }
+  await navigator.serviceWorker.register("/sw.js");
 }
 
 // Production-only Cloudflare Web Analytics (avoids dev/e2e test network and CORS failures).

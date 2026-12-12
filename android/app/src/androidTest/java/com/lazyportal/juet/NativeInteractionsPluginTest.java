@@ -6,6 +6,7 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.webkit.WebViewFeature;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
@@ -45,6 +46,8 @@ public class NativeInteractionsPluginTest {
                 Call call = new Call(new JSObject());
                 new TestPlugin(activity).getAppVersion(call);
                 assertTrue(call.resolved);
+                assertEquals(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT),
+                    call.result.opt("offlineShell"));
                 try {
                     assertEquals(activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName,
                         call.result.getString("version"));

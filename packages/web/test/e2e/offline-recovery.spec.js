@@ -49,7 +49,7 @@ test("mismatched recovery CORS permission fails safely without navigating", asyn
 
 // Dev mode never registers sw.js. Exercise the emitted worker in a fresh
 // origin, with no Vite proxy or external portal connectivity.
-test("one production visit supports a cold offline launch and unopened tabs", async ({ page, context, browserName }) => {
+for (const platform of ["browser", "Android", "legacy Android"]) test(`${platform} production shell uses the supported offline policy`, async ({ page, context, browserName }) => {
   test.skip(browserName !== "chromium", "Playwright service worker inspection requires Chromium");
   const { build, preview } = await import("vite");
   const { mkdtemp, rm } = await import("node:fs/promises");
@@ -64,6 +64,21 @@ test("one production visit supports a cold offline launch and unopened tabs", as
     });
     const origin = "http://127.0.0.1:" + server.httpServer.address().port;
     await context.route("**/api/**", route => route.fulfill({ json: { response: { semlist: [] } } }));
+    if (platform !== "browser") {
+      await context.route("https://api.github.com/**", route => route.abort());
+      await context.addInitScript(offlineShell => {
+        window.androidBridge = {};
+        window.Capacitor = {
+          PluginHeaders: [{ name: "NativeInteractions", methods: [{ name: "getAppVersion", rtype: "promise" }] }],
+          async nativePromise(_, method) {
+            if (method === "getAppVersion") {
+              window.versionReads = (window.versionReads ?? 0) + 1;
+              return { version: "1.0.0", offlineShell };
+            }
+          },
+        };
+      }, platform === "Android" ? true : undefined);
+    }
     await page.addInitScript(() => {
       localStorage.setItem("juet.portal.session.v1", JSON.stringify({ username: "offline", token: "test", instituteid: "i" }));
       localStorage.setItem("juet.portal.install.dismissedAt.v1", String(Date.now()));
@@ -75,6 +90,19 @@ test("one production visit supports a cold offline launch and unopened tabs", as
       }));
     });
     await page.goto(origin);
+    if (platform !== "browser") {
+      await expect.poll(() => page.evaluate(() => window.versionReads)).toBe(1);
+      if (platform === "legacy Android") {
+        // Simulate opening an older APK after an upgrade or WebView downgrade.
+        await page.evaluate(async () => {
+          await navigator.serviceWorker.register("/sw.js");
+          await navigator.serviceWorker.ready;
+        });
+        await page.reload();
+        await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
+        return;
+      }
+    }
     const bootStyles = await page.locator('head link[rel="stylesheet"]').evaluateAll(links =>
       links.filter(link => link.getAttribute("href").startsWith("/assets/index-")).map(link => link.href));
     expect(bootStyles).toHaveLength(1);
@@ -94,6 +122,10 @@ test("one production visit supports a cold offline launch and unopened tabs", as
     await context.setOffline(true);
     const offlinePage = await context.newPage();
     await offlinePage.goto(origin);
+    if (platform === "Android") {
+      await expect.poll(() => offlinePage.evaluate(() => window.versionReads)).toBe(1);
+      expect(await offlinePage.evaluate(() => window.Capacitor.isNativePlatform())).toBe(true);
+    }
     await expect(offlinePage.getByRole("heading", { name: "Attendance" })).toBeVisible();
     // An open tab may outlive several deployments. Let idle imports finish,
     // then simulate the worker retiring this build before the first tab tap.
