@@ -21,7 +21,7 @@ test("CGPA view updates hero across completed semesters, formats subject names, 
 
   await expect(page.locator(".cgpa-hero-label")).toHaveText("Cumulative GPA");
   await expect(page.locator(".cgpa-hero-value")).toHaveText("7.92");
-  await expect(page.locator(".cgpa-hero-meta")).toContainText("After semester 4");
+  await expect(page.locator(".cgpa-term-head h2")).toHaveText("Semester 4");
   await expect(page.locator(".cgpa-hero-meta")).toContainText("▼ 0.31 from S3");
   await expect(page.locator(".cgpa-hero-meta")).toContainText("657/830 pts (83 cr)");
   await expect(page.getByRole("radio", { name: /^Semester 4:/ })).toHaveAttribute("aria-checked", "true");
@@ -62,7 +62,6 @@ test("CGPA view updates hero across completed semesters, formats subject names, 
 
   await page.getByRole("radio", { name: /^Semester 2:/ }).click();
   await expect(page.locator(".cgpa-hero-value")).toHaveText("8.29");
-  await expect(page.locator(".cgpa-hero-meta")).toContainText("After semester 2");
   await expect(page.locator(".cgpa-hero-meta")).toContainText("▲ 0.26 from S1");
   await expect(page.locator(".cgpa-hero-meta")).toContainText("348/420 pts (42 cr)");
   await expect(page.locator(".cgpa-term-head h2")).toHaveText("Semester 2");
@@ -76,31 +75,21 @@ test("CGPA view updates hero across completed semesters, formats subject names, 
   expect(requests).toEqual([]);
 });
 
-test("CGPA forecaster opens on S5, applies target chips, toggles subject planner, fits 320px and 1280px, and respects Discreet mode", async ({ page }) => {
+test("CGPA forecaster opens on S5, toggles subject planner, fits 320px and 1280px, and respects Discreet mode", async ({ page }) => {
   const requests = await setup(page);
   await page.setViewportSize({ width: 360, height: 800 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await page.getByRole("radio", { name: "CGPA" }).click();
 
   await page.getByRole("radio", { name: "Forecast Semester 5" }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: /Save semester/ }).click();
   await expect(page.locator(".cgpa-hero-label")).toHaveText("Projected CGPA");
-  await expect(page.getByRole("button", { name: "Remove forecast" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Clear S/ })).toBeVisible();
 
-  await expect(page.locator(".cgpa-targets")).toBeHidden();
-  await page.getByText("Set a target CGPA").click();
-  const chip80 = page.getByRole("button", { name: "8.00" });
-  const chipKeep = page.getByRole("button", { name: "7.92" });
-  const chip85 = page.getByRole("button", { name: "8.50 (out of reach)" });
-  await expect(chip80).toBeEnabled();
-  await expect(chipKeep).toBeEnabled();
-  await expect(chip85).toBeDisabled();
-
-  await chip80.click();
-  await expect(chip80).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("slider").fill("8.35");
   await expect(page.locator(".cgpa-hero-value")).toHaveText("8.00");
   await expect(page.locator(".cgpa-hero-meta")).toContainText("▲ 0.08 from S4");
-  await expect(page.locator(".cgpa-scrubber-val")).toContainText("8.33");
+  await expect(page.locator(".cgpa-scrubber-val")).toHaveText("8.35");
   await expect(page.locator(".gpa-line path.is-forecast")).toHaveCount(1);
   await expect(page.locator(".gpa-dot.is-forecast.is-active")).toHaveCount(1);
   await expectNoChartOverlap(page);
@@ -132,8 +121,7 @@ test("CGPA forecaster opens on S5, applies target chips, toggles subject planner
       expect(await planner.evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
       await page.getByRole("radio", { name: "By SGPA" }).click();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      await page.getByText("Set a target CGPA").click();
-      expect(await page.locator(".cgpa-targets").evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
+      expect(await page.locator(".cgpa-scrubber").evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
     }
   }
 
@@ -143,10 +131,7 @@ test("CGPA forecaster opens on S5, applies target chips, toggles subject planner
 
   await page.getByRole("radio", { name: /^Semester 4:/ }).click();
   await page.getByRole("radio", { name: /Forecast Semester 5/ }).click();
-  await page.getByText("Set a target CGPA").click();
-  await chip80.click();
   const activeColorsBefore = await page.evaluate(() => ({
-    chipBg: getComputedStyle(document.querySelector(".cgpa-target-chip[aria-pressed='true']")).backgroundColor,
     barBorder: getComputedStyle(document.querySelector(".gpa-col.is-forecast.is-active .gpa-bar")).borderTopColor,
   }));
 
@@ -169,20 +154,70 @@ test("CGPA forecaster opens on S5, applies target chips, toggles subject planner
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await page.getByRole("radio", { name: /Forecast Semester 5/ }).click();
   const activeColorsDiscreet = await page.evaluate(() => ({
-    chipBg: getComputedStyle(document.querySelector(".cgpa-target-chip[aria-pressed='true']")).backgroundColor,
     barBorder: getComputedStyle(document.querySelector(".gpa-col.is-forecast.is-active .gpa-bar")).borderTopColor,
   }));
-  expect(activeColorsDiscreet.chipBg).not.toBe(activeColorsBefore.chipBg);
   expect(activeColorsDiscreet.barBorder).not.toBe(activeColorsBefore.barBorder);
 
-  await page.getByRole("button", { name: "Remove forecast" }).click();
+  await page.getByRole("button", { name: /Clear S/ }).click();
   await expect(page.locator(".cgpa-hero-label")).toHaveText("Cumulative GPA");
   await expect(page.locator(".cgpa-hero-value")).toHaveText("7.92");
   await expect(page.locator(".gpa-col.is-forecast")).toHaveCount(0);
   expect(requests).toEqual([]);
 });
 
-test("the eight-semester chart stays visible and previews only persist on Save", async ({ page }) => {
+test("a year of forecasts autosaves across semester changes and reload without changing published grades", async ({ page }) => {
+  const requests = await setup(page);
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("radio", { name: "CGPA", exact: true }).click();
+
+  const chartTop = () => page.locator(".gpa-chart").evaluate(el => el.getBoundingClientRect().top);
+  const value = page.locator(".cgpa-hero-value");
+  const slider = page.getByRole("slider");
+  const semester5 = page.getByRole("radio", { name: /Forecast Semester 5/ });
+  const semester6 = page.getByRole("radio", { name: /Forecast Semester 6/ });
+  await expect(value).toHaveText("7.92");
+  const publishedTop = await chartTop();
+  await semester5.click();
+  await expect(page.locator(".cgpa-hero").getByRole("button", { name: "Save semester 5 forecast" })).toBeInViewport();
+  expect(await chartTop()).toBeCloseTo(publishedTop, 0);
+  await slider.fill("8.5");
+  await expect(value).toHaveText("8.03");
+  await expect(page.getByRole("button", { name: "Clear S5 forecast" })).toBeVisible();
+
+  await semester6.click();
+  await page.getByRole("button", { name: "Increase credits" }).click();
+  await expect(page.getByRole("button", { name: "Clear S6 forecast" })).toBeVisible();
+  await page.getByRole("button", { name: "Decrease credits" }).click();
+  await slider.fill("9");
+  await expect(value).toHaveText("8.20");
+  expect(await chartTop()).toBeCloseTo(publishedTop, 0);
+  await page.reload();
+  await expect(slider).toHaveValue("9");
+  await expect(value).toHaveText("8.20");
+  await expect(page.locator(".gpa-col.is-forecast")).toHaveCount(2);
+  await expect(page.locator(".gpa-future-plus")).toHaveCount(2);
+  await expectNoChartOverlap(page);
+
+  await page.getByRole("radio", { name: /^Semester 4:/ }).click();
+  await expect(value).toHaveText("7.92");
+  await expect(page.locator(".paper-table")).toContainText("Operating Systems");
+  await expect(page.locator(".cgpa-actions")).toHaveCount(0);
+  await semester5.click();
+  await expect(slider).toHaveValue("8.5");
+  await expect(value).toHaveText("8.03");
+  await expectNoChartOverlap(page);
+  await slider.fill("9");
+  await semester6.click();
+  await expect(value).toHaveText("8.28");
+  await page.getByRole("button", { name: "Clear S6 forecast" }).click();
+  await expect(page.locator(".gpa-col.is-forecast")).toHaveCount(1);
+  await expect(semester5).toHaveAttribute("aria-checked", "true");
+  await expect(value).toHaveText("8.13");
+  expect(requests).toEqual([]);
+});
+
+test("the empty chart keeps all eight semesters and untouched previews can be saved or dismissed", async ({ page }) => {
   await mockPortal(page);
   const requests = [];
   page.on("request", (request) => {
@@ -227,32 +262,31 @@ test("the eight-semester chart stays visible and previews only persist on Save",
   await expect(page.getByRole("heading", { name: "No published results yet" })).toBeVisible();
   await expect(page.locator(".gpa-future-plus")).toHaveCount(8);
   await page.getByRole("radio", { name: "Forecast Semester 4" }).click();
-  await page.getByRole("slider").press("End");
-  await expect(page.locator(".cgpa-hero-value")).toHaveText("10.00");
+  await expect(page.getByRole("button", { name: "Save semester 4 forecast" })).toBeVisible();
   await expect(page.locator(".gpa-cols [role=radio]")).toHaveCount(8);
   await page.getByRole("radio", { name: "Forecast Semester 1" }).click();
   await expect(page.locator(".gpa-col.is-forecast")).toHaveCount(1);
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.locator(".gpa-future-plus")).toHaveCount(8);
   await page.getByRole("radio", { name: "Forecast Semester 1" }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: /Save semester/ }).click();
   await expect(page.locator(".cgpa-hero-label")).toHaveText("Projected CGPA");
   await expect(page.locator(".cgpa-hero-value")).toHaveText("8.00");
-  await expect(page.locator(".cgpa-targets, .cgpa-empty")).toHaveCount(0);
+  await expect(page.locator(".cgpa-empty")).toHaveCount(0);
   await expect(page.getByRole("slider")).toHaveValue("8");
   await expectNoChartOverlap(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   await page.getByRole("radio", { name: "Forecast Semester 5" }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: /Save semester/ }).click();
   await expect(page.locator(".gpa-col.is-forecast")).toHaveCount(2);
 
   await page.setViewportSize({ width: 320, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-  await page.getByRole("button", { name: "Remove forecast" }).click();
+  await page.getByRole("button", { name: /Clear S/ }).click();
   await expect(page.locator(".cgpa-term-head h2")).toHaveText("Semester 1");
-  await page.getByRole("button", { name: "Remove forecast" }).click();
+  await page.getByRole("button", { name: /Clear S/ }).click();
   await expect(page.locator(".cgpa-empty")).toBeVisible();
   await expect(page.locator(".gpa-future-plus")).toHaveCount(8);
   expect(requests).toEqual([]);
@@ -305,7 +339,7 @@ test("refresh reconciles newly published S5 over active S5 forecast and loads re
 
   await page.getByRole("radio", { name: "CGPA", exact: true }).click();
   await page.getByRole("radio", { name: "Forecast Semester 5" }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: /Save semester/ }).click();
   await expect(page.locator(".cgpa-hero-label")).toHaveText("Projected CGPA");
   await expect(page.locator(".gpa-col.is-forecast")).toHaveCount(1);
 
@@ -315,8 +349,8 @@ test("refresh reconciles newly published S5 over active S5 forecast and loads re
 
   await expect(page.locator(".cgpa-hero-label")).toHaveText("Cumulative GPA");
   await expect(page.locator(".cgpa-hero-value")).toHaveText("8.05");
-  await expect(page.locator(".cgpa-hero-meta")).toContainText("After semester 5");
-  await expect(page.getByRole("button", { name: "Remove forecast" })).toHaveCount(0);
+  await expect(page.locator(".cgpa-term-head h2")).toHaveText("Semester 5");
+  await expect(page.getByRole("button", { name: /Clear S/ })).toHaveCount(0);
   await expect(page.locator(".gpa-col.is-forecast")).toHaveCount(0);
   await expect(page.getByRole("radio", { name: "Semester 5: SGPA 8.60, CGPA 8.05" })).toHaveAttribute("aria-checked", "true");
   await expect(page.locator(".paper-table")).toContainText("Compiler Design");
@@ -394,9 +428,9 @@ test("refresh from empty portal state prunes superseded S1 forecast while keepin
   await page.goto("/#marks");
   await page.getByRole("radio", { name: "CGPA", exact: true }).click();
   await page.getByRole("radio", { name: "Forecast Semester 1" }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: /Save semester/ }).click();
   await page.getByRole("radio", { name: "Forecast Semester 5" }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: /Save semester/ }).click();
   await page.getByRole("radio", { name: /Forecast Semester 1/ }).click();
   await expect(page.locator(".gpa-col.is-forecast")).toHaveCount(2);
 
@@ -411,8 +445,7 @@ test("refresh from empty portal state prunes superseded S1 forecast while keepin
   await expect(page.locator(".cgpa-empty")).toHaveCount(0);
 
   await page.getByRole("radio", { name: /Forecast Semester 5/ }).click();
-  await page.getByText("Set a target CGPA").click();
-  await page.getByRole("button", { name: "8.00" }).click();
+  await page.getByRole("slider").fill("8.35");
   await expect(page.locator(".cgpa-hero-value")).toHaveText("8.00");
 });
 
@@ -420,13 +453,11 @@ test("forecast edits keep sibling courses and semesters across another tab's cha
   await setup(page);
   await page.getByRole("radio", { name: "CGPA", exact: true }).click();
   await page.getByRole("radio", { name: "Forecast Semester 5" }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("radio", { name: "By subject" }).click();
   const grades = page.locator(".planner-grade-select");
   await grades.first().selectOption("O");
   await grades.nth(1).selectOption("F");
   await page.getByRole("radio", { name: "Forecast Semester 6" }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
   const slider = page.getByRole("slider");
   await slider.press("End");
   await slider.press("ArrowLeft");
@@ -449,7 +480,7 @@ test("forecast edits keep sibling courses and semesters across another tab's cha
   await grades.nth(3).selectOption("C");
   await page.reload();
   await expect(slider).toHaveValue("7.5");
-  await page.getByRole("button", { name: "Remove forecast", exact: true }).click();
+  await page.getByRole("button", { name: /Clear S/ }).click();
   await expect(page.locator(".gpa-col.is-forecast")).toHaveCount(1);
   await expect(page.locator(".cgpa-term-head h2")).toHaveText("Semester 5");
   await expect.poll(() => grades.evaluateAll((rows) => rows.slice(0, 4).map((row) => row.value)))

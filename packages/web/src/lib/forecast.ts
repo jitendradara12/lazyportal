@@ -1,6 +1,5 @@
 import {
   cumulativeStats,
-  formatGpa,
   formatSubjectName,
   isFail,
   resolveTermPoints,
@@ -147,56 +146,6 @@ export function projectForecasts(actualTerms: Term[], forecasts: Record<number, 
     };
   });
   return { terms, forecasts: pruned, actualStats: baseStats };
-}
-
-export interface TargetRequirement {
-  targetCgpa: number;
-  label: string;
-  requiredSgpa: number;
-  achievable: boolean;
-  alreadyMet: boolean;
-}
-
-const DEFAULT_TARGETS = [7.5, 8.0, 8.5, 9.0];
-
-/** Calculate SGPA required in the next semester (`futureCredits`) to reach target CGPAs. */
-export function requiredSgpaForTargets(
-  actualTerms: Term[],
-  futureCredits?: number,
-  targets?: number[],
-): TargetRequirement[] {
-  const stats = cumulativeStats(actualTerms);
-  const cr = futureCredits ?? stats.defaultTermCredits;
-  if (!Number.isFinite(cr) || cr <= 0) return [];
-
-  const currentCgpa = stats.cgpa;
-  const entries: Array<{ targetCgpa: number; label: string }> = (targets ?? DEFAULT_TARGETS).map(
-    (targetCgpa) => ({
-      targetCgpa,
-      label: formatGpa(targetCgpa),
-    }),
-  );
-
-  if (targets == null && currentCgpa != null) {
-    const maintain = Math.round(currentCgpa * 100) / 100;
-    if (!entries.some((e) => Math.abs(e.targetCgpa - maintain) < 0.005)) {
-      entries.push({ targetCgpa: maintain, label: "Maintain" });
-    }
-  }
-
-  return entries
-    .map(({ targetCgpa, label }) => {
-      const rawRequired = (targetCgpa * (stats.credits + cr) - stats.points) / cr;
-      const requiredSgpa = rawRequired === 0 ? 0 : rawRequired;
-      return {
-        targetCgpa,
-        label,
-        requiredSgpa,
-        achievable: requiredSgpa <= 10 && requiredSgpa >= 0,
-        alreadyMet: currentCgpa != null && currentCgpa >= targetCgpa,
-      };
-    })
-    .sort((a, b) => a.targetCgpa - b.targetCgpa);
 }
 
 export const CGPA_SLOTS = 8;

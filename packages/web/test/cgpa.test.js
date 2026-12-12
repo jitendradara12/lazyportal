@@ -20,7 +20,6 @@ const {
   forecastCoursesToGrades,
   pruneForecasts,
   projectForecasts,
-  requiredSgpaForTargets,
 } = await import("../src/lib/forecast.ts");
 
 test("toNumber parses numbers and filters out empty or invalid values", () => {
@@ -398,49 +397,6 @@ test("projectForecasts merges slider and course forecasts and computes running C
   assert.equal(formatGpa(s7.cgpa), "8.40");
 });
 
-test("requiredSgpaForTargets computes required SGPAs from S1-S4 (657 pts / 83 cr)", () => {
-  const realTerms = toTerms(REAL_S1_TO_S4_ROWS);
-  const reqs = requiredSgpaForTargets(realTerms, 21);
-
-  assert.deepEqual(
-    reqs.map((r) => r.targetCgpa),
-    [7.5, 7.92, 8.0, 8.5, 9.0],
-  );
-
-  const t75 = reqs.find((r) => r.targetCgpa === 7.5);
-  assert.equal(t75.alreadyMet, true);
-  assert.equal(t75.achievable, true);
-
-  const maintain = reqs.find((r) => r.label === "Maintain");
-  assert.equal(maintain.targetCgpa, 7.92);
-  assert.equal(maintain.achievable, true);
-
-  const t80 = reqs.find((r) => r.targetCgpa === 8.0);
-  assert.ok(Math.abs(t80.requiredSgpa - 175 / 21) < 1e-12);
-  assert.equal(formatGpa(t80.requiredSgpa), "8.33");
-  assert.equal(t80.achievable, true);
-  assert.equal(t80.alreadyMet, false);
-
-  const t85 = reqs.find((r) => r.targetCgpa === 8.5);
-  assert.equal(t85.achievable, false);
-  assert.ok(t85.requiredSgpa > 10);
-
-  // When current CGPA already matches a default target (8.00), do not duplicate Maintain
-  const exact8 = toTerms([{ stynumber: 1, sgpa: 8.0, cgpa: 8.0, earnedcredit: 20 }]);
-  const reqsExact8 = requiredSgpaForTargets(exact8);
-  assert.deepEqual(
-    reqsExact8.map((r) => r.targetCgpa),
-    [7.5, 8.0, 8.5, 9.0],
-  );
-
-  // Custom targets including an impossibly low target (< 0 required SGPA)
-  const custom = requiredSgpaForTargets(realTerms, 21, [5.0, 8.0]);
-  assert.equal(custom.length, 2);
-  assert.equal(custom[0].achievable, false);
-  assert.equal(custom[0].alreadyMet, true);
-  assert.equal(custom[1].achievable, true);
-});
-
 test("pruneForecasts and projectForecasts reconcile forecasts when portal recovers from empty to S1-S4", () => {
   const savedForecasts = {
     1: { sgpa: 9.0, credits: 21 },
@@ -465,10 +421,6 @@ test("pruneForecasts and projectForecasts reconcile forecasts when portal recove
   assert.equal(projected[4].forecasted, true);
   // (657 + 8.5 * 21) / (83 + 21) = 835.5 / 104 = 8.03365...
   assert.equal(formatGpa(projected[4].cgpa), "8.03");
-
-  // Target chips recalculate on top of real S1-S4
-  const targets = requiredSgpaForTargets(realTerms, 21);
-  assert.equal(formatGpa(targets.find((r) => r.targetCgpa === 8.0).requiredSgpa), "8.33");
 });
 
 test("pruneForecasts drops S5 forecast once upstream publishes S5", () => {

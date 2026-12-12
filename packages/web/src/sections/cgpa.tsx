@@ -46,7 +46,7 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
 
   const {
     projectedTerms, latestActual, activeTerm, selected, prevTerm, delta, cumStats,
-    isForecastSelected, isActualSelected, activeForecast, targetRequirements, defaultCredits,
+    isForecastSelected, isActualSelected, activeForecast, defaultCredits,
     handleSelectSlot, resetTermForecast, savePreview, updateForecast,
   } = useGradeForecasts(session, actualTerms);
   const studentid = lov.data?.student?.studentid;
@@ -141,6 +141,21 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
           <>
             {activeTerm ? (
               <header className="cgpa-hero">
+                {isForecastSelected && (
+                  <div className="cgpa-actions">
+                    {savePreview && (
+                      <button type="button" className="cgpa-cancel" onClick={resetTermForecast}>Cancel</button>
+                    )}
+                    <button
+                      type="button"
+                      className={savePreview ? "cgpa-save" : "cgpa-clear"}
+                      onClick={savePreview ?? resetTermForecast}
+                      aria-label={savePreview ? `Save semester ${selected} forecast` : `Clear S${selected} forecast`}
+                    >
+                      {savePreview ? "Save" : `Clear S${selected}`}
+                    </button>
+                  </div>
+                )}
                 <p className="cgpa-hero-label">
                   {isForecastSelected ? "Projected CGPA" : "Cumulative GPA"}
                 </p>
@@ -149,15 +164,14 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
                   <span className="cgpa-hero-scale">/ 10</span>
                 </p>
                 <p className="cgpa-hero-meta">
-                  {isActualSelected && <span>After semester {selected}</span>}
                   {delta != null && Math.abs(delta) >= 0.005 && prevTerm && (
                     <span className={`cgpa-delta ${delta > 0 ? "is-up" : "is-down"}`}>
                       {delta > 0 ? "▲" : "▼"} {Math.abs(delta).toFixed(2)} from S{prevTerm.sty}
                     </span>
                   )}
                   {isActualSelected && cumStats && cumStats.credits > 0 && (
-                    <span className="cgpa-hero-pts">
-                      · {formatCredits(cumStats.points)}/{formatCredits(cumStats.maxPoints)} pts ({formatCredits(cumStats.credits)} cr)
+                    <span>
+                      {formatCredits(cumStats.points)}/{formatCredits(cumStats.maxPoints)} pts ({formatCredits(cumStats.credits)} cr)
                     </span>
                   )}
                 </p>
@@ -197,11 +211,8 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
                 term={activeTerm}
                 forecast={activeForecast}
                 defaultCredits={defaultCredits}
-                targets={targetRequirements}
                 session={session}
                 onUpdate={updateForecast}
-                onSave={savePreview}
-                onResetTerm={resetTermForecast}
               />
             )}
           </>

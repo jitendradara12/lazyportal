@@ -7,7 +7,6 @@ import {
   seedCoursesFromRows,
   type ForecastCourse,
   type ForecastInput,
-  type TargetRequirement,
 } from "../../lib/forecast";
 import { useStableHandler } from "../../hooks/useStableHandler";
 import { PlannerRow } from "./PlannerRow";
@@ -38,21 +37,15 @@ export function ForecastWorkbench({
   term,
   forecast,
   defaultCredits,
-  targets,
   session,
   onUpdate,
-  onResetTerm,
-  onSave,
 }: {
   sty: number;
   term: Term | null;
   forecast: ForecastInput;
   defaultCredits: number;
-  targets: TargetRequirement[];
   session: SectionProps["session"];
   onUpdate: (next: ForecastInput) => void;
-  onResetTerm: () => void;
-  onSave?: () => void;
 }) {
   const useCourses = Boolean(forecast.useCourses);
   const courses = forecast.courses ?? [];
@@ -94,18 +87,6 @@ export function ForecastWorkbench({
     }
   };
 
-  const selectTarget = (req: TargetRequirement) => {
-    if (!req.achievable) return;
-    selectionHaptic();
-    const nextSgpa = Math.min(10, Math.max(0, Math.round(req.requiredSgpa * 1000) / 1000));
-    onUpdate({
-      ...forecast,
-      sgpa: nextSgpa,
-      credits: activeCredits || undefined,
-      useCourses: false,
-    });
-  };
-
   const editCourse = useStableHandler((id: string, patch: Partial<ForecastCourse> | null) => {
     if (!patch && courses.length <= 1) return;
     selectionHaptic();
@@ -133,16 +114,12 @@ export function ForecastWorkbench({
   return (
     <section className="cgpa-term cgpa-forecast-bench" aria-labelledby="cgpa-term-title">
       <div className="cgpa-term-head">
-        <h2 id="cgpa-term-title">Semester {sty}</h2>
-        <div className="cgpa-actions">
-          <button type="button" className="cgpa-bench-reset" onClick={onResetTerm}>
-            {onSave ? "Cancel" : "Remove forecast"}
-          </button>
-          {onSave && <button type="button" className="cgpa-save" onClick={onSave}>Save</button>}
+        <div>
+          <h2 id="cgpa-term-title">Semester {sty}</h2>
+          {useCourses && (
+            <span className="cgpa-subject-sgpa">SGPA {formatGpa(effectiveSgpa)}</span>
+          )}
         </div>
-      </div>
-
-      <div className="cgpa-bench-bar">
         <div className="segmented-pill-toggle cgpa-bench-mode" role="radiogroup" aria-label="Forecast input mode">
           <button
             type="button"
@@ -163,10 +140,6 @@ export function ForecastWorkbench({
             By subject
           </button>
         </div>
-
-        {useCourses && (
-          <span className="cgpa-subject-sgpa">SGPA {formatGpa(effectiveSgpa)}</span>
-        )}
       </div>
 
       {!useCourses && (
@@ -231,27 +204,6 @@ export function ForecastWorkbench({
             </div>
           </div>
         </div>
-      )}
-
-      {!useCourses && targets.length > 0 && (
-        <details className="cgpa-goals">
-          <summary>Set a target CGPA</summary>
-          <div className="cgpa-targets">
-            {targets.map(req => (
-              <button
-                key={req.targetCgpa}
-                type="button"
-                disabled={!req.achievable}
-                aria-pressed={req.achievable && Math.abs(effectiveSgpa - req.requiredSgpa) < 0.025}
-                className="cgpa-target-chip"
-                onClick={() => selectTarget(req)}
-              >
-                {formatGpa(req.targetCgpa)}
-                {!req.achievable && (req.alreadyMet ? " (already met)" : " (out of reach)")}
-              </button>
-            ))}
-          </div>
-        </details>
       )}
 
       {useCourses && (

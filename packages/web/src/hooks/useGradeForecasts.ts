@@ -4,7 +4,7 @@ import { usePersistentState } from "./usePersistentState";
 import { selectionHaptic } from "../lib/nativeInteractions";
 import { cumulativeStats, type Term } from "../lib/cgpa";
 import type { Session } from "../types";
-import { parseForecasts, pruneForecasts, projectForecasts, requiredSgpaForTargets, type ForecastInput } from "../lib/forecast";
+import { parseForecasts, pruneForecasts, projectForecasts, type ForecastInput } from "../lib/forecast";
 import { useStableHandler } from "./useStableHandler";
 
 export function useGradeForecasts(session: Session, actualTerms: Term[]) {
@@ -93,26 +93,22 @@ export function useGradeForecasts(session: Session, actualTerms: Term[]) {
   };
 
   const activeForecast = selected != null && !isActualSelected ? preview?.input ?? forecasts[selected] : undefined;
-  const activeForecastCredits = activeTerm?.credits || actualStats.defaultTermCredits;
-  const targetRequirements = useMemo(() => {
-    if (activeIdx < 1 || isActualSelected) return [];
-    const priorTerms = projectedTerms.slice(0, activeIdx);
-    return requiredSgpaForTargets(priorTerms, activeForecastCredits);
-  }, [selected, activeIdx, isActualSelected, projectedTerms, activeForecastCredits]);
+
+  // Opening a slot previews its defaults. An edit or an explicit Save keeps it.
+  const updateForecast = (next: ForecastInput) => {
+    if (selected == null || !isForecastSelected) return;
+    saveForecasts({ ...forecasts, [selected]: next });
+    setDraft(null);
+  };
 
   return {
     projectedTerms, latestActual, activeTerm, selected, prevTerm, delta, cumStats,
-    isForecastSelected, isActualSelected, activeForecast, targetRequirements,
+    isForecastSelected, isActualSelected, activeForecast,
     defaultCredits: actualStats.defaultTermCredits,
-    handleSelectSlot, resetTermForecast,
+    handleSelectSlot, resetTermForecast, updateForecast,
     savePreview: preview ? () => {
       selectionHaptic();
-      saveForecasts({ ...forecasts, [preview.sty]: preview.input });
-      setDraft(null);
+      updateForecast(preview.input);
     } : undefined,
-    updateForecast(next: ForecastInput) {
-      if (preview) return setDraft({ ...preview, input: next });
-      if (selected != null) saveForecasts({ ...forecasts, [selected]: next });
-    },
   };
 }
