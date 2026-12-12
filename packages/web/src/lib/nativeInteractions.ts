@@ -8,15 +8,25 @@ const nativeInteractions = registerPlugin<{
   defaultBack(): Promise<void>;
   haptic(): Promise<void>;
   hideKeyboard(): Promise<void>;
-  getAppVersion(): Promise<{ version: string }>;
+  getAppVersion(): Promise<{ version: string; offlineShell?: boolean }>;
 }>("NativeInteractions");
 
 const available = () => Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("NativeInteractions");
 
-export async function getInstalledAppVersion(): Promise<string | null> {
+let appInfo: ReturnType<typeof nativeInteractions.getAppVersion> | undefined;
+
+// Startup and the update banner share a single trip across the bridge.
+export async function getNativeAppInfo() {
   if (!available()) return null;
-  // Older APKs have this plugin but not this method.
-  return nativeInteractions.getAppVersion().then(({ version }) => version).catch(() => null);
+  try {
+    return await (appInfo ??= nativeInteractions.getAppVersion());
+  } catch {
+    return null; // Older APKs can lack this method.
+  }
+}
+
+export async function getInstalledAppVersion(): Promise<string | null> {
+  return (await getNativeAppInfo())?.version ?? null;
 }
 
 let listening = false;

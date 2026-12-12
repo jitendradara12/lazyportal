@@ -223,8 +223,20 @@ export function MarksSection(props: SectionProps) {
   return mode === "cgpa" ? <CgpaPanel {...props} modeToggle={toggle} /> : <MarksPanel {...props} modeToggle={toggle} />;
 }
 
-// Keep previews local to the read. A refresh with existing scores keeps its
-// complete totals until recovery finishes, including the baseline for New.
+function combineMarks(previous: MarksDetail | null | undefined, incoming: MarkRow[]) {
+  const saved = previous?.rows ?? [];
+  return {
+    rows: mergeMarkRows(saved, incoming),
+    updatedKeys: previous?.historyRecovered === false ? [] : diffMarkRows(saved, incoming),
+  };
+}
+
+function registration(data: MarksLatest | null) {
+  return data?.registrationid ?? data?.semesters[0]?.registrationid;
+}
+
+// Keep the preview in memory. Only the completed request can change the
+// persisted semester, timestamp or baseline used to identify new marks.
 function useMarksPreview() {
   const [preview, setPreview] = useState<{ key: string; registrationid: string; rows: MarkRow[] } | null>(null);
   const start = (key: string, signal: AbortSignal) => {
@@ -254,12 +266,9 @@ function MarksPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactN
         onSemesters: (sems) => setDiscovered({ key: latestKey, semesters: sems }),
       });
       const previous = getCached<MarksLatest>(latestKey).data;
-      const registrationid = latest.registrationid ?? latest.semesters[0]?.registrationid;
-      const prevRegistrationid = previous?.registrationid ?? previous?.semesters[0]?.registrationid;
-      const sameSemester = registrationid != null && String(registrationid) === String(prevRegistrationid);
-      const prevRows = sameSemester ? previous?.rows ?? [] : [];
-      const updatedKeys = sameSemester && previous?.historyRecovered !== false ? diffMarkRows(prevRows, latest.rows) : [];
-      return { ...latest, rows: mergeMarkRows(prevRows, latest.rows), updatedKeys };
+      const id = registration(latest);
+      const saved = id != null && String(id) === String(registration(previous)) ? previous : null;
+      return { ...latest, ...combineMarks(saved, latest.rows) };
     },
     deps: [session],
     enabled: true,
@@ -275,14 +284,14 @@ function MarksPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactN
     },
   });
   const semesters = (discovered?.key === latestKey ? discovered.semesters : null) ?? lov.data?.semesters ?? [];
-  const latestPreview = lov.refreshing && !lov.data && latestRead.preview?.key === latestKey ? latestRead.preview : null;
-  const defaultSemId = lov.data?.registrationid ?? latestPreview?.registrationid ?? lov.data?.semesters[0]?.registrationid ?? semesters[0]?.registrationid;
+  const latestPreview = lov.refreshing && latestRead.preview?.key === latestKey ? latestRead.preview : null;
+  const defaultSemId = registration(lov.data) ?? latestPreview?.registrationid ?? semesters[0]?.registrationid;
   const selectableSemesters = lov.data || lov.error || latestPreview ? semesters : undefined;
   const [semId, setSemId, sem] = useSemester(
     sessionCacheKey("semester", session, "marks"),
     selectableSemesters?.length ? selectableSemesters : undefined,
     undefined,
-    lov.data?.registrationid ?? latestPreview?.registrationid,
+    lov.data ? lov.data.registrationid : latestPreview?.registrationid,
   );
   const isDefault = semesters.length > 0 && semId === String(defaultSemId);
   const detailKey = semId ? sessionCacheKey("marks.detail", session, semId) : undefined;
@@ -295,9 +304,7 @@ function MarksPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactN
         ...detailRead.start(detailKey!, signal),
       });
       const previous = getCached<MarksDetail>(detailKey).data;
-      const prevRows = previous?.rows ?? [];
-      const updatedKeys = previous?.historyRecovered !== false ? diffMarkRows(prevRows, latest.rows) : [];
-      return { ...latest, rows: mergeMarkRows(prevRows, latest.rows), updatedKeys };
+      return { ...latest, ...combineMarks(previous, latest.rows) };
     },
     deps: [session, semId],
     enabled: sem !== null && !isDefault,
@@ -307,20 +314,25 @@ function MarksPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactN
   });
 
   const showDefault = semesters.length === 0 || isDefault;
-  const detailPreview = detail.refreshing && !detail.data && detailRead.preview?.key === detailKey ? detailRead.preview : null;
+  const detailPreview = detail.refreshing && detailRead.preview?.key === detailKey ? detailRead.preview : null;
   const preview = showDefault ? latestPreview : detailPreview;
-  const previewRows = preview && String(preview.registrationid) === semId ? preview.rows : null;
-  const rawRows = previewRows ?? (showDefault ? lov.data?.rows : detail.data?.rows) ?? [];
-  const updatedKeys = showDefault ? (lov.data?.updatedKeys ?? []) : (detail.data?.updatedKeys ?? []);
+  const saved = showDefault ? lov.data : detail.data;
+  const pending = useMemo(() => {
+    if (!preview || String(preview.registrationid) !== semId) return null;
+    if (showDefault && saved?.rows?.length && String(registration(lov.data)) !== semId) return null;
+    // Rows without an exam identity cannot safely be merged before the report arrives.
+    if (saved?.rows?.length && (saved.rows.some(row => !markRowKey(row)) || preview.rows.some(row => !markRowKey(row)))) return null;
+    return combineMarks(saved, preview.rows);
+  }, [preview, semId, saved, showDefault, lov.data]);
+  const rawRows = pending?.rows ?? saved?.rows ?? [];
+  const updatedKeys = pending?.updatedKeys ?? saved?.updatedKeys ?? [];
   const updatedSet = useMemo(() => new Set(updatedKeys), [updatedKeys]);
   const code =
     String(sem?.registrationcode ?? "").trim() ||
     String(sem?.registrationdesc ?? "").trim() ||
     (showDefault ? lov.data?.registrationcode : undefined);
   const semLabel = formatSemester(code);
-  const error = showDefault
-    ? (lov.error ?? lov.data?.historyError)
-    : (detail.error ?? detail.data?.historyError);
+  const error = (showDefault ? lov.error : detail.error) ?? (!pending && saved?.historyError);
   // Include the gaps between chained reads/semester selection, before their
   // effects start the next request. Those are still loading, not empty results.
   const loading = showDefault
@@ -354,11 +366,13 @@ function MarksPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactN
         <div className="page-toolbar">
           {modeToggle}
           {semesters.length > 1 && (
-            <SemesterPicker semesters={semesters} value={semId} onChange={setSemId} disabled={loading && !previewRows} format={formatSemester} />
+            <SemesterPicker semesters={semesters} value={semId} onChange={setSemId} disabled={loading && !pending} format={formatSemester} />
           )}
         </div>
         <AlertsPromptBanner />
-        {previewRows && <p className="muted page-note" role="status">Latest marks only. Loading earlier exams…</p>}
+        {pending && <p className="muted page-note" role="status">
+          {saved?.rows?.length ? "Latest marks shown with saved scores. Checking full report…" : "Latest marks only. Loading earlier exams…"}
+        </p>}
         {loading && rawRows.length === 0 && <ListSkeleton rows={4} label="Loading…" />}
         {courses.length > 0 && (
           <ScoreGroup
@@ -378,7 +392,7 @@ function MarksPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactN
             updatedSet={updatedSet}
           />
         )}
-        {(showDefault ? lov.data : detail.data) && rawRows.length === 0 && !error && !loading && (
+        {saved && rawRows.length === 0 && !error && !loading && (
           <p className="muted page-note">No marks records found for {semLabel || "this semester"}. They show up here once faculty upload them.</p>
         )}
         {error && <SectionError label="Marks" error={error} retry={retry} />}

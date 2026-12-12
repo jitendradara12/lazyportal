@@ -15,6 +15,14 @@ Targets `minSdk 24 / compileSdk 36 / targetSdk 36` (Node 22+, JDK 21, Android SD
 - **TLS repair**: JUET omits its GoDaddy G2 intermediate; `PortalTls` injects `shared/portal-intermediate.pem` for JUET connections only while keeping system root and hostname checks enforced.
 - **Official portal WebView**: runs isolated at `https://official.lazyportal.invalid` with in-memory storage and strict `official-portal-policy.json` allowlisting.
 
+## Offline and slow launches
+
+After the first successful online install of the web shell, a repeat launch can open saved data offline. The APK reports `offlineShell` through `NativeInteractions.getAppVersion` only when the WebView supports document-start scripts. Capacitor can then inject the native bridge even when the service worker returns cached HTML. Older APKs and WebViews keep the network boot path and the existing local error page.
+
+A normal launch gives fresh HTML 200 ms before using the installed shell. An explicit reload waits for the network. Only static files are installed. Student records stay in the existing account-scoped caches, and live refreshes still require a connection. Data Saver skips optional assets, so unopened tabs may require connectivity.
+
+For release QA, launch online once, confirm saved Attendance and Results, then force-stop the app. Reopen in airplane mode and verify both screens, Android Back and the installed version in More. Reconnect and check a manual refresh. Also verify first install without connectivity still reaches the local retry page.
+
 ## Releases & Signing
 
 Tagged pushes (`v*`) build signed `app-release.apk` via `.github/workflows/build-apk.yml` (permanent URL: `https://github.com/jitendradara12/lazyportal/releases/latest/download/app-release.apk`, aliased by `/download`). Keep the same `applicationId` (`com.lazyportal.juet`) and keystore so Android updates in place.

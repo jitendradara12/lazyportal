@@ -210,3 +210,17 @@ export function countdown(ms: number): string {
   if (hours >= 1) return `in ${hours}h`;
   return "today";
 }
+
+/** Keep the dashboard and its navigation usable if a tab bundle is unavailable. */
+export function UnavailableTab() {
+  return (
+    <div className="page">
+      <div className="page-body">
+        <div className="section-error" role="alert">
+          <span>This tab couldn’t load. Check your connection and reload, or open another tab.</span>
+          <button type="button" onClick={() => location.reload()}>Reload</button>
+        </div>
+      </div>
+    </div>
+  );
+}

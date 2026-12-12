@@ -1,5 +1,6 @@
 import { lazy, memo, type ComponentType, type ExoticComponent } from "react";
 import type { SectionProps } from "../types";
+import { UnavailableTab } from "../components/DataViews";
 import { lazyImport } from "../lib/lazyImport";
 import { MarksIcon, ExamsIcon, CalendarIcon } from "../components/icons";
 
@@ -9,8 +10,8 @@ import { MarksIcon, ExamsIcon, CalendarIcon } from "../components/icons";
  */
 const split = (id: string, factory: () => Promise<{ default: ComponentType<SectionProps> }>) => {
   const load = lazyImport(factory, id);
-  const Component = memo(lazy(load));
-  return { Component, prefetch: () => { void load().catch(() => {}); } };
+  const Component = memo(lazy(() => load().catch(() => ({ default: UnavailableTab }))));
+  return { Component, prefetch: load.prefetch };
 };
 
 const marks = split("marks", () => import("./marks").then((m) => ({ default: m.MarksSection })));

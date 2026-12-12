@@ -12,6 +12,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.webkit.WebViewFeature;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -67,7 +68,10 @@ public class NativeInteractionsPlugin extends Plugin {
         try {
             String version = activity.getPackageManager()
                 .getPackageInfo(activity.getPackageName(), 0).versionName;
-            call.resolve(new JSObject().put("version", version));
+            // Capacitor injects the bridge at document start on these WebViews.
+            // Older versions need the network HTML interception path on every launch.
+            boolean offlineShell = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
+            call.resolve(new JSObject().put("version", version).put("offlineShell", offlineShell));
         } catch (PackageManager.NameNotFoundException e) {
             call.reject("Could not read the installed app version", e);
         }

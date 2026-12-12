@@ -1,6 +1,7 @@
 // Code-split boundaries kept out of the startup bundle. Each chunk loads on first use; `prefetchIdle`
 // warms the ones a signed-in user is likely to need once the first screen has settled.
 import { lazy } from "react";
+import { UnavailableTab } from "./components/DataViews";
 import { lazyImport } from "./lib/lazyImport";
 import { prefetchTabs } from "./sections";
 
@@ -10,7 +11,10 @@ const loadReconnect = lazyImport(() => import("./components/ReconnectModal"), "r
 const loadSubjectSheet = lazyImport(() => import("./components/SubjectDetailSheet"), "subject-sheet");
 
 export const LoginPage = lazy(() => loadLogin().then((m) => ({ default: m.LoginPage })));
-export const MorePage = lazy(() => loadMore().then((m) => ({ default: m.MorePage })));
+export const MorePage = lazy(() => loadMore().then(
+  (m) => ({ default: m.MorePage }),
+  () => ({ default: UnavailableTab }),
+));
 export const ReconnectModal = lazy(() => loadReconnect().then((m) => ({ default: m.ReconnectModal })));
 export const SubjectDetailSheet = lazy(() => loadSubjectSheet().then((m) => ({ default: m.SubjectDetailSheet })));
 
@@ -23,7 +27,7 @@ export function prefetchIdle() {
   if (saveData) return;
   const run = () => {
     prefetchTabs();
-    for (const load of [loadMore, loadSubjectSheet, loadReconnect]) void load().catch(() => {});
+    for (const load of [loadMore, loadSubjectSheet, loadReconnect]) load.prefetch();
   };
   if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 4000 });
   else setTimeout(run, 2000);

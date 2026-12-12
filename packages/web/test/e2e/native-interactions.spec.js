@@ -107,17 +107,28 @@ test("notification and manual tab switches share a history entry and keep calend
   await expect(page).toHaveURL("http://127.0.0.1:5173/");
 });
 
-test("a missing prefetched chunk reloads once while healthy chunks still load", async ({ page }) => {
+test("a missing tab only retries on demand, then leaves saved attendance usable", async ({ page }) => {
   let reads = 0, navigations = 0;
   await page.route("**/src/pages/MorePage.tsx*", route => { reads++; return route.abort(); });
-  page.on("framenavigated", frame => { if (frame === page.mainFrame()) navigations++; });
+  page.on("request", request => { if (request.isNavigationRequest()) navigations++; });
   await dashboard(page);
-  await expect.poll(() => reads).toBe(2);
-  // Give the next boot's idle prefetch its full four-second scheduling window.
-  await page.waitForTimeout(4500);
+  await expect.poll(() => reads).toBe(1);
+  await page.getByRole("button", { name: /Test Subject, .*attendance/i }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  expect(navigations).toBe(1);
+  await back(page);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByText("More").click();
+  await expect(page.getByRole("alert")).toContainText("This tab couldn’t load");
   expect(navigations).toBe(2);
   expect(reads).toBe(2);
+  await back(page);
   await expect(page.getByRole("heading", { name: "Attendance", exact: true })).toBeVisible();
+  await nav.getByText("More").click();
+  await expect(page.getByRole("alert")).toContainText("This tab couldn’t load");
+  expect(navigations).toBe(2);
+  expect(reads).toBe(2);
 });
 
 test("Android Back closes attendance, returns home, then releases system Back", async ({ page }) => {

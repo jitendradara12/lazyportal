@@ -655,6 +655,22 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
   display: flex;
   flex-direction: column;
 }
+.att-opening {
+  position: fixed;
+  z-index: 100;
+  bottom: calc(90px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 14px 20px;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  background: var(--surface);
+  color: var(--onSurface);
+  box-shadow: 0 3px 16px var(--scrim);
+}
+.att-opening strong { margin-left: 8px; color: var(--primary); }
+
 .att-sync-pill { font-size: var(--fs-xs); color: var(--onSurfaceVariant); white-space: nowrap; }
 .att-sync-pill.is-syncing { display: inline-flex; align-items: center; gap: 6px; }
 .att-sync-pill.att-sync-notice { color: var(--primary); font-weight: 500; }

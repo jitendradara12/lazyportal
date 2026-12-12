@@ -1,7 +1,8 @@
-import { memo, Suspense, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from "react";
+import { memo, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from "react";
 import { canAutoSyncAttendanceDetails, client, getRefreshThrottleMs, getSessionStatus } from "../lib/portal";
 import { useFeature, sessionCacheKey, getCacheGeneration, isCacheGenerationCurrent } from "../hooks/useFeature";
 import { SectionError, ListSkeleton, formatLastSync } from "../components/DataViews";
+import { SubjectHistory } from "../components/SubjectHistory";
 import { SubjectDetailSheet } from "../lazy";
 import { selectionHaptic } from "../lib/nativeInteractions";
 import { TopBar } from "../components/AppBar";
@@ -45,13 +46,11 @@ const useDisplayEffect = typeof document !== "undefined" && typeof document.crea
 export function AttendancePage({
   session,
   isExpired,
-  onLogout,
   onOpenMore,
 }: {
   session: Session;
   isExpired?: boolean;
   isRecovering?: boolean;
-  onLogout: () => void;
   onOpenMore?: () => void;
 }) {
   const shell = useShell();
@@ -59,7 +58,6 @@ export function AttendancePage({
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [detailSyncError, setDetailSyncError] = useState<string | null>(null);
   const [detailSyncAttempt, setDetailSyncAttempt] = useState(0);
-  const [manualRefreshSeq, setManualRefreshSeq] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -170,7 +168,6 @@ export function AttendancePage({
 
   const loading = att.loading;
 
-  const [detailRevision, invalidateDetails] = useState(0);
   const detailScope = getSubjectCacheKey(session.username ?? "", semId, "", session.instituteid);
   type Snapshot = { base: Map<string, SubjectState>; states: Map<string, SubjectState> };
   const [updates, setUpdates] = useState<Snapshot | null>(null);
@@ -191,7 +188,7 @@ export function AttendancePage({
       states.set(id, subjectState(row, readDetail(id), defaultTarget));
     }
     return states;
-  }, [rows, detailRevision, readDetail, defaultTarget]);
+  }, [rows, readDetail, defaultTarget]);
   const subjectStates = updates?.base === base ? updates.states : base;
   useDisplayEffect(() => {
     displayed.current = { scope: detailScope, base, states: subjectStates };
@@ -210,7 +207,6 @@ export function AttendancePage({
     const visible = displayed.current;
     if (!visible || visible.scope !== detailScope || !visible.states.has(id)) return;
     const entry = readDetail(id);
-    if (!entry.data) return;
     setUpdates(current => {
       const states = current?.base === visible.base ? current.states : visible.base;
       const previous = states.get(id)!;
@@ -223,7 +219,7 @@ export function AttendancePage({
     });
   }, [readDetail, detailScope]);
 
-  useEffect(() => {
+  useDisplayEffect(() => {
     const ids = new Map(rows.map(row => [
       getSubjectCacheKey(session.username ?? "", semId, row, session.instituteid), rowSubId(row),
     ]));
@@ -232,6 +228,10 @@ export function AttendancePage({
       const key = event.type === "storage"
         ? (event as StorageEvent).key?.replace(/^juet\.cache\./, "")
         : (event as CustomEvent<{ key?: string }>).detail?.key;
+      if (event.type === "storage" && key == null) {
+        ids.forEach(id => detailAvailable(id));
+        return;
+      }
       const id = typeof key === "string" ? ids.get(key) : undefined;
       if (id != null) detailAvailable(id);
     };
@@ -258,24 +258,20 @@ export function AttendancePage({
       if (!manualController.current) setSyncState((previous) => previous.phase === "idle" ? previous : idleAttendanceSync());
       return;
     }
-    const currentSession = sessionRef.current;
     setDetailSyncError(null);
-    const generation = getCacheGeneration();
-    let active = true;
-    const controller = new AbortController();
-    const current = () => active && pageIsLive.current && isCacheGenerationCurrent(generation) && getSessionStatus() !== "expired";
-    // Also reread cache after a restart (for example, a cross-tab storage
-    // update, which does not dispatch juet:cache-updated in this tab).
-    invalidateDetails((revision) => revision + 1);
-
-    if (!autoSyncDetails) {
+    // The displayed rows already track both local writes and cross-tab updates.
+    // Only a missing or stale subject needs the more expensive sync queue.
+    if (!autoSyncDetails || !needsHistory(displayed.current?.states)) {
       setSyncState((previous) => previous.phase === "idle" ? previous : idleAttendanceSync());
       if (att.updatedAt) recordLastSync(att.updatedAt);
       return;
     }
 
+    const generation = getCacheGeneration();
+    const controller = new AbortController();
+    const current = () => !controller.signal.aborted && isCacheGenerationCurrent(generation) && getSessionStatus() !== "expired";
     void syncAttendanceDetails({
-      session: currentSession,
+      session: sessionRef.current,
       rows,
       overviewUpdatedAt: att.updatedAt,
       base: { registrationid: sem?.registrationid, registrationcode: sem?.registrationcode },
@@ -286,7 +282,7 @@ export function AttendancePage({
     }).then((result) => {
       if (current() && !result.complete) setDetailSyncError("Some class details could not be updated. Retry to load the remaining subjects.");
     });
-    return () => { active = false; controller.abort(); };
+    return () => controller.abort();
   }, [
     rows,
     semId,
@@ -297,7 +293,6 @@ export function AttendancePage({
     sem?.registrationcode,
     isExpired,
     isRefreshing,
-    manualRefreshSeq,
     refreshError,
     att.refreshing,
     att.updatedAt,
@@ -308,86 +303,33 @@ export function AttendancePage({
 
   const isSyncing = !isExpired && (isRefreshing || loading || att.refreshing || syncingHistory);
 
-  const attRetryInDispatchRef = useRef(false);
-  const triggerAttRetry = useCallback(() => {
-    if (attRetryInDispatchRef.current) return;
-    attRetryInDispatchRef.current = true;
-    Promise.resolve().then(() => {
-      attRetryInDispatchRef.current = false;
-    });
-    att.retry();
-  }, [att.retry]);
-
-  const wasHiddenRef = useRef(typeof document !== "undefined" && document.visibilityState !== "visible");
+  // Attendance owns both retries. A separate SectionError subscription would
+  // race this handler when connectivity returns during an overview failure.
   useEffect(() => {
-    if (!att.error && !detailSyncError) return;
-    if (typeof document !== "undefined" && document.visibilityState !== "visible") {
-      wasHiddenRef.current = true;
-    }
-  }, [att.error, detailSyncError]);
-
-  const resumeRef = useRef<() => void>(() => {});
-  resumeRef.current = () => {
-    if (!pageIsLive.current) return;
-    if (isExpired || isSyncing || manualController.current) return;
-    if (getSessionStatus() === "expired") return;
-    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-    if (refreshError) return;
-
-    if (att.error) {
-      triggerAttRetry();
-      return;
-    }
-
-    if (!autoSyncDetails) return;
-    if (!isCurrentPortalDay(att.updatedAt)) return;
-
-    const currentSession = sessionRef.current;
-    const needsDeepFetch = rows.some((row) => {
-      const entry = getCachedSubjectDetailEntry(currentSession.username ?? "", semId, row, currentSession.instituteid);
-      return doesSubjectNeedDeepFetch(row, entry.data, entry.updatedAt, entry.checksum, Date.now(), entry.provisional);
-    });
-    if (detailSyncError || needsDeepFetch) {
-      setDetailSyncError(null);
-      setDetailSyncAttempt((attempt) => attempt + 1);
-    }
-  };
-
-  useEffect(() => {
-    const onVisibilityChange = () => {
-      if (typeof document === "undefined") return;
-      if (document.visibilityState !== "visible") {
-        wasHiddenRef.current = true;
-        return;
+    if (isExpired || isSyncing || refreshError) return;
+    let hidden = document.visibilityState === "hidden";
+    const resume = () => {
+      if (manualController.current || getSessionStatus() === "expired" ||
+          document.visibilityState !== "visible" || navigator.onLine === false) return;
+      if (att.error) {
+        att.retry();
+      } else if (autoSyncDetails && isCurrentPortalDay(att.updatedAt) &&
+                 (detailSyncError || needsHistory(displayed.current?.states))) {
+        setDetailSyncAttempt(attempt => attempt + 1);
       }
-      if (!wasHiddenRef.current) return;
-      wasHiddenRef.current = false;
-      resumeRef.current();
     };
-    const onOnline = () => {
-      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
-        wasHiddenRef.current = true;
-        return;
-      }
-      resumeRef.current();
+    const visibility = () => {
+      const wasHidden = hidden;
+      hidden = document.visibilityState !== "visible";
+      if (wasHidden && !hidden) resume();
     };
-    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-      document.addEventListener("visibilitychange", onVisibilityChange);
-    }
-    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-      window.addEventListener("online", onOnline);
-    }
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("online", resume);
     return () => {
-      if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
-        document.removeEventListener("visibilitychange", onVisibilityChange);
-      }
-      if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-        window.removeEventListener("online", onOnline);
-      }
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("online", resume);
     };
-  }, []);
+  }, [isExpired, isSyncing, refreshError, att.error, att.retry, att.updatedAt, autoSyncDetails, detailSyncError]);
 
   // Single-pass short-count + filter for cheap mobile renders.
   const { shortsCount, filteredRows } = useMemo(() => {
@@ -469,7 +411,7 @@ export function AttendancePage({
         manualController.current = null;
         if (pageIsLive.current) {
           setIsRefreshing(false);
-          setManualRefreshSeq((n) => n + 1);
+          setDetailSyncAttempt((n) => n + 1);
           setSyncState(idleAttendanceSync());
         }
       }
@@ -477,7 +419,7 @@ export function AttendancePage({
   };
 
   const error = refreshError ?? att.error ?? detailSyncError;
-  const retry = refreshError ? () => handleRefresh() : att.error ? triggerAttRetry
+  const retry = refreshError ? () => handleRefresh() : att.error ? att.retry
     : () => setDetailSyncAttempt((attempt) => attempt + 1);
 
   const status = isSyncing ? (
@@ -560,24 +502,22 @@ export function AttendancePage({
             <p className="muted" style={{ padding: "24px 20px" }}>No attendance rows found.</p>
           )}
 
-          {error && <SectionError label="Attendance" error={error} retry={retry} autoRetry={!refreshError} />}
+          {error && <SectionError label="Attendance" error={error} retry={retry} autoRetry={false} />}
         </section>
       </div>
 
       {/* Slide-over sheet for detailed history */}
       {activeSelectedSubject && (
-        <Suspense fallback={null}>
-          <SubjectDetailSheet
-            row={activeSelectedSubject}
-            registrationid={sem?.registrationid}
-            registrationcode={sem?.registrationcode}
-            session={session}
-            cachedDetail={subjectStates.get(rowSubId(activeSelectedSubject))?.entry.data ?? undefined}
-            onDetailLoaded={detailAvailable}
-            onClose={() => setSelectedSubject(null)}
-            onLogout={onLogout}
-          />
-        </Suspense>
+        <SubjectHistory
+          Sheet={SubjectDetailSheet}
+          row={activeSelectedSubject}
+          registrationid={sem?.registrationid}
+          registrationcode={sem?.registrationcode}
+          session={session}
+          cachedDetail={subjectStates.get(rowSubId(activeSelectedSubject))?.entry.data ?? undefined}
+          onDetailLoaded={detailAvailable}
+          onClose={() => setSelectedSubject(null)}
+        />
       )}
 
     </div>
@@ -591,6 +531,19 @@ type SubjectState = {
   saved: boolean;
   attendance: ReturnType<typeof combinedAttendance>;
 };
+
+function needsHistory(states?: Map<string, SubjectState>) {
+  if (!states) return true;
+  for (const { row, entry, saved } of states.values()) {
+    if (!entry.data) return true;
+    // Legacy entries can age out during the same portal day. A provisional
+    // result is labelled saved but may already be confirmed for today.
+    if (!entry.checksum || entry.provisional) {
+      if (doesSubjectNeedDeepFetch(row, entry.data, entry.updatedAt, entry.checksum, Date.now(), entry.provisional)) return true;
+    } else if (saved) return true;
+  }
+  return false;
+}
 
 function subjectState(row: SubjectState["row"], entry: SubjectState["entry"], target: number): SubjectState {
   const saved = Boolean(entry.data) && (entry.provisional ||
