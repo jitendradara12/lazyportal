@@ -52,6 +52,9 @@ before(async () => {
   ({ MorePage } = await server.ssrLoadModule("/src/pages/MorePage.tsx"));
   ({ AttendancePage } = await server.ssrLoadModule("/src/pages/AttendancePage.tsx"));
   ({ SubjectDetailSheet, CombinedClassLog } = await server.ssrLoadModule("/src/components/SubjectDetailSheet.tsx"));
+  const Sheet = SubjectDetailSheet;
+  const { SubjectHistory } = await server.ssrLoadModule("/src/components/SubjectHistory.tsx");
+  SubjectDetailSheet = props => createElement(SubjectHistory, { ...props, Sheet });
   ({ classifySectionError } = await server.ssrLoadModule("/src/components/DataViews.tsx"));
   ({ sessionCacheKey } = await server.ssrLoadModule("/src/hooks/useFeature.ts"));
   ({ client, store, savedCredentials, cancelSessionRecovery, getSessionStatus, setSessionStatus } = await server.ssrLoadModule("/src/lib/portal.ts"));

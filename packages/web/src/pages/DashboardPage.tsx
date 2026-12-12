@@ -143,7 +143,7 @@ export function DashboardPage({
         <main className="dash">
           <div className="tab-panel" hidden={tab !== HOME}>
             <TabActive.Provider value={tab === HOME}>
-              <HomePage session={session} isExpired={isExpired} isRecovering={isRecovering} onLogout={onLogout} onOpenMore={openMore} />
+              <HomePage session={session} isExpired={isExpired} isRecovering={isRecovering} onOpenMore={openMore} />
             </TabActive.Provider>
           </div>
           {tabs.map(({ id, Component }) =>

@@ -234,6 +234,9 @@ before(async () => {
   });
   ({ AttendancePage } = await server.ssrLoadModule("/src/pages/AttendancePage.tsx"));
   ({ SubjectDetailSheet } = await server.ssrLoadModule("/src/components/SubjectDetailSheet.tsx"));
+  const Sheet = SubjectDetailSheet;
+  const { SubjectHistory } = await server.ssrLoadModule("/src/components/SubjectHistory.tsx");
+  SubjectDetailSheet = props => createElement(SubjectHistory, { ...props, Sheet });
   ({ useSession } = await server.ssrLoadModule("/src/hooks/useSession.ts"));
   ({ sessionCacheKey, setCached, invalidateCacheGeneration, getCacheGeneration } = await server.ssrLoadModule("/src/hooks/useFeature.ts"));
   ({ client, store, setSessionStatus, transport } = await server.ssrLoadModule("/src/lib/portal.ts"));

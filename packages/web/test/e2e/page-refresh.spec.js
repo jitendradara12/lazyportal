@@ -360,3 +360,44 @@ test("a retry batched with an institute switch refreshes only the newly selected
   await page.evaluate(() => reader.resolve(0, "updated"));
   await expect.poll(state).toEqual(["updated", false, false, null, 1]);
 });
+
+test("first tap requests class history before the sheet arrives, and cancel keeps the saved result", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "connection", { value: { saveData: true } });
+  });
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  await page.route("**/components/SubjectDetailSheet.tsx*", async route => {
+    await blocked;
+    await route.continue();
+  });
+  await setup(page);
+  const reads = [];
+  await page.route("**/api/**/getstudentsubjectpersentage", async route => {
+    reads.push(route.request().postDataJSON().subjectid);
+    await route.fulfill({ json: { response: { summary: [{ present: "Y", datetime: "28/10/2026 09:00 AM" }] } } });
+  });
+  await page.evaluate(session => {
+    const key = ["att.initial", session.username, session.instituteid].map(encodeURIComponent).join(":");
+    const entry = JSON.parse(localStorage.getItem("juet.cache." + key));
+    entry.data.rows = [{ subjectid: "cs", subjectcode: "NETWORKS(CS101)", Psubjectcomponentid: "p1", Ppercentage: 100 }];
+    localStorage.setItem("juet.cache." + key, JSON.stringify(entry));
+    window.dispatchEvent(new CustomEvent("juet:cache-updated", { detail: { key } }));
+  }, SESSION);
+  const subject = page.getByRole("button", { name: /Networks, .*attendance/i });
+  try {
+    await subject.click();
+    const cancel = page.getByRole("button", { name: /Opening class history/ });
+    await expect(cancel).toBeVisible();
+    await expect(subject).toContainText("1/1 classes");
+    expect(reads).toEqual(["cs"]);
+    await cancel.click();
+    await expect(cancel).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await subject.click();
+  await expect(page.getByRole("dialog").getByText("All (1)", { exact: true })).toBeVisible();
+  expect(reads).toEqual(["cs"]);
+});

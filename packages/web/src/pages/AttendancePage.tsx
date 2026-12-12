@@ -1,7 +1,8 @@
-import { memo, Suspense, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from "react";
+import { memo, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from "react";
 import { canAutoSyncAttendanceDetails, client, getRefreshThrottleMs, getSessionStatus } from "../lib/portal";
 import { useFeature, sessionCacheKey, getCacheGeneration, isCacheGenerationCurrent } from "../hooks/useFeature";
 import { SectionError, ListSkeleton, formatLastSync } from "../components/DataViews";
+import { SubjectHistory } from "../components/SubjectHistory";
 import { SubjectDetailSheet } from "../lazy";
 import { selectionHaptic } from "../lib/nativeInteractions";
 import { TopBar } from "../components/AppBar";
@@ -45,13 +46,11 @@ const useDisplayEffect = typeof document !== "undefined" && typeof document.crea
 export function AttendancePage({
   session,
   isExpired,
-  onLogout,
   onOpenMore,
 }: {
   session: Session;
   isExpired?: boolean;
   isRecovering?: boolean;
-  onLogout: () => void;
   onOpenMore?: () => void;
 }) {
   const shell = useShell();
@@ -566,18 +565,16 @@ export function AttendancePage({
 
       {/* Slide-over sheet for detailed history */}
       {activeSelectedSubject && (
-        <Suspense fallback={null}>
-          <SubjectDetailSheet
-            row={activeSelectedSubject}
-            registrationid={sem?.registrationid}
-            registrationcode={sem?.registrationcode}
-            session={session}
-            cachedDetail={subjectStates.get(rowSubId(activeSelectedSubject))?.entry.data ?? undefined}
-            onDetailLoaded={detailAvailable}
-            onClose={() => setSelectedSubject(null)}
-            onLogout={onLogout}
-          />
-        </Suspense>
+        <SubjectHistory
+          Sheet={SubjectDetailSheet}
+          row={activeSelectedSubject}
+          registrationid={sem?.registrationid}
+          registrationcode={sem?.registrationcode}
+          session={session}
+          cachedDetail={subjectStates.get(rowSubId(activeSelectedSubject))?.entry.data ?? undefined}
+          onDetailLoaded={detailAvailable}
+          onClose={() => setSelectedSubject(null)}
+        />
       )}
 
     </div>

@@ -1,39 +1,21 @@
 import "./subject-sheet.css";
-import { memo, useState, useEffect, useMemo, useRef, useCallback, useContext, type PointerEvent } from "react";
+import { memo, useState, useEffect, useMemo, useRef, useCallback, type PointerEvent } from "react";
 import { SectionError, parseIndianDateTime } from "./DataViews";
-import type { Session } from "../types";
+import type { SheetProps } from "./SubjectHistory";
 import {
-  type AttRow,
   type ClassRecord,
   cleanDateTime,
   combinedAttendance,
   formatSheetMargin,
   isSubjectDetailComplete,
   parseClassLogs,
-  rowSubId,
   simulateAttendance,
   subjectName,
 } from "../lib/attendanceCalc";
-import {
-  computeSubjectRowChecksum,
-  doesSubjectNeedDeepFetch,
-} from "../lib/portalSchedule";
 import { WhatIfStepper } from "./WhatIfStepper";
-import { TabActive, useAppBack } from "../hooks/useAppBack";
 import { useAttendanceTargets, useDefaultAttendanceTarget } from "../hooks/useDefaultAttendanceTarget";
 import { selectionHaptic } from "../lib/nativeInteractions";
-import { getSessionStatus, onSessionStatus } from "../lib/portal";
-import {
-  detailMetadata,
-  getCachedSubjectDetailEntry,
-  getSubjectCacheKey,
-  pauseAttendanceSync,
-  readSubjectDetail,
-  subjectDetailRequest,
-  validSubjectComponent,
-} from "../lib/attendanceSync";
-import { getCached, useFeature } from "../hooks/useFeature";
-import { SLOW_PORTAL_MESSAGE, useSlowRequest } from "../hooks/useSlowRequest";
+import { SLOW_PORTAL_MESSAGE } from "../hooks/useSlowRequest";
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -235,116 +217,14 @@ export const CombinedClassLog = memo(function CombinedClassLog({
   );
 });
 
-/** Full saved history stays visible; a first load can show completed components. */
-export function useSubjectDetail(
-  session: Session,
-  row: AttRow & Record<string, unknown>,
-  base: { registrationid?: string | null; registrationcode?: string | null },
-) {
-  const checksum = computeSubjectRowChecksum(row);
-  const { key, snapshot, portalDay, version } = subjectDetailRequest(session, row, base);
-  const validation = { provisional: false };
-  const [, updateProgress] = useState(0);
-  useEffect(() => {
-    const update = (event: Event) => {
-      if ((event as CustomEvent<{ key: string }>).detail?.key === key) updateProgress((n) => n + 1);
-    };
-    window.addEventListener("juet:cache-updated", update);
-    return () => window.removeEventListener("juet:cache-updated", update);
-  }, [key]);
-  const detail = useFeature<Record<string, Record<string, unknown>>>({
-    run: (signal) => readSubjectDetail(session, row, base, signal, () => { validation.provisional = true; }),
-    deps: [session, base.registrationid, base.registrationcode, rowSubId(row), checksum],
-    cacheKey: getSubjectCacheKey(session.username ?? "", base.registrationid, row, session.instituteid),
-    requestVersion: version,
-    isFresh: () => {
-      const entry = getCachedSubjectDetailEntry(session.username ?? "", base.registrationid, row, session.instituteid);
-      return !doesSubjectNeedDeepFetch(row, entry.data, entry.updatedAt, entry.checksum, Date.now(), entry.provisional);
-    },
-    writeExtra: () => detailMetadata(row, base, validation.provisional),
-  });
-  const progress = getCached<Record<string, Record<string, unknown>>>(key);
-  const partial = useMemo(() => progress.snapshot === snapshot && progress.portalDay === portalDay
-    ? Object.fromEntries(Object.entries(progress.data ?? {}).filter((entry) => validSubjectComponent(row, entry as [string, Record<string, unknown>]))) : {},
-  [progress.data, progress.snapshot, progress.portalDay, snapshot, portalDay, row]);
-  return { ...detail, data: detail.data ?? (Object.keys(partial).length ? partial : null) };
-}
-
-export function SubjectDetailSheet({
-  row,
-  registrationid,
-  registrationcode,
-  session,
-  cachedDetail,
-  onDetailLoaded,
-  onClose,
-  onLogout: _onLogout,
-}: {
-  row: AttRow & Record<string, unknown>;
-  registrationid?: string;
-  registrationcode?: string;
-  session: Session;
-  cachedDetail?: Record<string, Record<string, unknown>>;
-  onDetailLoaded?: (subId: string, data: Record<string, Record<string, unknown>>, updatedAt?: number | null) => void;
-  onClose: () => void;
-  onLogout: () => void;
-}) {
-  const [sessionStatus, setSessionStatus] = useState(getSessionStatus);
-  useEffect(() => {
-    const unsubscribe = onSessionStatus(setSessionStatus);
-    setSessionStatus(getSessionStatus());
-    return unsubscribe;
-  }, []);
-  const visible = useContext(TabActive);
-
-  const base = { registrationid, registrationcode };
-  const detail = useSubjectDetail(session, row, base);
-  const entry = getCachedSubjectDetailEntry(session.username ?? "", registrationid, row, session.instituteid);
-  const needsFetch = doesSubjectNeedDeepFetch(row, entry.data, entry.updatedAt, entry.checksum, Date.now(), entry.provisional);
-  const pending = detail.loading || detail.refreshing || (!detail.error && needsFetch);
-  useEffect(() => {
-    if (visible && pending) return pauseAttendanceSync();
-  }, [visible, pending]);
-
-  const slow = useSlowRequest(pending);
-  useEffect(() => {
-    if (detail.data) onDetailLoaded?.(rowSubId(row), detail.data, detail.updatedAt);
-  }, [onDetailLoaded, detail.data, detail.updatedAt, row]);
-
-  const activeDetail = detail.data ?? cachedDetail ?? entry.data;
-  const savedBreakdown = Boolean(activeDetail) && (entry.provisional || (activeDetail === entry.data
-    ? needsFetch : doesSubjectNeedDeepFetch(row, activeDetail, entry.updatedAt, entry.checksum, Date.now(), entry.provisional)));
-  return (
-    <SubjectBreakdown
-      row={row}
-      activeDetail={activeDetail}
-      savedBreakdown={Boolean(savedBreakdown)}
-      detail={detail}
-      recovering={sessionStatus === "recovering"}
-      slow={slow}
-      onClose={onClose}
-    />
-  );
-}
-
 // Calculator and gesture updates are local. They never need to re-read the
 // persistent cache or validate the portal snapshot that produced this view.
-function SubjectBreakdown({
-  row, activeDetail, savedBreakdown, detail, recovering, slow, onClose,
-}: {
-  row: AttRow & Record<string, unknown>;
-  activeDetail: Record<string, Record<string, unknown>> | null;
-  savedBreakdown: boolean;
-  detail: ReturnType<typeof useSubjectDetail>;
-  recovering: boolean;
-  slow: boolean;
-  onClose: () => void;
-}) {
+export function SubjectDetailSheet({
+  row, activeDetail, savedBreakdown, detail, recovering, slow, handleClose, isClosing,
+}: SheetProps) {
   const isUpdating = detail.loading || detail.refreshing;
-  const [isClosing, setIsClosing] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointerId: number; startY: number; startedAt: number } | null>(null);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [targets] = useAttendanceTargets();
   const [defaultTarget] = useDefaultAttendanceTarget();
   const [target, setTarget] = useState(defaultTarget);
@@ -465,18 +345,6 @@ function SubjectBreakdown({
     return () => clearTimeout(timer);
   }, [isSimulated, sim.pct, baseSim.pct]);
 
-  const handleClose = useCallback(() => {
-    if (closeTimer.current !== null) return;
-    setIsClosing(true);
-    closeTimer.current = setTimeout(onClose, 220);
-  }, [onClose]);
-
-  useAppBack(true, handleClose);
-
-  useEffect(() => () => {
-    if (closeTimer.current !== null) clearTimeout(closeTimer.current);
-  }, []);
-
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
     if (!event.isPrimary || event.button !== 0 || isClosing ||
         (event.target as HTMLElement)?.closest?.("button") ||
@@ -520,14 +388,6 @@ function SubjectBreakdown({
     onPointerCancel: cancelDrag,
     onLostPointerCapture: cancelDrag,
   };
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") handleClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleClose]);
 
   return (
     <div className={`att-sheet-backdrop ${isClosing ? "closing" : ""}`} onClick={handleClose} role="presentation">
