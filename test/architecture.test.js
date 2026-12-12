@@ -120,7 +120,7 @@ test("Android policy JSON assets stay in sync with @juet/core (run npm run cap:s
 });
 
 test("attendance presentation and grade calculations stay independent of fetching and storage", () => {
-  const pure = ["lib/attendanceCalc.ts", "lib/cgpa.ts", "lib/marks.ts"];
+  const pure = ["lib/attendanceCalc.ts", "lib/cgpa.ts", "lib/forecast.ts", "lib/marks.ts"];
   for (const file of [...pure, "components/attendance/SheetFrame.tsx", "components/attendance/ClassLog.tsx"]) {
     const code = stripComments(readFileSync(join(WEB_SRC, file), "utf8"));
     const imports = [...code.matchAll(IMPORT_RE)].map(match => match[1] ?? match[2]);

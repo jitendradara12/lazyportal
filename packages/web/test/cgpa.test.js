@@ -12,14 +12,16 @@ const {
   formatCredits,
   totals,
   formatSubjectName,
+  cumulativeStats,
+} = await import("../src/lib/cgpa.ts");
+const {
   GRADE_SCALE,
   gradeToPoint,
-  cumulativeStats,
   forecastCoursesToGrades,
   pruneForecasts,
-  projectTerms,
+  projectForecasts,
   requiredSgpaForTargets,
-} = await import("../src/lib/cgpa.ts");
+} = await import("../src/lib/forecast.ts");
 
 test("toNumber parses numbers and filters out empty or invalid values", () => {
   assert.equal(toNumber(42), 42);
@@ -349,9 +351,9 @@ test("forecastCoursesToGrades integrates with totals and handles F and zero-cred
   assert.equal(formatGpa(sum.sgpa), "7.14");
 });
 
-test("projectTerms merges slider and course forecasts and computes running CGPA", () => {
+test("projectForecasts merges slider and course forecasts and computes running CGPA", () => {
   const realTerms = toTerms(REAL_S1_TO_S4_ROWS);
-  const projected = projectTerms(realTerms, {
+  const { terms: projected } = projectForecasts(realTerms, {
     4: { sgpa: 10, credits: 25 }, // ignored because S4 is an actual term
     5: { sgpa: 175 / 21, credits: 21 },
     6: {
@@ -439,7 +441,7 @@ test("requiredSgpaForTargets computes required SGPAs from S1-S4 (657 pts / 83 cr
   assert.equal(custom[1].achievable, true);
 });
 
-test("pruneForecasts and projectTerms reconcile forecasts when portal recovers from empty to S1-S4", () => {
+test("pruneForecasts and projectForecasts reconcile forecasts when portal recovers from empty to S1-S4", () => {
   const savedForecasts = {
     1: { sgpa: 9.0, credits: 21 },
     5: { sgpa: 8.5, credits: 21 },
@@ -455,7 +457,7 @@ test("pruneForecasts and projectTerms reconcile forecasts when portal recovers f
   assert.equal(pruneForecasts(realTerms, pruned), pruned);
   assert.deepEqual(pruned, { 5: { sgpa: 8.5, credits: 21 } });
 
-  const projected = projectTerms(realTerms, savedForecasts);
+  const { terms: projected } = projectForecasts(realTerms, savedForecasts);
   assert.equal(projected.length, 5);
   assert.equal(projected[0].forecasted, undefined);
   assert.equal(projected[0].sgpa, 8.03);
@@ -478,7 +480,7 @@ test("pruneForecasts drops S5 forecast once upstream publishes S5", () => {
 
   assert.deepEqual(pruneForecasts(s1ToS5, savedForecasts), {});
 
-  const projected = projectTerms(s1ToS5, savedForecasts);
+  const { terms: projected } = projectForecasts(s1ToS5, savedForecasts);
   assert.equal(projected.length, 5);
   assert.equal(projected.some((t) => Boolean(t.forecasted)), false);
   assert.equal(projected[4].sgpa, 8.4);
