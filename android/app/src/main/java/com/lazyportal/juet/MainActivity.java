@@ -9,8 +9,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.view.View;
-import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
@@ -20,7 +18,6 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.core.content.ContextCompat;
-import androidx.core.splashscreen.SplashScreen;
 import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewFeature;
 import com.getcapacitor.Bridge;
@@ -32,48 +29,25 @@ import java.net.InetAddress;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class MainActivity extends BridgeActivity {
-    private static final long MAX_SYSTEM_SPLASH_MS = 1_100L;
-    private static final long SPLASH_EXIT_FADE_MS = 180L;
     private static final long[] EARLY_MOUNT_POLL_DELAYS_MS = { 0L, 120L, 300L, 600L, 1_000L };
     private static final AtomicLong lastRendererRecoveryMs = new AtomicLong(0L);
 
     private final WebViewHealthMonitor healthMonitor = new WebViewHealthMonitor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private WebViewListener webViewListener;
-    private BootOverlay bootOverlay;
-    private Runnable activeStallWatchdog;
-    private Runnable activePostLoadCheck;
-    private Runnable activeEvalTimeout;
+    private LaunchScreen screen;
+    private final Runnable stallCheck = this::runReadinessCheckAndRecover;
+    private final Runnable postLoadCheck = this::runReadinessCheckAndRecover;
+    private ReadinessProbe activeProbe;
     private Runnable activeEarlyPoll;
-    private Runnable activeSplashRelease;
-    private int evalGeneration;
     private int earlyPollGeneration;
-    private long bootStartedAtMs;
-    private boolean appReadyForReveal;
-    private boolean systemSplashReleased;
     private boolean bypassCacheForCurrentLoad;
     private boolean rendererDead;
     private boolean destroyed;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        bootStartedAtMs = SystemClock.uptimeMillis();
-        SplashScreen splashScreen = SplashScreen.installSplashScreen(this);
-        splashScreen.setKeepOnScreenCondition(this::shouldKeepSystemSplash);
-        splashScreen.setOnExitAnimationListener(splashViewProvider -> {
-            systemSplashReleased = true;
-            View splashView = splashViewProvider.getView();
-            if (isInactive() || splashView == null) {
-                removeSplashQuietly(splashViewProvider);
-                return;
-            }
-            splashView.animate()
-                .alpha(0f)
-                .setDuration(SPLASH_EXIT_FADE_MS)
-                .withEndAction(() -> removeSplashQuietly(splashViewProvider))
-                .start();
-        });
-
+        screen = new LaunchScreen(this, mainHandler);
         preResolveServerDns(getApplicationContext());
 
         registerPlugin(AlertsPlugin.class);
@@ -85,11 +59,7 @@ public class MainActivity extends BridgeActivity {
 
         applyWebViewTheme();
 
-        View content = findViewById(android.R.id.content);
-        if (content instanceof ViewGroup) {
-            bootOverlay = new BootOverlay(this, this::handleManualRetry);
-            bootOverlay.attachTo((ViewGroup) content);
-        }
+        screen.attach(this::handleManualRetry);
 
         webViewListener = new WebViewListener() {
             @Override
@@ -128,11 +98,11 @@ public class MainActivity extends BridgeActivity {
             healthMonitor.onPageLoaded(initialUrl, getErrorUrl());
             markAppReadyForReveal();
         } else {
-            WebViewHealthMonitor.PageStartAction bootAction = healthMonitor.onBootStarted(bootStartedAtMs);
+            WebViewHealthMonitor.PageStartAction bootAction = healthMonitor.onBootStarted(screen.startedAt);
             if (bootAction == WebViewHealthMonitor.PageStartAction.ARM_STALL_WATCHDOG) {
                 armStallWatchdog(WebViewHealthMonitor.STALL_TIMEOUT_MS);
             }
-            scheduleSlowBootHandoff();
+            screen.scheduleHandoff();
             if (initialWebView != null
                 && initialWebView.getProgress() == 100
                 && !WebViewHealthMonitor.isBlankUrl(initialUrl)) {
@@ -151,8 +121,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onStop() {
         super.onStop();
-        appReadyForReveal = true;
-        cancelSplashRelease();
+        screen.stop();
         cancelPendingChecks();
         restoreDefaultCacheMode(getActiveWebView());
     }
@@ -160,14 +129,9 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         destroyed = true;
-        appReadyForReveal = true;
-        cancelSplashRelease();
+        screen.destroy();
         cancelPendingChecks();
         mainHandler.removeCallbacksAndMessages(null);
-        if (bootOverlay != null) {
-            bootOverlay.destroy();
-            bootOverlay = null;
-        }
         Bridge bridge = getBridge();
         if (bridge != null && webViewListener != null) {
             bridge.removeWebViewListener(webViewListener);
@@ -180,62 +144,7 @@ public class MainActivity extends BridgeActivity {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         applyWebViewTheme();
-        if (bootOverlay != null) {
-            bootOverlay.applyTheme();
-        }
-    }
-
-    private boolean shouldKeepSystemSplash() {
-        if (appReadyForReveal || systemSplashReleased || isInactive()) {
-            return false;
-        }
-        long elapsedMs = SystemClock.uptimeMillis() - bootStartedAtMs;
-        if (elapsedMs >= MAX_SYSTEM_SPLASH_MS) {
-            if (bootOverlay != null && !bootOverlay.isVisible()) {
-                bootOverlay.show("Connecting…");
-            }
-            systemSplashReleased = true;
-            return false;
-        }
-        return true;
-    }
-
-    private void scheduleSlowBootHandoff() {
-        cancelSplashRelease();
-        activeSplashRelease = () -> {
-            activeSplashRelease = null;
-            if (isInactive() || appReadyForReveal) {
-                return;
-            }
-            if (bootOverlay != null && !bootOverlay.isVisible()) {
-                bootOverlay.show("Connecting…");
-            }
-            systemSplashReleased = true;
-            invalidateContent();
-        };
-        mainHandler.postDelayed(activeSplashRelease, MAX_SYSTEM_SPLASH_MS);
-    }
-
-    private void invalidateContent() {
-        View content = findViewById(android.R.id.content);
-        if (content != null) {
-            content.invalidate();
-        }
-    }
-
-    private void cancelSplashRelease() {
-        if (activeSplashRelease != null) {
-            mainHandler.removeCallbacks(activeSplashRelease);
-            activeSplashRelease = null;
-        }
-    }
-
-    private static void removeSplashQuietly(androidx.core.splashscreen.SplashScreenViewProvider provider) {
-        try {
-            provider.remove();
-        } catch (RuntimeException ignored) {
-            // Activity or window may already be tearing down.
-        }
+        screen.applyTheme();
     }
 
     private final class PortalBridgeWebViewClient extends BridgeWebViewClient {
@@ -334,7 +243,7 @@ public class MainActivity extends BridgeActivity {
             markAppReadyForReveal();
             return;
         }
-        if (isWaitingForReveal()) {
+        if (screen.waitingForReveal()) {
             startEarlyMountPolls(0);
         }
     }
@@ -353,11 +262,18 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         if (action == WebViewHealthMonitor.PageLoadAction.SCHEDULE_POST_LOAD_CHECK) {
-            if (isWaitingForReveal()) {
+            if (screen.waitingForReveal()) {
                 startEarlyMountPolls(0);
             }
-            schedulePostLoadCheck();
+            mainHandler.postDelayed(postLoadCheck, WebViewHealthMonitor.POST_LOAD_GRACE_MS);
         }
+    }
+
+    private static boolean claimRendererRecovery() {
+        long now = SystemClock.uptimeMillis();
+        long last = lastRendererRecoveryMs.get();
+        return WebViewHealthMonitor.shouldRecreateOnRenderProcessGone(now, last)
+            && lastRendererRecoveryMs.compareAndSet(last, now);
     }
 
     private boolean handleRenderProcessGone() {
@@ -365,12 +281,9 @@ public class MainActivity extends BridgeActivity {
             return true;
         }
         rendererDead = true;
-        cancelSplashRelease();
+        screen.cancelHandoff();
         cancelPendingChecks();
-        long now = SystemClock.uptimeMillis();
-        long last = lastRendererRecoveryMs.get();
-        if (WebViewHealthMonitor.shouldRecreateOnRenderProcessGone(now, last)
-            && lastRendererRecoveryMs.compareAndSet(last, now)) {
+        if (claimRendererRecovery()) {
             mainHandler.post(() -> {
                 if (!isInactive()) {
                     recreate();
@@ -380,23 +293,16 @@ public class MainActivity extends BridgeActivity {
         }
         // Once Android fires onRenderProcessGone, the WebView instance is permanently
         // dead and cannot load offline.html. Release the splash and show a native retry UI.
-        appReadyForReveal = true;
-        if (bootOverlay != null) {
-            bootOverlay.showError("The page stopped unexpectedly.");
-        }
-        invalidateContent();
+        screen.rendererError();
         return true;
     }
 
     private void handleWarmStart() {
         if (rendererDead) {
-            long now = SystemClock.uptimeMillis();
-            long last = lastRendererRecoveryMs.get();
-            if (WebViewHealthMonitor.shouldRecreateOnRenderProcessGone(now, last)
-                && lastRendererRecoveryMs.compareAndSet(last, now)) {
+            if (claimRendererRecovery()) {
                 recreate();
-            } else if (bootOverlay != null) {
-                bootOverlay.showError("The page stopped unexpectedly.");
+            } else {
+                screen.rendererError();
             }
             return;
         }
@@ -414,16 +320,13 @@ public class MainActivity extends BridgeActivity {
             case NONE:
                 break;
             case LOAD_APP_URL:
-                if (bootOverlay != null) {
-                    bootOverlay.show("Connecting…");
-                }
+                screen.show("Connecting…");
                 armStallWatchdog(WebViewHealthMonitor.STALL_TIMEOUT_MS);
-                loadAppUrl(webView, false);
+                String appUrl = getAppUrl();
+                if (appUrl != null && !appUrl.isEmpty()) webView.loadUrl(appUrl);
                 break;
             case RELOAD_STALLED_WITH_CLEAN_CACHE:
-                if (bootOverlay != null) {
-                    bootOverlay.show("Retrying…");
-                }
+                screen.show("Retrying…");
                 armStallWatchdog(WebViewHealthMonitor.STALL_TIMEOUT_MS);
                 reloadWithCleanCache(webView, getAppUrl());
                 break;
@@ -437,9 +340,7 @@ public class MainActivity extends BridgeActivity {
                         return;
                     }
                     if (healthMonitor.onWarmReadinessEvaluated(current.getUrl(), getErrorUrl(), result)) {
-                        if (bootOverlay != null) {
-                            bootOverlay.show("Reconnecting…");
-                        }
+                        screen.show("Reconnecting…");
                         healthMonitor.onManualRetry(SystemClock.uptimeMillis());
                         armStallWatchdog(WebViewHealthMonitor.STALL_TIMEOUT_MS);
                         reloadWithCleanCache(current, getAppUrl());
@@ -451,19 +352,15 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private boolean isWaitingForReveal() {
-        return !appReadyForReveal || (bootOverlay != null && bootOverlay.isVisible());
-    }
-
     private void startEarlyMountPolls(int index) {
         cancelEarlyPolls();
-        if (destroyed || !isWaitingForReveal() || index >= EARLY_MOUNT_POLL_DELAYS_MS.length) {
+        if (destroyed || !screen.waitingForReveal() || index >= EARLY_MOUNT_POLL_DELAYS_MS.length) {
             return;
         }
         final int pollGen = earlyPollGeneration;
         activeEarlyPoll = () -> {
             activeEarlyPoll = null;
-            if (isInactive() || pollGen != earlyPollGeneration || !isWaitingForReveal()) {
+            if (isInactive() || pollGen != earlyPollGeneration || !screen.waitingForReveal()) {
                 return;
             }
             WebView webView = getActiveWebView();
@@ -498,21 +395,8 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void armStallWatchdog(long delayMs) {
-        cancelStallWatchdog();
-        activeStallWatchdog = () -> {
-            activeStallWatchdog = null;
-            runReadinessCheckAndRecover();
-        };
-        mainHandler.postDelayed(activeStallWatchdog, delayMs);
-    }
-
-    private void schedulePostLoadCheck() {
-        cancelPostLoadCheck();
-        activePostLoadCheck = () -> {
-            activePostLoadCheck = null;
-            runReadinessCheckAndRecover();
-        };
-        mainHandler.postDelayed(activePostLoadCheck, WebViewHealthMonitor.POST_LOAD_GRACE_MS);
+        mainHandler.removeCallbacks(stallCheck);
+        mainHandler.postDelayed(stallCheck, delayMs);
     }
 
     private void runReadinessCheckAndRecover() {
@@ -544,13 +428,7 @@ public class MainActivity extends BridgeActivity {
                 markAppReadyForReveal();
                 break;
             case RETRY_WITH_CLEAN_CACHE:
-                if (bootOverlay != null) {
-                    if (bootOverlay.isVisible()) {
-                        bootOverlay.setStatus("Retrying…");
-                    } else {
-                        bootOverlay.show("Retrying…");
-                    }
-                }
+                screen.retrying();
                 armStallWatchdog(WebViewHealthMonitor.STALL_TIMEOUT_MS);
                 reloadWithCleanCache(view, getAppUrl());
                 break;
@@ -570,43 +448,36 @@ public class MainActivity extends BridgeActivity {
         markAppReadyForReveal();
     }
 
-    private void evaluateReadiness(WebView view, ValueCallback<String> onResult) {
-        cancelEvalTimeout();
-        final int generation = evalGeneration;
-        final boolean[] settled = { false };
-        final Runnable timeoutTask = () -> {
-            if (isInactive() || settled[0] || generation != evalGeneration) {
-                return;
-            }
-            activeEvalTimeout = null;
-            settled[0] = true;
-            onResult.onReceiveValue(null);
-        };
-        activeEvalTimeout = timeoutTask;
-        mainHandler.postDelayed(timeoutTask, WebViewHealthMonitor.EVAL_TIMEOUT_MS);
-        view.evaluateJavascript(WebViewHealthMonitor.READINESS_CHECK_JS, value -> {
-            if (activeEvalTimeout == timeoutTask) {
-                mainHandler.removeCallbacks(timeoutTask);
-                activeEvalTimeout = null;
-            }
-            if (isInactive() || settled[0] || generation != evalGeneration) {
-                return;
-            }
-            settled[0] = true;
-            onResult.onReceiveValue(value);
-        });
+    // A probe is both its timeout and its JS callback. Only the current probe
+    // may complete, even when an old WebView responds after a navigation.
+    private final class ReadinessProbe implements Runnable, ValueCallback<String> {
+        private final ValueCallback<String> callback;
+
+        ReadinessProbe(ValueCallback<String> callback) {
+            this.callback = callback;
+        }
+
+        @Override public void run() {
+            onReceiveValue(null);
+        }
+
+        @Override public void onReceiveValue(String result) {
+            if (activeProbe != this) return;
+            cancelProbe();
+            if (!isInactive()) callback.onReceiveValue(result);
+        }
     }
 
-    private void loadAppUrl(WebView view, boolean clearCache) {
-        String appUrl = getAppUrl();
-        if (appUrl == null || appUrl.isEmpty()) {
-            return;
-        }
-        if (clearCache) {
-            view.clearCache(true);
-            enableCacheBypassForRetry(view);
-        }
-        view.loadUrl(appUrl);
+    private void evaluateReadiness(WebView view, ValueCallback<String> onResult) {
+        cancelProbe();
+        activeProbe = new ReadinessProbe(onResult);
+        mainHandler.postDelayed(activeProbe, WebViewHealthMonitor.EVAL_TIMEOUT_MS);
+        view.evaluateJavascript(WebViewHealthMonitor.READINESS_CHECK_JS, activeProbe);
+    }
+
+    private void cancelProbe() {
+        if (activeProbe != null) mainHandler.removeCallbacks(activeProbe);
+        activeProbe = null;
     }
 
     private void reloadWithCleanCache(WebView view, String appUrl) {
@@ -617,13 +488,9 @@ public class MainActivity extends BridgeActivity {
         // Clear disk HTTP cache (preserves localStorage, IndexedDB, and cookies)
         // and bypass stale entries for this retry navigation.
         view.clearCache(true);
-        enableCacheBypassForRetry(view);
-        view.loadUrl(appUrl);
-    }
-
-    private void enableCacheBypassForRetry(WebView view) {
         bypassCacheForCurrentLoad = true;
         view.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+        view.loadUrl(appUrl);
     }
 
     private void restoreDefaultCacheMode(WebView view) {
@@ -634,21 +501,15 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void markAppReadyForReveal() {
-        appReadyForReveal = true;
-        cancelSplashRelease();
         cancelEarlyPolls();
-        if (bootOverlay != null) {
-            bootOverlay.dismiss();
-        }
-        invalidateContent();
+        screen.reveal();
     }
 
     private void cancelPendingChecks() {
-        evalGeneration++;
         cancelEarlyPolls();
-        cancelStallWatchdog();
-        cancelPostLoadCheck();
-        cancelEvalTimeout();
+        mainHandler.removeCallbacks(stallCheck);
+        mainHandler.removeCallbacks(postLoadCheck);
+        cancelProbe();
     }
 
     private void cancelEarlyPolls() {
@@ -656,27 +517,6 @@ public class MainActivity extends BridgeActivity {
         if (activeEarlyPoll != null) {
             mainHandler.removeCallbacks(activeEarlyPoll);
             activeEarlyPoll = null;
-        }
-    }
-
-    private void cancelStallWatchdog() {
-        if (activeStallWatchdog != null) {
-            mainHandler.removeCallbacks(activeStallWatchdog);
-            activeStallWatchdog = null;
-        }
-    }
-
-    private void cancelPostLoadCheck() {
-        if (activePostLoadCheck != null) {
-            mainHandler.removeCallbacks(activePostLoadCheck);
-            activePostLoadCheck = null;
-        }
-    }
-
-    private void cancelEvalTimeout() {
-        if (activeEvalTimeout != null) {
-            mainHandler.removeCallbacks(activeEvalTimeout);
-            activeEvalTimeout = null;
         }
     }
 

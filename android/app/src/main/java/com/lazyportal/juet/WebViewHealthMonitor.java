@@ -126,19 +126,21 @@ final class WebViewHealthMonitor {
         return lastRecoveryMs <= 0L || nowMs < lastRecoveryMs || (nowMs - lastRecoveryMs) >= RENDER_RECOVERY_COOLDOWN_MS;
     }
 
-    /** Arms boot tracking immediately after Bridge initiates loadUrl(appUrl). */
-    PageStartAction onBootStarted(long nowMs) {
+    private PageStartAction beginLoad(long nowMs) {
         state = LoadState.LOADING;
         loadStartedAtMs = nowMs;
         return PageStartAction.ARM_STALL_WATCHDOG;
     }
 
+    /** Arms boot tracking immediately after Bridge initiates loadUrl(appUrl). */
+    PageStartAction onBootStarted(long nowMs) {
+        return beginLoad(nowMs);
+    }
+
     /** Resets retry budget and starts a fresh tracked load for an explicit user retry. */
     PageStartAction onManualRetry(long nowMs) {
         retriedWithCleanCache = false;
-        state = LoadState.LOADING;
-        loadStartedAtMs = nowMs;
-        return PageStartAction.ARM_STALL_WATCHDOG;
+        return beginLoad(nowMs);
     }
 
     PageStartAction onPageStarted(String url, String errorUrl, long nowMs) {
@@ -146,9 +148,7 @@ final class WebViewHealthMonitor {
             state = LoadState.OFFLINE;
             return PageStartAction.CANCEL_FOR_OFFLINE;
         }
-        state = LoadState.LOADING;
-        loadStartedAtMs = nowMs;
-        return PageStartAction.ARM_STALL_WATCHDOG;
+        return beginLoad(nowMs);
     }
 
     PageLoadAction onPageLoaded(String url, String errorUrl) {
@@ -164,12 +164,14 @@ final class WebViewHealthMonitor {
     }
 
     void onEarlyMountConfirmed(String url, String errorUrl) {
-        if (isOfflineUrl(url, errorUrl)) {
-            state = LoadState.OFFLINE;
-        } else {
-            state = LoadState.MOUNTED;
-        }
+        state = isOfflineUrl(url, errorUrl) ? LoadState.OFFLINE : LoadState.MOUNTED;
         retriedWithCleanCache = false;
+    }
+
+    private boolean confirmReady(String url, String errorUrl, String evalResult) {
+        if (!isMountedResult(evalResult) && !isOfflineUrl(url, errorUrl)) return false;
+        onEarlyMountConfirmed(url, errorUrl);
+        return true;
     }
 
     boolean shouldFallbackOnSslError(String failingUrl, String appUrl) {
@@ -180,16 +182,7 @@ final class WebViewHealthMonitor {
     }
 
     RecoveryAction onReadinessEvaluated(String url, String errorUrl, String evalResult) {
-        if (isOfflineUrl(url, errorUrl)) {
-            state = LoadState.OFFLINE;
-            retriedWithCleanCache = false;
-            return RecoveryAction.NONE;
-        }
-        if (isMountedResult(evalResult)) {
-            state = LoadState.MOUNTED;
-            retriedWithCleanCache = false;
-            return RecoveryAction.NONE;
-        }
+        if (confirmReady(url, errorUrl, evalResult)) return RecoveryAction.NONE;
         if (!retriedWithCleanCache) {
             retriedWithCleanCache = true;
             return RecoveryAction.RETRY_WITH_CLEAN_CACHE;
@@ -210,9 +203,7 @@ final class WebViewHealthMonitor {
             return WarmStartDecision.of(WarmStartAction.NONE);
         }
         if (isBlankUrl(url)) {
-            retriedWithCleanCache = false;
-            state = LoadState.LOADING;
-            loadStartedAtMs = nowMs;
+            onManualRetry(nowMs);
             return WarmStartDecision.of(WarmStartAction.LOAD_APP_URL);
         }
         if (state == LoadState.LOADING) {
@@ -228,18 +219,8 @@ final class WebViewHealthMonitor {
     }
 
     boolean onWarmReadinessEvaluated(String url, String errorUrl, String evalResult) {
-        if (isOfflineUrl(url, errorUrl)) {
-            state = LoadState.OFFLINE;
-            retriedWithCleanCache = false;
-            return false;
-        }
-        if (isMountedResult(evalResult)) {
-            state = LoadState.MOUNTED;
-            retriedWithCleanCache = false;
-            return false;
-        }
         retriedWithCleanCache = false;
-        return true;
+        return !confirmReady(url, errorUrl, evalResult);
     }
 
     LoadState getState() {

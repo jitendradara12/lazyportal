@@ -131,36 +131,28 @@ final class BootOverlay {
     }
 
     void show(String caption) {
-        if (destroyed) return;
-        cancelTimers();
-        root.animate().cancel();
-        visible = true;
-        spinner.setVisibility(View.VISIBLE);
-        statusText.setText(caption);
-        retryButton.animate().cancel();
-        retryButton.setVisibility(View.GONE);
-        retryButton.setAlpha(0f);
-        root.setAlpha(1f);
-        root.setClickable(true);
-        root.setFocusable(true);
-        root.setVisibility(View.VISIBLE);
-        scheduleSlowHint();
+        show(caption, false);
     }
 
     void showError(String caption) {
+        show(caption, true);
+    }
+
+    private void show(String caption, boolean error) {
         if (destroyed) return;
         cancelTimers();
         root.animate().cancel();
         visible = true;
-        spinner.setVisibility(View.GONE);
+        spinner.setVisibility(error ? View.GONE : View.VISIBLE);
         statusText.setText(caption);
         retryButton.animate().cancel();
-        retryButton.setVisibility(View.VISIBLE);
-        retryButton.setAlpha(1f);
+        retryButton.setVisibility(error ? View.VISIBLE : View.GONE);
+        retryButton.setAlpha(error ? 1f : 0f);
         root.setAlpha(1f);
         root.setClickable(true);
         root.setFocusable(true);
         root.setVisibility(View.VISIBLE);
+        if (!error) scheduleSlowHint();
     }
 
     void setStatus(String caption) {
