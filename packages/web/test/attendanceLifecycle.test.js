@@ -578,7 +578,7 @@ test("3a. AttendancePage auto-resumes failed/partial detail sync on visibilitych
   }
 });
 
-test("3b. AttendancePage auto-resumes on online and avoids double-retrying att.error alongside SectionError", async () => {
+test("3b. AttendancePage uses a single overview retry on reconnect", async () => {
   const session = makeSession({ username: "online-att-err-user" });
   const attErrKey = sessionCacheKey("att.initial", session);
   let overviewCalls = 0;
@@ -610,8 +610,7 @@ test("3b. AttendancePage auto-resumes on online and avoids double-retrying att.e
     assert.equal(overviewCalls, 1);
     assert.match(mounted.container.textContent, /You are offline/);
 
-    // Coming online fires SectionError's online listener AND AttendancePage's online listener:
-    // att.retry() must trigger only ONE overview retry (not 2).
+    // The page owns recovery even when the error banner is mounted.
     failOverview = false;
     navigatorOnline = true;
     await act(async () => {
@@ -733,7 +732,7 @@ test("4b. AttendancePage re-runs auto-sync for remaining subjects when handleRef
 
     // Make s0 succeed and start a manual refresh that returns early due to throttle
     // (manualController clears without refreshError or isRefreshing changing):
-    // auto-sync re-evaluates via manualRefreshSeq and syncs s0.
+    // auto-sync re-evaluates after the cooldown check and syncs s0.
     failDetail = false;
     storage.set(`juet.portal.last_refresh_${sessionCacheKey("refresh.attendance", session)}`, String(Date.now()));
     const refreshBtn = mounted.container.findAll(
@@ -1000,6 +999,58 @@ test("nine independent history completions read just their own entries and survi
     assert.match(mounted.container.textContent, /8\/11 classes/);
     assert.match(mounted.container.textContent, /9\/12 classes/);
   } finally {
+    await mounted.unmount();
+  }
+});
+
+test("a warm native dashboard reads each saved history once and does no storage work for history on resume", async t => {
+  transport.usesProxyFor = async () => false;
+  const session = makeSession({ username: "warm-dashboard" });
+  const rows = Array.from({ length: 9 }, (_, i) => ({
+    subjectid: "s" + i, subjectcode: "Subject " + i, Lsubjectcomponentid: "l" + i,
+    Ltotalclass: 40, Ltotalpresent: 30,
+  }));
+  seedOverview(session, rows);
+  const keys = rows.map(row => getSubjectCacheKey(session.username, "sem1", row, session.instituteid));
+  for (const key of keys) setCached(key, { L: logs(40, 30) });
+  const requests = [];
+  client.post = async (_, payload) => {
+    requests.push(payload.subjectid);
+    return { response: logs(40, 30) };
+  };
+  const reads = t.mock.method(localStorage, "getItem");
+  const count = () => reads.mock.calls.filter(c => c.arguments[0].startsWith("juet.cache.att.subject:")).length;
+  const mounted = await mount(createElement(AttendancePage, { session }));
+  const resume = async () => {
+    await act(async () => {
+      docVisibilityState = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+      docVisibilityState = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await flush();
+  };
+  try {
+    await flush();
+    const boot = count();
+    await resume();
+    const resumed = count() - boot;
+    assert.deepEqual(requests, []);
+    assert.deepEqual({ boot, resumed }, { boot: 9, resumed: 0 });
+
+    // If another tab removes a history, the next resume should fetch only that one.
+    const key = "juet.cache." + keys[4];
+    await act(async () => {
+      localStorage.removeItem(key);
+      window.dispatchEvent(Object.assign(new Event("storage"), { key }));
+    });
+    await resume();
+    assert.deepEqual(requests, ["s4"]);
+    await resume();
+    assert.deepEqual(requests, ["s4"]);
+  } finally {
+    client.post = originalPost;
+    transport.usesProxyFor = originalUsesProxyFor;
     await mounted.unmount();
   }
 });
