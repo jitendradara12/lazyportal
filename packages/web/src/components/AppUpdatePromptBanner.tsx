@@ -11,7 +11,7 @@ import {
   type AppUpdateCheck,
 } from "../lib/appUpdates";
 import { APK_DOWNLOAD_URL } from "../lib/installPrompt";
-import { getInstalledAppVersion, selectionHaptic } from "../lib/nativeInteractions";
+import { getInstalledAppVersion } from "../lib/nativeInteractions";
 import { PromptBanner } from "./PromptBanner";
 
 function UpdateIcon() {
@@ -22,10 +22,11 @@ function UpdateIcon() {
   );
 }
 
-export function AppUpdatePromptBanner({ onOpenMore }: { onOpenMore?: () => void }) {
+export function AppUpdatePromptBanner() {
   const isCapacitorAndroid = Capacitor.getPlatform() === "android";
   const isLegacyWebView = !isCapacitorAndroid && isLegacyAndroidWebView();
   const [result, setResult] = useState<AppUpdateCheck | null>(null);
+  const [downloadRequested, setDownloadRequested] = useState(false);
   const [dismissedVersion, setDismissedVersion] = useState<string | null>(null);
   const [legacyDismissed, setLegacyDismissed] = useState<boolean>(() => isLegacyUpdateDismissed());
 
@@ -41,57 +42,36 @@ export function AppUpdatePromptBanner({ onOpenMore }: { onOpenMore?: () => void 
   // Old v1 / beta APKs lack NativeInteractions.getAppVersion (installed === null)
   // or Capacitor entirely (Android WebView UA). Prompt them directly without
   // depending on api.github.com (which is rate-limited on campus NAT).
-  const isLegacyCapacitorApk = isCapacitorAndroid && result !== null && result[0] === null;
-  if (isLegacyWebView || isLegacyCapacitorApk) {
+  const [installed, latest] = result ?? [null, null];
+  const legacy = isLegacyWebView || (isCapacitorAndroid && result !== null && installed === null);
+  if (legacy) {
     if (legacyDismissed || isLegacyUpdateDismissed()) return null;
-    const latest = result?.[1] ?? null;
-    return (
-      <PromptBanner
-        ariaLabel="App update available"
-        icon={<UpdateIcon />}
-        title={latest ? `Update app to ${latest.version}` : "Update Lazyportal app"}
-        subtitle="Faster direct login, exam alerts & fixes"
-        actionLabel="Download"
-        onAction={() => {
-          selectionHaptic();
-          window.open(latest?.url ?? APK_DOWNLOAD_URL, "_blank", "noopener,noreferrer");
-        }}
-        dismissLabel="Dismiss update prompt"
-        onDismiss={() => {
-          dismissLegacyUpdatePrompt();
-          setLegacyDismissed(true);
-        }}
-      />
-    );
+  } else {
+    if (!installed || !latest || isNewerVersion(installed, latest.version) !== true) return null;
+    if (dismissedVersion === latest.version || isUpdatePromptDismissed(latest.version)) return null;
   }
 
-  if (!isCapacitorAndroid || !result) return null;
-  const [installed, latest] = result;
-  if (!installed || !latest || isNewerVersion(installed, latest.version) !== true) {
-    return null;
-  }
-  if (dismissedVersion === latest.version || isUpdatePromptDismissed(latest.version)) {
-    return null;
-  }
-
+  const subtitle = legacy ? "Faster direct login, exam alerts & fixes" : `Installed ${installed}`;
   return (
     <PromptBanner
       ariaLabel="App update available"
       icon={<UpdateIcon />}
-      title={`Update app to ${latest.version}`}
-      subtitle={`Installed ${installed}`}
-      actionLabel="Update"
+      title={latest ? `Update app to ${latest.version}` : "Update Lazyportal app"}
+      subtitle={downloadRequested ? "Open the downloaded APK to finish updating." : subtitle}
+      actionLabel={legacy ? "Download" : "Update"}
       onAction={() => {
-        if (onOpenMore) onOpenMore();
-        else window.location.hash = "more";
-        setTimeout(() => {
-          document.getElementById("app-update-action")?.scrollIntoView({ block: "center", behavior: "smooth" });
-        }, 60);
+        window.open(latest?.url ?? APK_DOWNLOAD_URL, "_blank", "noopener,noreferrer");
+        setDownloadRequested(true);
       }}
       dismissLabel="Dismiss update prompt"
       onDismiss={() => {
-        dismissUpdatePrompt(latest.version);
-        setDismissedVersion(latest.version);
+        if (legacy) {
+          dismissLegacyUpdatePrompt();
+          setLegacyDismissed(true);
+        } else if (latest) {
+          dismissUpdatePrompt(latest.version);
+          setDismissedVersion(latest.version);
+        }
       }}
     />
   );

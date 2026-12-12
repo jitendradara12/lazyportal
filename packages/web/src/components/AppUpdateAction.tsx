@@ -48,10 +48,9 @@ export function AppUpdateAction() {
   ].filter(Boolean).join(" ");
 
   return newer === false ? (
-    <div id="app-update-action" className="more-action" role="status">{content}</div>
+    <div className="more-action" role="status">{content}</div>
   ) : (
     <a
-      id="app-update-action"
       href={hasUpdate && latest ? latest.url : APK_DOWNLOAD_URL}
       target="_blank"
       rel="noopener noreferrer"

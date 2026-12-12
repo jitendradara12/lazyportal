@@ -65,14 +65,18 @@ test("without an install event, the Android guide has no dead install button", a
   await expect(banner(page).locator(".install-banner-guide")).toContainText("Add to Home Screen");
 });
 
-test("installed Android apps can download the latest APK from More without leaving the app", async ({ page, context }) => {
-  await page.addInitScript(() => { window.androidBridge = {}; });
+async function mockApkDownload(context, url) {
   // Redirect destinations bypass routing, so mock the APK at the public URL.
-  await context.route(RELEASES_URL, (route) => route.fulfill({
+  await context.route(url, (route) => route.fulfill({
     contentType: "application/vnd.android.package-archive",
     headers: { "content-disposition": 'attachment; filename="app-release.apk"' },
     body: "mock APK",
   }));
+}
+
+test("installed Android apps can download the latest APK from More without leaving the app", async ({ page, context }) => {
+  await page.addInitScript(() => { window.androidBridge = {}; });
+  await mockApkDownload(context, RELEASES_URL);
   await openApp(page, { dashboard: true });
   await expect(banner(page)).toHaveCount(0);
   await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "More", exact: true }).click();
@@ -155,12 +159,29 @@ test("a failed release check keeps the installed version and manual download", a
 
 const V104_APK_URL = "https://github.com/jitendradara12/lazyportal/releases/download/v1.0.4/app-release.apk";
 
-test("tapping the update row downloads the release APK in the browser", async ({ page, context }) => {
-  await context.route(V104_APK_URL, (route) => route.fulfill({
-    contentType: "application/vnd.android.package-archive",
-    headers: { "content-disposition": 'attachment; filename="app-release.apk"' },
-    body: "mock APK",
+test("tapping Update on Attendance downloads the advertised APK and stays on Attendance", async ({ page, context }) => {
+  await mockAppVersion(page, "1.0.3");
+  await openApp(page);
+  await page.route("https://api.github.com/repos/jitendradara12/lazyportal/releases/latest", (route) => route.fulfill({
+    json: { tag_name: "v1.0.4", assets: [{ name: "app-release.apk", state: "uploaded" }] },
   }));
+  await mockApkDownload(context, V104_APK_URL);
+  await renewSession(page);
+  const prompt = page.getByRole("region", { name: "App update available" });
+  await expect(prompt).toContainText("Update app to 1.0.4");
+  await expect(prompt).toContainText("Installed 1.0.3");
+  const [download] = await Promise.all([
+    context.waitForEvent("download", { timeout: 5000 }),
+    prompt.getByRole("button", { name: "Update", exact: true }).click(),
+  ]);
+  expect(download.url()).toBe(V104_APK_URL);
+  await expect(prompt).toContainText("Open the downloaded APK to finish updating.");
+  expect(await download.failure()).toBeNull();
+  await expect(page.getByRole("heading", { name: "Attendance", exact: true })).toBeVisible();
+});
+
+test("tapping the update row downloads the release APK in the browser", async ({ page, context }) => {
+  await mockApkDownload(context, V104_APK_URL);
   await mockAppVersion(page, "1.0.3");
   await openApp(page, { dashboard: true });
   await page.route("https://api.github.com/repos/jitendradara12/lazyportal/releases/latest", (route) => route.fulfill({

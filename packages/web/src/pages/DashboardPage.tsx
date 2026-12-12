@@ -102,7 +102,6 @@ export function DashboardPage({
     else history.replaceState(history.state, "", `#${next}`);
     visit(next);
   }, [goHome, visit]);
-  const openMore = useCallback(() => select("more"), [select]);
   useAppBack(tab !== HOME, goHome, 0);
 
   useEffect(() => {
@@ -143,7 +142,7 @@ export function DashboardPage({
         <main className="dash">
           <div className="tab-panel" hidden={tab !== HOME}>
             <TabActive.Provider value={tab === HOME}>
-              <HomePage session={session} isExpired={isExpired} isRecovering={isRecovering} onOpenMore={openMore} />
+              <HomePage session={session} isExpired={isExpired} isRecovering={isRecovering} />
             </TabActive.Provider>
           </div>
           {tabs.map(({ id, Component }) =>

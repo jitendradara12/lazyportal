@@ -15,12 +15,10 @@ import { TargetFab } from "../components/TargetFab";
 export function AttendancePage({
   session,
   isExpired,
-  onOpenMore,
 }: {
   session: Session;
   isExpired?: boolean;
   isRecovering?: boolean;
-  onOpenMore?: () => void;
 }) {
   const shell = useShell();
   const { targets, defaultTarget, setDefaultTarget } = useAttendanceTargets();
@@ -84,7 +82,7 @@ export function AttendancePage({
       />
 
       <div className="page-body">
-        <AppUpdatePromptBanner onOpenMore={onOpenMore} />
+        <AppUpdatePromptBanner />
         {rows.length > 0 && (
           <div className="page-toolbar">
             <TargetFab targets={targets} target={defaultTarget} setTarget={setDefaultTarget} />
