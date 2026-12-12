@@ -118,3 +118,16 @@ test("Android policy JSON assets stay in sync with @juet/core (run npm run cap:s
   assert.deepEqual(officialAsset, officialPortalPolicy, "official-portal-policy.json is stale — run npm run cap:sync");
   assert.deepEqual(apiAsset, portalApiPolicy, "portal-api-policy.json is stale — run npm run cap:sync");
 });
+
+test("attendance presentation and grade calculations stay independent of fetching and storage", () => {
+  const pure = ["lib/attendanceCalc.ts", "lib/cgpa.ts", "lib/marks.ts"];
+  for (const file of [...pure, "components/attendance/SheetFrame.tsx", "components/attendance/ClassLog.tsx"]) {
+    const code = stripComments(readFileSync(join(WEB_SRC, file), "utf8"));
+    const imports = [...code.matchAll(IMPORT_RE)].map(match => match[1] ?? match[2]);
+    assert.doesNotMatch(code, /\b(?:fetch|localStorage|sessionStorage|indexedDB)\b/, file);
+    for (const spec of imports) {
+      assert.doesNotMatch(spec, /\/(?:hooks\/|(?:attendanceSync|portal|featureCache)\b)/, file);
+      if (pure.includes(file)) assert.notEqual(spec, "react", file);
+    }
+  }
+});
