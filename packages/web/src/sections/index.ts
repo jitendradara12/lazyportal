@@ -10,7 +10,7 @@ import { MarksIcon, ExamsIcon, CalendarIcon } from "../components/icons";
 const split = (id: string, factory: () => Promise<{ default: ComponentType<SectionProps> }>) => {
   const load = lazyImport(factory, id);
   const Component = memo(lazy(load));
-  return { Component, prefetch: () => { void load().catch(() => {}); } };
+  return { Component, prefetch: load.prefetch };
 };
 
 const marks = split("marks", () => import("./marks").then((m) => ({ default: m.MarksSection })));

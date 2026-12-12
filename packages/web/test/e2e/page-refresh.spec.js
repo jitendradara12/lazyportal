@@ -205,11 +205,25 @@ for (const semester of ["current", "past"]) test(`${semester} marks refresh reta
   await navigate(page, "Results");
   if (semester === "past") await page.getByRole("combobox", { name: "Select semester" }).selectOption("past");
   await expect(page.locator(".score-header .score-value")).toHaveText("7/15");
-  await refresh(page, "Refresh marks");
+  let report;
+  await page.route("**/api/studentsexamview/printstudent-exammarks/**", route => { report = route; }, { times: 1 });
+  const savedMarks = () => page.evaluate(() => Object.keys(localStorage).sort()
+    .filter(key => key.startsWith("juet.cache.marks.")).map(key => localStorage.getItem(key)));
+  const before = await savedMarks();
+  const button = page.getByRole("button", { name: "Refresh marks" });
+  await button.click();
+  const pending = page.getByText(/Checking full report/);
+  await expect(pending).toBeVisible();
   await expect(page.locator(".score-header .score-value")).toHaveText("20/40");
   await page.locator(".score-header").click();
   await expect(page.locator(".score-exam-label")).toHaveText(["T1", "T2New"]);
   await expect(page.locator(".score-exam .score-value")).toHaveText(["7/15", "13/25"]);
+  await expect.poll(() => Boolean(report)).toBe(true);
+  expect(await savedMarks()).toEqual(before);
+  await report.fallback();
+  await expect(pending).toHaveCount(0);
+  await expect(button).toBeEnabled();
+  await expect(page.locator(".score-exam-label")).toHaveText(["T1", "T2New"]);
   await page.reload();
   await expect(page.locator(".score-header .score-value")).toHaveText("20/40");
   await page.clock.install();
@@ -223,6 +237,36 @@ for (const semester of ["current", "past"]) test(`${semester} marks refresh reta
   await expect(page.locator(".score-header .score-value")).toHaveText("13/40");
   await page.locator(".score-header").click();
   await expect(page.locator(".score-exam .score-value")).toHaveText(["0/15", "13/25"]);
+});
+
+test("a corrected score of zero survives an unavailable report and a reload", async ({ page }) => {
+  await setup(page);
+  const t1 = { subjectcode: "CS303", eventcode: "TEST-1", obtainedmarks: 7, fullmarks: 15 };
+  const t2 = { ...t1, eventcode: "TEST-2", obtainedmarks: 13, fullmarks: 25 };
+  await page.evaluate(({ session, semesters, t1, t2 }) => {
+    const key = ["marks.latest", session.username, session.instituteid].map(encodeURIComponent).join(":");
+    localStorage.setItem("juet.cache." + key, JSON.stringify({
+      data: { semesters, rows: [t1, t2], historyRecovered: true }, updatedAt: Date.now(),
+    }));
+  }, { session: SESSION, semesters, t1, t2 });
+  await page.route("**/api/studentsexamview/getstudent-exammarks", route => route.fulfill({
+    json: { response: { viewmarksbystudent: [{ ...t1, eventcode: "T1", obtainedmarks: 0 }] } },
+  }));
+  let report;
+  await page.route("**/api/studentsexamview/printstudent-exammarks/**", route => { report = route; });
+  await navigate(page, "Results");
+  const total = page.locator(".score-header .score-value");
+  await expect(total).toHaveText("20/40");
+  await page.getByRole("button", { name: "Refresh marks" }).click();
+  await expect(total).toHaveText("13/40");
+  await expect(page.getByText(/Checking full report/)).toBeVisible();
+  await expect.poll(() => Boolean(report)).toBe(true);
+  await report.fulfill({ status: 503 });
+  await expect(page.getByRole("alert")).toContainText("Earlier exam marks");
+  await expect(total).toHaveText("13/40");
+  await page.route("**/api/studentsexamview/getstudent-exammarks", route => route.abort());
+  await page.reload();
+  await expect(total).toHaveText("13/40");
 });
 
 test("a new default semester does not inherit the previous semester's marks", async ({ page }) => {
@@ -359,4 +403,45 @@ test("a retry batched with an institute switch refreshes only the newly selected
   await expect.poll(state).toEqual(["second", false, true, null, 1]);
   await page.evaluate(() => reader.resolve(0, "updated"));
   await expect.poll(state).toEqual(["updated", false, false, null, 1]);
+});
+
+test("first tap requests class history before the sheet arrives, and cancel keeps the saved result", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "connection", { value: { saveData: true } });
+  });
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  await page.route("**/components/SubjectDetailSheet.tsx*", async route => {
+    await blocked;
+    await route.continue();
+  });
+  await setup(page);
+  const reads = [];
+  await page.route("**/api/**/getstudentsubjectpersentage", async route => {
+    reads.push(route.request().postDataJSON().subjectid);
+    await route.fulfill({ json: { response: { summary: [{ present: "Y", datetime: "28/10/2026 09:00 AM" }] } } });
+  });
+  await page.evaluate(session => {
+    const key = ["att.initial", session.username, session.instituteid].map(encodeURIComponent).join(":");
+    const entry = JSON.parse(localStorage.getItem("juet.cache." + key));
+    entry.data.rows = [{ subjectid: "cs", subjectcode: "NETWORKS(CS101)", Psubjectcomponentid: "p1", Ppercentage: 100 }];
+    localStorage.setItem("juet.cache." + key, JSON.stringify(entry));
+    window.dispatchEvent(new CustomEvent("juet:cache-updated", { detail: { key } }));
+  }, SESSION);
+  const subject = page.getByRole("button", { name: /Networks, .*attendance/i });
+  try {
+    await subject.click();
+    const cancel = page.getByRole("button", { name: /Opening class history/ });
+    await expect(cancel).toBeVisible();
+    await expect(subject).toContainText("1/1 classes");
+    expect(reads).toEqual(["cs"]);
+    await cancel.click();
+    await expect(cancel).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await subject.click();
+  await expect(page.getByRole("dialog").getByText("All (1)", { exact: true })).toBeVisible();
+  expect(reads).toEqual(["cs"]);
 });

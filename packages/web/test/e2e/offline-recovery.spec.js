@@ -150,3 +150,34 @@ for (const platform of ["browser", "Android", "legacy Android"]) test(`${platfor
     await rm(outDir, { recursive: true, force: true });
   }
 });
+
+test("a failed background tab download leaves attendance open and preserves reload recovery for an actual tap", async ({ page }) => {
+  const { mockPortal, SESSION } = await import("./helpers.js");
+  await mockPortal(page);
+  await page.addInitScript(session => {
+    localStorage.setItem("juet.portal.session.v1", JSON.stringify(session));
+    sessionStorage.boots = String(Number(sessionStorage.boots || 0) + 1);
+    window.requestIdleCallback = callback => {
+      window.prefetchTabs = callback;
+      return 1;
+    };
+  }, SESSION);
+  let failures = 0;
+  await page.route("**/sections/exams.tsx*", route => {
+    failures++;
+    return route.abort();
+  }, { times: 1 });
+  await page.goto("/");
+  await page.waitForFunction(() => typeof window.prefetchTabs === "function");
+  await page.evaluate(() => window.prefetchTabs());
+  await expect.poll(() => failures).toBe(1);
+  // A different tab's successful import must still be usable.
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByText("Calendar").click();
+  await expect(page.getByRole("heading", { name: "Academic calendar", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.boots)).toBe("1");
+  await nav.getByText("Exams").click();
+  await expect(page.getByRole("heading", { name: "Exams", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.boots)).toBe("2");
+  expect(await page.evaluate(() => sessionStorage.getItem("juet.chunk-reload"))).toBeNull();
+});

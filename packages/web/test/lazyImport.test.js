@@ -21,7 +21,12 @@ test("only recovery of the failed chunk resets its reload guard", async (t) => {
   });
   const error = new Error("Missing chunk");
   const fail = () => Promise.reject(error);
-  void lazyImport(fail, "marks")().catch(() => {});
+  const marks = lazyImport(fail, "marks");
+  marks.prefetch();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reloads, 0, "a failed background download must not interrupt the active page");
+  assert.equal(values.size, 0);
+  void marks().catch(() => {});
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(reloads, 1);
 
@@ -112,4 +117,20 @@ test("rejects with the chunk error after 4000ms if reload does not navigate", as
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(settled, true);
   assert.equal(caught, error);
+});
+
+test("a foreground tab joins its pending import including the stylesheet", async () => {
+  let finish;
+  let requests = 0;
+  const chunk = lazyImport(() => {
+    requests++;
+    return new Promise(resolve => { finish = resolve; });
+  }, "calendar");
+  chunk.prefetch();
+  const tapped = chunk();
+  assert.equal(requests, 1);
+  finish("styled");
+  assert.equal(await tapped, "styled");
+  assert.equal(await chunk(), "styled");
+  assert.equal(requests, 1);
 });
