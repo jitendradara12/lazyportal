@@ -42,6 +42,7 @@ export function ForecastWorkbench({
   session,
   onUpdate,
   onResetTerm,
+  onSave,
 }: {
   sty: number;
   term: Term | null;
@@ -51,6 +52,7 @@ export function ForecastWorkbench({
   session: SectionProps["session"];
   onUpdate: (next: ForecastInput) => void;
   onResetTerm: () => void;
+  onSave?: () => void;
 }) {
   const useCourses = Boolean(forecast.useCourses);
   const courses = forecast.courses ?? [];
@@ -131,17 +133,13 @@ export function ForecastWorkbench({
   return (
     <section className="cgpa-term cgpa-forecast-bench" aria-labelledby="cgpa-term-title">
       <div className="cgpa-term-head">
-        <div className="cgpa-term-title-group">
-          <h2 id="cgpa-term-title">Semester {sty}</h2>
-          <span className="cgpa-forecast-badge">Forecast</span>
+        <h2 id="cgpa-term-title">Semester {sty}</h2>
+        <div className="cgpa-actions">
           <button type="button" className="cgpa-bench-reset" onClick={onResetTerm}>
-            Reset
+            {onSave ? "Cancel" : "Remove forecast"}
           </button>
+          {onSave && <button type="button" className="cgpa-save" onClick={onSave}>Save</button>}
         </div>
-        <dl className="cgpa-term-stats">
-          <div><dt>SGPA</dt><dd>{formatGpa(term?.sgpa ?? effectiveSgpa)}</dd></div>
-          <div><dt>CGPA</dt><dd>{formatGpa(term?.cgpa ?? null)}</dd></div>
-        </dl>
       </div>
 
       <div className="cgpa-bench-bar">
@@ -153,7 +151,7 @@ export function ForecastWorkbench({
             className={`segmented-pill ${!useCourses ? "active" : ""}`}
             onClick={() => setPlannerMode(false)}
           >
-            Quick slider
+            By SGPA
           </button>
           <button
             type="button"
@@ -166,27 +164,9 @@ export function ForecastWorkbench({
           </button>
         </div>
 
-        <div className={`cgpa-credits-stepper${useCourses ? " is-disabled" : ""}`} aria-label="Semester credits">
-          <button
-            type="button"
-            className="cgpa-step-btn"
-            onClick={() => stepCredits(-0.5)}
-            disabled={useCourses || activeCredits <= 1}
-            aria-label="Decrease credits"
-          >
-            −
-          </button>
-          <span className="cgpa-credits-val">{formatCredits(activeCredits)} cr</span>
-          <button
-            type="button"
-            className="cgpa-step-btn"
-            onClick={() => stepCredits(0.5)}
-            disabled={useCourses || activeCredits >= 40}
-            aria-label="Increase credits"
-          >
-            +
-          </button>
-        </div>
+        {useCourses && (
+          <span className="cgpa-subject-sgpa">SGPA {formatGpa(effectiveSgpa)}</span>
+        )}
       </div>
 
       {!useCourses && (
@@ -226,38 +206,52 @@ export function ForecastWorkbench({
               +
             </button>
           </div>
+          <div className="cgpa-credit-row">
+            <span>Semester credits</span>
+            <div className="cgpa-credits-stepper">
+              <button
+                type="button"
+                className="cgpa-step-btn"
+                onClick={() => stepCredits(-0.5)}
+                disabled={activeCredits <= 1}
+                aria-label="Decrease credits"
+              >
+                −
+              </button>
+              <span className="cgpa-credits-val">{formatCredits(activeCredits)}</span>
+              <button
+                type="button"
+                className="cgpa-step-btn"
+                onClick={() => stepCredits(0.5)}
+                disabled={activeCredits >= 40}
+                aria-label="Increase credits"
+              >
+                +
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
-      {targets.length > 0 && (
-        <div className="cgpa-targets" role="group" aria-label="Target CGPA presets">
-          {targets.map((req) => {
-            const isKeep = req.label === "Maintain";
-            const isActive =
-              !useCourses &&
-              req.achievable &&
-              Math.abs(effectiveSgpa - req.requiredSgpa) < 0.025;
-            const chipText = !req.achievable
-              ? req.alreadyMet && req.requiredSgpa < 0
-                ? `${formatGpa(req.targetCgpa)} CGPA (already met)`
-                : `${formatGpa(req.targetCgpa)} CGPA (needs >10 in 1 sem)`
-              : isKeep
-              ? `Keep ${formatGpa(req.targetCgpa)} → ${formatGpa(req.requiredSgpa)} SGPA`
-              : `${formatGpa(req.targetCgpa)} CGPA → ${formatGpa(req.requiredSgpa)} SGPA`;
-
-            return (
+      {!useCourses && targets.length > 0 && (
+        <details className="cgpa-goals">
+          <summary>Set a target CGPA</summary>
+          <div className="cgpa-targets">
+            {targets.map(req => (
               <button
-                key={`${req.label}:${req.targetCgpa}`}
+                key={req.targetCgpa}
                 type="button"
                 disabled={!req.achievable}
-                className={`cgpa-target-chip${isActive ? " is-active" : ""}${!req.achievable ? " is-unreachable" : ""}`}
+                aria-pressed={req.achievable && Math.abs(effectiveSgpa - req.requiredSgpa) < 0.025}
+                className="cgpa-target-chip"
                 onClick={() => selectTarget(req)}
               >
-                {chipText}
+                {formatGpa(req.targetCgpa)}
+                {!req.achievable && (req.alreadyMet ? " (already met)" : " (out of reach)")}
               </button>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+        </details>
       )}
 
       {useCourses && (

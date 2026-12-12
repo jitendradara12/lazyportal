@@ -32,24 +32,6 @@ interface GradesLatest {
   rows: Row[];
 }
 
-function UnavailableMessage({
-  semester,
-  compact = false,
-}: {
-  semester?: string | number | null;
-  compact?: boolean;
-}) {
-  return (
-    <div className={`cgpa-empty${compact ? " is-compact" : ""}`}>
-      <h2>Results aren't on JUET's portal yet</h2>
-      <p>
-        Your SGPA, CGPA and grade card show up here once JUET publishes them
-        {semester ? ` — you're in semester ${semester} now.` : "."}
-      </p>
-    </div>
-  );
-}
-
 export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactNode }) {
   const stale = FEATURE_TTL.marks;
   const lov = useFeature<SgpaLatest>({
@@ -63,9 +45,9 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
   const hasTerms = actualTerms.length > 0;
 
   const {
-    projectedTerms, hasForecasts, latestActual, activeTerm, selected, prevTerm, delta, cumStats,
+    projectedTerms, latestActual, activeTerm, selected, prevTerm, delta, cumStats,
     isForecastSelected, isActualSelected, activeForecast, targetRequirements, defaultCredits,
-    handleSelectSlot, resetTermForecast, resetAllForecasts, updateForecast,
+    handleSelectSlot, resetTermForecast, savePreview, updateForecast,
   } = useGradeForecasts(session, actualTerms);
   const studentid = lov.data?.student?.studentid;
   const detailSty = isActualSelected ? selected : latestActual?.sty ?? null;
@@ -135,12 +117,8 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
 
   const isPortalEmpty =
     useCard && card.data != null && !card.error && !cardDetail.loading && cardCourses.length === 0;
-  const showTermsOrForecast = hasTerms || (isPortalEmpty && projectedTerms.length > 0);
-  const portalSemester = lov.data?.currentsem ?? lov.data?.student?.stynumber;
 
-  const subtitle = showTermsOrForecast && selected != null
-    ? `Semester ${selected}${isForecastSelected ? " · Forecast" : ""}`
-    : useCard && cardCourses.length > 0 && reg
+  const subtitle = useCard && cardCourses.length > 0 && reg
     ? formatSemester(reg.registrationcode)
     : undefined;
 
@@ -159,42 +137,37 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
         {lov.error && <SectionError label="CGPA" error={lov.error} retry={lov.retry} />}
         {(loadingLov || loadingCard) && <ListSkeleton rows={3} label="Loading…" />}
 
-        {showTermsOrForecast && (
+        {(hasTerms || isPortalEmpty) && (
           <>
-            <header className="cgpa-hero">
-              <div className="cgpa-hero-top">
+            {activeTerm ? (
+              <header className="cgpa-hero">
                 <p className="cgpa-hero-label">
                   {isForecastSelected ? "Projected CGPA" : "Cumulative GPA"}
                 </p>
-                {(isForecastSelected || hasForecasts) && (
-                  <div className="cgpa-hero-badges">
-                    <span className="cgpa-forecast-badge">
-                      {isForecastSelected ? "Forecast" : "Forecast saved"}
+                <p className="cgpa-hero-figure" aria-live="polite" aria-atomic="true">
+                  <span className="cgpa-hero-value">{formatGpa(activeTerm?.cgpa ?? latestActual?.cgpa ?? null)}</span>
+                  <span className="cgpa-hero-scale">/ 10</span>
+                </p>
+                <p className="cgpa-hero-meta">
+                  {isActualSelected && <span>After semester {selected}</span>}
+                  {delta != null && Math.abs(delta) >= 0.005 && prevTerm && (
+                    <span className={`cgpa-delta ${delta > 0 ? "is-up" : "is-down"}`}>
+                      {delta > 0 ? "▲" : "▼"} {Math.abs(delta).toFixed(2)} from S{prevTerm.sty}
                     </span>
-                    <button type="button" className="cgpa-reset-link" onClick={resetAllForecasts}>
-                      Reset forecast
-                    </button>
-                  </div>
-                )}
-              </div>
-              <p className="cgpa-hero-figure">
-                <span className="cgpa-hero-value">{formatGpa(activeTerm?.cgpa ?? latestActual?.cgpa ?? null)}</span>
-                <span className="cgpa-hero-scale">/ 10</span>
-              </p>
-              <p className="cgpa-hero-meta">
-                <span>After semester {activeTerm?.sty ?? selected}</span>
-                {delta != null && Math.abs(delta) >= 0.005 && prevTerm && (
-                  <span className={`cgpa-delta ${delta > 0 ? "is-up" : "is-down"}`}>
-                    {delta > 0 ? "▲" : "▼"} {Math.abs(delta).toFixed(2)} from S{prevTerm.sty}
-                  </span>
-                )}
-                {cumStats && cumStats.credits > 0 && (
-                  <span className="cgpa-hero-pts">
-                    · {formatCredits(cumStats.points)}/{formatCredits(cumStats.maxPoints)} pts ({formatCredits(cumStats.credits)} cr)
-                  </span>
-                )}
-              </p>
-            </header>
+                  )}
+                  {isActualSelected && cumStats && cumStats.credits > 0 && (
+                    <span className="cgpa-hero-pts">
+                      · {formatCredits(cumStats.points)}/{formatCredits(cumStats.maxPoints)} pts ({formatCredits(cumStats.credits)} cr)
+                    </span>
+                  )}
+                </p>
+              </header>
+            ) : (
+              <header className="cgpa-empty">
+                <h2>No published results yet</h2>
+                <p>Tap + to forecast a semester.</p>
+              </header>
+            )}
 
             <GpaChart terms={projectedTerms} selected={selected} onSelect={handleSelectSlot} />
 
@@ -204,7 +177,6 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
                   <h2 id="cgpa-term-title">Semester {selected}</h2>
                   <dl className="cgpa-term-stats">
                     <div><dt>SGPA</dt><dd>{formatGpa(activeTerm?.sgpa ?? null)}</dd></div>
-                    <div><dt>CGPA</dt><dd>{formatGpa(activeTerm?.cgpa ?? null)}</dd></div>
                   </dl>
                 </div>
                 {detail.loading && courses.length === 0 && <ListSkeleton rows={3} variant="inline" label="Loading subjects…" />}
@@ -220,6 +192,7 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
 
             {!isActualSelected && selected != null && activeForecast && (
               <ForecastWorkbench
+                key={selected}
                 sty={selected}
                 term={activeTerm}
                 forecast={activeForecast}
@@ -227,11 +200,10 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
                 targets={targetRequirements}
                 session={session}
                 onUpdate={updateForecast}
+                onSave={savePreview}
                 onResetTerm={resetTermForecast}
               />
             )}
-
-            {isPortalEmpty && <UnavailableMessage semester={portalSemester} compact />}
           </>
         )}
 
@@ -244,12 +216,6 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
             </div>
             <PaperTable caption="Grade card" courses={cardCourses} />
           </section>
-        )}
-        {isPortalEmpty && projectedTerms.length === 0 && (
-          <>
-            <GpaChart terms={projectedTerms} selected={selected} onSelect={handleSelectSlot} />
-            <UnavailableMessage semester={portalSemester} />
-          </>
         )}
       </div>
     </div>

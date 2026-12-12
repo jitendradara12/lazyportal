@@ -4,7 +4,7 @@ import { usePersistentState } from "./usePersistentState";
 import { selectionHaptic } from "../lib/nativeInteractions";
 import { cumulativeStats, type Term } from "../lib/cgpa";
 import type { Session } from "../types";
-import { parseForecasts, projectForecasts, requiredSgpaForTargets, type ForecastInput } from "../lib/forecast";
+import { parseForecasts, pruneForecasts, projectForecasts, requiredSgpaForTargets, type ForecastInput } from "../lib/forecast";
 import { useStableHandler } from "./useStableHandler";
 
 export function useGradeForecasts(session: Session, actualTerms: Term[]) {
@@ -22,16 +22,21 @@ export function useGradeForecasts(session: Session, actualTerms: Term[]) {
     setRawForecasts(raw);
   }, [forecastKey, setRawForecasts]);
 
-  const { terms: projectedTerms, forecasts, actualStats } = useMemo(
-    () => projectForecasts(actualTerms, inputs), [actualTerms, inputs],
+  const forecasts = useMemo(() => pruneForecasts(actualTerms, inputs), [actualTerms, inputs]);
+  const [draft, setDraft] = useState<{ key: string; sty: number; input: ForecastInput } | null>(null);
+  const latestActual = actualTerms.at(-1) ?? null;
+  const latestActualSty = latestActual?.sty ?? null;
+  // A published result or another tab's saved plan takes precedence over a preview.
+  const preview = draft && draft.key === forecastKey && draft.sty > (latestActualSty ?? 0) && !forecasts[draft.sty]
+    ? draft : null;
+  if (draft && !preview) setDraft(null);
+  const { terms: projectedTerms, actualStats } = useMemo(
+    () => projectForecasts(actualTerms, preview ? { ...forecasts, [preview.sty]: preview.input } : forecasts),
+    [actualTerms, forecasts, preview],
   );
-  const hasForecasts = projectedTerms.length > actualTerms.length;
   useEffect(() => {
     if (forecasts !== inputs) saveForecasts(forecasts);
   }, [forecasts, inputs, saveForecasts]);
-
-  const latestActual = actualTerms.at(-1) ?? null;
-  const latestActualSty = latestActual?.sty ?? null;
 
   // Reconcile during render so a newly published term never requests the old detail first.
   const [choice, choose] = useState<{ picked: number | null; latest: number | null }>({
@@ -67,43 +72,46 @@ export function useGradeForecasts(session: Session, actualTerms: Term[]) {
     if (!isActual && !forecasts[sty]) {
       const baseCgpa = latestActual?.cgpa ?? actualStats.cgpa;
       const defaultSgpa = baseCgpa != null ? Math.min(10, Math.max(4, Math.round(baseCgpa * 10) / 10)) : 8.0;
-      saveForecasts({
-        ...forecasts,
-        [sty]: { sgpa: defaultSgpa, credits: actualStats.defaultTermCredits },
-      });
+      setDraft({ key: forecastKey, sty, input: { sgpa: defaultSgpa, credits: actualStats.defaultTermCredits } });
+    } else {
+      setDraft(null);
     }
     setPicked(sty);
   });
 
-  const resetAllForecasts = () => {
-    selectionHaptic();
-    saveForecasts({});
-    setPicked(latestActual?.sty ?? null);
-  };
-
   const resetTermForecast = () => {
     if (selected == null) return;
     selectionHaptic();
-    const next = { ...forecasts };
-    delete next[selected];
-    saveForecasts(next);
+    if (preview) {
+      setDraft(null);
+    } else {
+      const next = { ...forecasts };
+      delete next[selected];
+      saveForecasts(next);
+    }
     setPicked(prevTerm?.sty ?? projectedTerms[activeIdx + 1]?.sty ?? null);
   };
 
-  const activeForecast = selected != null && !isActualSelected ? forecasts[selected] : undefined;
+  const activeForecast = selected != null && !isActualSelected ? preview?.input ?? forecasts[selected] : undefined;
   const activeForecastCredits = activeTerm?.credits || actualStats.defaultTermCredits;
   const targetRequirements = useMemo(() => {
-    if (selected == null || isActualSelected) return [];
+    if (activeIdx < 1 || isActualSelected) return [];
     const priorTerms = projectedTerms.slice(0, activeIdx);
     return requiredSgpaForTargets(priorTerms, activeForecastCredits);
   }, [selected, activeIdx, isActualSelected, projectedTerms, activeForecastCredits]);
 
   return {
-    projectedTerms, hasForecasts, latestActual, activeTerm, selected, prevTerm, delta, cumStats,
+    projectedTerms, latestActual, activeTerm, selected, prevTerm, delta, cumStats,
     isForecastSelected, isActualSelected, activeForecast, targetRequirements,
     defaultCredits: actualStats.defaultTermCredits,
-    handleSelectSlot, resetTermForecast, resetAllForecasts,
+    handleSelectSlot, resetTermForecast,
+    savePreview: preview ? () => {
+      selectionHaptic();
+      saveForecasts({ ...forecasts, [preview.sty]: preview.input });
+      setDraft(null);
+    } : undefined,
     updateForecast(next: ForecastInput) {
+      if (preview) return setDraft({ ...preview, input: next });
       if (selected != null) saveForecasts({ ...forecasts, [selected]: next });
     },
   };
