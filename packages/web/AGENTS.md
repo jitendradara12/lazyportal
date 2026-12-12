@@ -21,3 +21,13 @@ Run focused commands from the repository root. For browser flows use `npm --work
 | Worker and Android fallback | main.tsx and ../public/sw.js | offline-recovery.spec.js |
 
 Keep the history read and Back handler available while the sheet chunk downloads. Treat saved totals and class logs as separate snapshots. A failed refresh must preserve usable data. Account, institute and semester identity matter when reusing cached entries.
+
+## Focused tests
+
+Run one Node suite with `node --test packages/web/test/<name>.test.js` from the repo root. For an individual case put `--test-name-pattern="..."` before the file.
+
+- `attendanceRefresh` covers cache reuse and registration selection. `attendanceRecovery` covers partial reads, retries and cancellation.
+- `attendanceViews` covers the first paint. `attendanceSnapshots` mounts the sheet and tests history updates. `attendanceLifecycle` covers resume, reconnect and rollover. `attendanceTransport` covers proxy and token changes.
+- `resultViews` covers marks and exams. `moreViews` covers faculty and preferences. `captchaRecovery` covers retries and HTTP timeouts.
+
+For new view tests, load only the relevant screen via `test/fixtures/ssr.js`. Use `fixtures/views.js` for static renders or `fixtures/attendanceApp.js` for mounted attendance effects.

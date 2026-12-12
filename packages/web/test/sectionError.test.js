@@ -1,7 +1,6 @@
-import { after, before, test } from "node:test";
+import { load } from "./fixtures/ssr.js";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fileURLToPath } from "node:url";
-import { createServer } from "vite";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { toPortalError } from "../../core/src/errors.js";
@@ -26,21 +25,8 @@ globalThis.window ??= {
   dispatchEvent() {},
 };
 
-let server, SectionError, classifySectionError, subscribeSectionAutoRetry;
-
-before(async () => {
-  server = await createServer({
-    root: fileURLToPath(new URL("..", import.meta.url)),
-    server: { middlewareMode: true, hmr: false, ws: false },
-    appType: "custom",
-  });
-  ({ SectionError, classifySectionError, subscribeSectionAutoRetry } =
-    await server.ssrLoadModule("/src/components/DataViews.tsx"));
-});
-
-after(async () => {
-  await server?.close();
-});
+const { SectionError, classifySectionError, subscribeSectionAutoRetry } =
+  await load("/src/components/DataViews.tsx");
 
 function createEmitter() {
   const listeners = new Map();

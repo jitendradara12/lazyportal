@@ -1,10 +1,7 @@
-import test, { after } from "node:test";
+import { load } from "./fixtures/ssr.js";
+import test from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { createServer } from "vite";
 
 const values = new Map();
 globalThis.localStorage = {
@@ -13,23 +10,17 @@ globalThis.localStorage = {
   removeItem: key => values.delete(key),
 };
 globalThis.window = new EventTarget();
-const cacheDir = await mkdtemp(join(tmpdir(), "attendance-sync-"));
-const server = await createServer({
-  configFile: false, root: new URL("../", import.meta.url).pathname,
-  cacheDir, server: { middlewareMode: true }, appType: "custom",
-});
-after(async () => { await server.close(); await rm(cacheDir, { recursive: true, force: true }); });
 const {
   syncAttendanceDetails,
   pauseAttendanceSync,
   runManualAttendanceRefresh,
-} = await server.ssrLoadModule("/src/lib/attendanceSync.ts");
+} = await load("/src/lib/attendanceSync.ts");
 const { refreshSubjectDetail, getCachedSubjectDetailEntry, getSubjectCacheKey } =
-  await server.ssrLoadModule("/src/lib/subjectHistory.ts");
-const { setCached } = await server.ssrLoadModule("/src/lib/featureCache.ts");
-const { computeSubjectRowChecksum } = await server.ssrLoadModule("/src/lib/portalSchedule.ts");
-const { client } = await server.ssrLoadModule("/src/lib/portal.ts");
-const { invalidateCacheGeneration } = await server.ssrLoadModule("/src/hooks/useFeature.ts");
+  await load("/src/lib/subjectHistory.ts");
+const { setCached } = await load("/src/lib/featureCache.ts");
+const { computeSubjectRowChecksum } = await load("/src/lib/portalSchedule.ts");
+const { client } = await load("/src/lib/portal.ts");
+const { invalidateCacheGeneration } = await load("/src/hooks/useFeature.ts");
 
 function deferred() {
   let resolve;

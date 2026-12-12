@@ -196,9 +196,7 @@
 .more-action[role="status"] { cursor: default; }
 .more-action-trailing { flex-shrink: 0; color: var(--outline); font-size: 14px; font-weight: 500; }
 .more-action.is-update .more-action-icon { background: var(--primaryContainer); color: var(--onPrimaryContainer); }
-.more-action.is-update-error .more-action-description { color: var(--error); }
 .more-action[aria-busy="true"] { cursor: progress; }
-.more-action-spinner { display: block; width: 16px; height: 16px; border: 2px solid color-mix(in srgb, var(--primary) 24%, transparent); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.8s linear infinite; }
 .more-action.is-danger { color: var(--error); }
 .more-action.is-danger .more-action-icon { background: color-mix(in srgb, var(--errorContainer) 55%, var(--surfaceContainerLow)); color: var(--onErrorContainer); }
 .more-tagline { margin: 8px 0 0; text-align: center; font-size: var(--fs-xs); color: var(--onSurfaceVariant); opacity: 0.6; }
