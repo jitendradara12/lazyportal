@@ -8,11 +8,11 @@ import {
   detailMetadata,
   getCachedSubjectDetailEntry,
   getSubjectCacheKey,
-  pauseAttendanceSync,
   readSubjectDetail,
   subjectDetailRequest,
   validSubjectComponent,
-} from "../lib/attendanceSync";
+} from "../lib/subjectHistory";
+import { pauseAttendanceSync } from "../lib/attendanceSync";
 import { getCached, useFeature } from "../hooks/useFeature";
 import { useSlowRequest } from "../hooks/useSlowRequest";
 

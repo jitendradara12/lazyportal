@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCommitEffect } from "./useCommitEffect.ts";
 import {
   getCached,
   setCached,
@@ -20,8 +21,6 @@ export {
   requestFeature,
   STALE_MS,
 };
-
-const useCommitEffect = typeof document !== "undefined" && typeof document.createElement === "function" ? useLayoutEffect : useEffect;
 
 interface UseFeatureOptions<T> {
   run: (signal: AbortSignal) => Promise<T>;

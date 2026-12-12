@@ -23,10 +23,11 @@ const {
   syncAttendanceDetails,
   pauseAttendanceSync,
   runManualAttendanceRefresh,
-  refreshSubjectDetail,
-  getCachedSubjectDetailEntry,
-  setCachedSubjectDetail,
 } = await server.ssrLoadModule("/src/lib/attendanceSync.ts");
+const { refreshSubjectDetail, getCachedSubjectDetailEntry, getSubjectCacheKey } =
+  await server.ssrLoadModule("/src/lib/subjectHistory.ts");
+const { setCached } = await server.ssrLoadModule("/src/lib/featureCache.ts");
+const { computeSubjectRowChecksum } = await server.ssrLoadModule("/src/lib/portalSchedule.ts");
 const { client } = await server.ssrLoadModule("/src/lib/portal.ts");
 const { invalidateCacheGeneration } = await server.ssrLoadModule("/src/hooks/useFeature.ts");
 
@@ -156,7 +157,13 @@ test("an open sheet pauses queued work until its history finishes, then all work
   const gate = deferred();
   const reads = [];
   client.post = async (_endpoint, payload) => { reads.push(payload.subjectid); await gate.promise; return response; };
-  const run = syncAttendanceDetails(options("sheet"));
+  const transitions = [];
+  const run = syncAttendanceDetails({
+    ...options("sheet"),
+    onProgress({ phase }) {
+      if (transitions.at(-1) !== phase) transitions.push(phase);
+    },
+  });
   try {
     await setImmediate();
     assert.deepEqual(reads, []);
@@ -170,6 +177,7 @@ test("an open sheet pauses queued work until its history finishes, then all work
   } finally { resume(); gate.resolve(); await run; }
   assert.equal((await run).complete, true);
   assert.equal(reads.length, 9);
+  assert.deepEqual(transitions, ["running", "paused", "running", "paused", "running", "complete"]);
 });
 
 test("a component outage stops queued subjects before its slow sibling finishes", async () => {
@@ -324,7 +332,8 @@ test("a stale portal reply cannot replace saved history that agrees with the ove
   const input = options("stale-reply");
   const row = { ...input.rows[0], Lpercentage: 94.4 };
   const saved = { L: logs(36, 34) };
-  setCachedSubjectDetail(input.session, input.base.registrationid, row, saved);
+  const key = getSubjectCacheKey(input.session.username, input.base.registrationid, row, input.session.instituteid);
+  setCached(key, saved, { checksum: computeSubjectRowChecksum(row) });
   client.post = async () => ({ response: logs(32, 30) });
   await refreshSubjectDetail(input.session, row, input.base).catch(() => {});
   const entry = getCachedSubjectDetailEntry(input.session.username, input.base.registrationid, row, input.session.instituteid);

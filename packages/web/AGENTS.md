@@ -8,7 +8,11 @@ Run focused commands from the repository root. For browser flows use `npm --work
 | Closing timer, Escape, Back | components/SubjectHistory.tsx, hooks/useAppBack.ts | native-interactions.spec.js |
 | History rows and filters | components/attendance/ClassLog.tsx | attendance-history.spec.js |
 | What-if controls and percentages | components/SubjectDetailSheet.tsx, lib/attendanceCalc.ts | attendance-calculator.spec.js, npm run test:attendance |
-| Fetching and retrying history | lib/attendanceSync.ts | npm run test:attendance:sync, attendance-sheet.spec.js |
+| Display, filter, select a subject | pages/AttendancePage.tsx | attendance-targets.spec.js |
+| Committed totals and cache events | hooks/attendance/useSubjectSnapshots.ts | npm run test:attendance:sync |
+| Refresh, resume and retry decisions | hooks/attendance/useAttendance.ts, hooks/usePageRefresh.ts | page-refresh.spec.js |
+| One subject, partial component reuse | lib/subjectHistory.ts | attendance-sheet.spec.js |
+| Overview and queue of subjects | lib/attendanceSync.ts | npm run test:attendance:sync, attendance-sheet.spec.js |
 | Marks and grade projections | sections/marks.tsx, sections/cgpa.tsx | npm run test:results, marks.spec.js |
 | Login and reconnect | components/SignInForm.tsx, hooks/useCaptcha.ts | captcha.spec.js, credentials.spec.js |
 | Tabs, deep links and reloads | pages/DashboardPage.tsx, sections/index.ts | native-interactions.spec.js |
