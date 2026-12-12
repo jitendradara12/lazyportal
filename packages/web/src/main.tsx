@@ -12,10 +12,19 @@ import { getNativeAppInfo, initializeNativeInteractions, hideKeyboard } from "./
 import { useKeyboardViewport } from "./hooks/useKeyboardViewport";
 import { applyThemePreference } from "./hooks/useThemePreference";
 
+// Only the Android fallback build uses this base. Keep normal reloads and
+// shared links on the hosted URL, including when connectivity returns.
+const packaged = import.meta.env.BASE_URL === "/__saved__/";
+if (packaged) history.replaceState(history.state, "", "/" + location.search + location.hash);
+
 function App() {
   const { session, isExpired, isRecovering, save, logout } = useSession();
   useKeyboardViewport();
   useEffect(() => { if (session) hideKeyboard(); }, [Boolean(session)]);
+  useEffect(() => {
+    if (packaged && !session) location.replace("/__saved__/offline.html");
+  }, [session]);
+  if (packaged && !session) return null;
   return (
     <>
       {!session ? (
@@ -71,11 +80,11 @@ if (typeof window !== "undefined") {
 createRoot(el).render(
   <ErrorBoundary>
     <App />
-    <Analytics />
+    {!packaged && <Analytics />}
   </ErrorBoundary>
 );
 
-if (typeof window !== "undefined" && "serviceWorker" in navigator && import.meta.env.PROD) {
+if (!packaged && typeof window !== "undefined" && "serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {
     void installOfflineShell().catch(() => {}); // Private browsing and some WebViews disable storage.
   });
@@ -95,7 +104,7 @@ async function installOfflineShell() {
 // Injected after load so the third-party connection never competes with the app's own bundles.
 if (
   typeof window !== "undefined" &&
-  import.meta.env.PROD &&
+  !packaged && import.meta.env.PROD &&
   !["localhost", "127.0.0.1", "0.0.0.0"].includes(window.location.hostname)
 ) {
   const inject = () => {

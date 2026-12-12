@@ -63,7 +63,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
 
   // Never intercept API proxy traffic, external redirects (/download), or non-GET requests
-  if (url.origin !== location.origin || url.pathname.startsWith("/api") || url.pathname === "/download" || event.request.method !== "GET") {
+  if (url.origin !== location.origin || url.pathname.startsWith("/__saved__/") || url.pathname.startsWith("/api") || url.pathname === "/download" || event.request.method !== "GET") {
     return;
   }
 
