@@ -1,7 +1,6 @@
-import { before, after, beforeEach, test } from "node:test";
+import { load } from "./fixtures/ssr.js";
+import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { fileURLToPath } from "node:url";
-import { createServer } from "vite";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -30,25 +29,8 @@ globalThis.window = {
   },
 };
 
-let alerts, AlertsPromptBanner;
-
-before(async () => {
-  const server = await createServer({
-    root: fileURLToPath(new URL("..", import.meta.url)),
-    server: { middlewareMode: true, hmr: false, ws: false },
-    appType: "custom",
-  });
-  try {
-    alerts = await server.ssrLoadModule("/src/lib/alerts.ts");
-    ({ AlertsPromptBanner } = await server.ssrLoadModule("/src/components/AlertsPromptBanner.tsx"));
-  } finally {
-    globalThis.__alertsTestServer = server;
-  }
-});
-
-after(async () => {
-  await globalThis.__alertsTestServer?.close();
-});
+const alerts = await load("/src/lib/alerts.ts");
+const { AlertsPromptBanner } = await load("/src/components/AlertsPromptBanner.tsx");
 
 beforeEach(() => {
   storage.clear();

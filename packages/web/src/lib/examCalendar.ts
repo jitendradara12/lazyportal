@@ -1,4 +1,3 @@
-import { googleCalendarUrl, calendarFile } from "./calendar.ts";
 import { examTimes, formatExamRoom, cleanExamSubject, type ExamRow } from "./exams.ts";
 
 export function examCalendarEvent(row: ExamRow) {
@@ -18,13 +17,4 @@ export function examCalendarEvent(row: ExamRow) {
     location,
     description: `Room: ${room}\nSeat: ${seat || "—"}`,
   };
-}
-
-export function googleExamUrl(row: ExamRow): string | null {
-  const event = examCalendarEvent(row);
-  return event ? googleCalendarUrl(event) : null;
-}
-
-export function examsCalendar(rows: ExamRow[], now = Date.now()): string | null {
-  return calendarFile(rows.map(examCalendarEvent).filter((event) => event !== null), now);
 }

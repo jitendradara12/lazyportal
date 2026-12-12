@@ -7,9 +7,7 @@ const {
   combinedAttendance,
   computeBunkMargin,
   formatSheetMargin,
-  getColorClass,
   parseClassLogs,
-  pct,
   simulateAttendance,
 } = await import("../src/lib/attendanceCalc.ts");
 
