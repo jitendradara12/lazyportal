@@ -100,7 +100,9 @@ test("proxy paths stay under the fixed StudentPortalAPI prefix", () => {
 });
 
 test("every API endpoint used by core stays under StudentPortalAPI", () => {
-  const coreFiles = ["packages/core/src/auth.js", "packages/core/src/features.js"];
+  const coreFiles = ["packages/core/src/auth.js", "packages/core/src/features.js",
+    ...fs.readdirSync(path.join(root, "packages/core/src/reads")).filter(f => f.endsWith(".js")).map(f => "packages/core/src/reads/" + f),
+  ];
   const apiPaths = new Set(
     coreFiles.flatMap((file) => {
       const source = fs.readFileSync(path.join(root, file), "utf8");

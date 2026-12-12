@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { createPortalTransport, portalApiPolicy } from "../src/portalTransport.js";
 import { featurePostEndpoints, marksReportEndpoints } from "../src/features.js";
 import { officialPortalPolicy } from "../src/officialPortal.js";
@@ -28,7 +28,9 @@ function setup(options = {}) {
 test("APK API policy matches core, covers existing reads/auth, and keeps official login blocked", async () => {
   const generated = JSON.parse(await readFile(new URL("../../../android/app/src/main/assets/portal-api-policy.json", import.meta.url), "utf8"));
   assert.deepEqual(generated, portalApiPolicy);
-  const features = await readFile(new URL("../src/features.js", import.meta.url), "utf8");
+  const dir = new URL("../src/reads/", import.meta.url);
+  const files = ["../features.js", ...(await readdir(dir)).filter(f => f.endsWith(".js"))];
+  const features = (await Promise.all(files.map(f => readFile(new URL(f, dir), "utf8")))).join("\n");
   for (const [, endpoint] of features.matchAll(/"(\/[A-Za-z][A-Za-z0-9_/-]+)"/g)) {
     assert.ok(portalApiPolicy.post.includes(endpoint) || Object.values(marksReportEndpoints).includes(endpoint), `missing reviewed read ${endpoint}`);
   }
