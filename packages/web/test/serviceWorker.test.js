@@ -154,6 +154,8 @@ test("API traffic, /download redirect, and non-GET requests bypass the service w
   for (const [path, method, mode] of [
     ["/api/token/getcaptcha", "GET", "cors"],
     ["/api/attendance", "POST", "cors"],
+    ["/__saved__/index.html", "GET", "navigate"],
+    ["/__saved__/assets/entry.js", "GET", "cors"],
     ["/download", "GET", "navigate"],
     ["/icon.svg", "HEAD", "cors"],
     ["/assets/index-Abcd1234.js", "POST", "cors"],

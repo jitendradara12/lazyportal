@@ -17,11 +17,13 @@ Targets `minSdk 24 / compileSdk 36 / targetSdk 36` (Node 22+, JDK 21, Android SD
 
 ## Offline and slow launches
 
-After the first successful online install of the web shell, a repeat launch can open saved data offline. The APK reports `offlineShell` through `NativeInteractions.getAppVersion` only when the WebView supports document-start scripts. Capacitor can then inject the native bridge even when the service worker returns cached HTML. Older APKs and WebViews keep the network boot path and the existing local error page.
+Android starts at the hosted URL. Deploy UI and calculation changes there as usual. On WebViews with document-start scripts, the service worker can also install a web build after an online visit. A normal launch gives the network 200 ms before trying that installed build. An explicit reload waits for the network. Data Saver skips optional files, so unopened tabs may need a connection on this path.
 
-A normal launch gives fresh HTML 200 ms before using the installed shell. An explicit reload waits for the network. Only static files are installed. Student records stay in the existing account-scoped caches, and live refreshes still require a connection. Data Saver skips optional assets, so unopened tabs may require connectivity.
+If the entry page fails to connect, Android can run the static build bundled by `npm run cap:sync`. It uses the same HTTPS origin under `/__saved__/` so the app can read its existing session and account-scoped records even without a service worker. The worker ignores that path. The APK serves only entry documents and build scripts and styles. API calls, other origins and certificate failures stay on their existing paths. Without a saved session the retry screen appears.
 
-For release QA, launch online once, confirm saved Attendance and Results, then force-stop the app. Reopen in airplane mode and verify both screens, Android Back and the installed version in More. Reconnect and check a manual refresh. Also verify first install without connectivity still reaches the local retry page.
+The bundled UI and calculations reflect the APK build date. Reloading or starting the app again requests the hosted version. Live data still requires connectivity. Older APKs need a native update for this fallback.
+
+For release QA, launch online once and confirm saved Attendance and Results. Enable airplane mode and reopen after both a swipe from Recents and a force-stop. Verify both screens, Android Back and the installed version in More. Reconnect, check manual refresh and relaunch to confirm hosted changes appear. Also verify a first install without connectivity reaches the retry page.
 
 ## Releases & Signing
 

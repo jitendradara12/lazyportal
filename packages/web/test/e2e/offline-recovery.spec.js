@@ -181,3 +181,54 @@ test("a failed background tab download leaves attendance open and preserves relo
   expect(await page.evaluate(() => sessionStorage.boots)).toBe("2");
   expect(await page.evaluate(() => sessionStorage.getItem("juet.chunk-reload"))).toBeNull();
 });
+
+test("APK fallback works without a worker and a reload returns to the hosted build", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Android WebView fallback");
+  const { build } = await import("vite");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const outDir = await mkdtemp(join(tmpdir(), "lazyportal-apk-"));
+  try {
+    await build({ base: "/__saved__/", logLevel: "error", build: { outDir } });
+    let online = true;
+    await page.route("**/*", route => {
+      const url = route.request().url();
+      if (online && url === LIVE) return route.fulfill({ contentType: "text/html", body: "Hosted build" });
+      const file = url.startsWith(LIVE + "__saved__/") && url.slice((LIVE + "__saved__/").length);
+      if (file && /^(index\.html|offline\.html|assets\/[\w-]+(?:\.[\w-]+)*\.(css|m?js))$/.test(file)) {
+        return route.fulfill({ path: join(outDir, file) });
+      }
+      return route.abort("internetdisconnected");
+    });
+    await page.goto(LIVE);
+    await page.evaluate(() => {
+      localStorage.setItem("juet.portal.session.v1", JSON.stringify({ username: "offline", token: "test", instituteid: "i" }));
+      localStorage.setItem("juet.cache.att.initial:offline:i", JSON.stringify({
+        updatedAt: Date.now(), data: { semesters: [], rows: [{ subjectid: "s", subjectcode: "NETWORKS(CS101)", Lpercentage: 80 }] },
+      }));
+      localStorage.setItem("juet.cache.marks.latest:offline:i", JSON.stringify({
+        updatedAt: Date.now(), data: {
+          semesters: [{ registrationid: "r", registrationcode: "2026ODDSEM" }], historyRecovered: true,
+          rows: [{ subjectcode: "PH304", eventcode: "T1", obtainedmarks: 12, fullmarks: 15 }],
+        },
+      }));
+    });
+    online = false;
+    await page.goto(LIVE + "__saved__/index.html");
+    await expect(page.locator(".att-subject-row")).toContainText(/Networks/i);
+    await page.getByRole("navigation").getByText("Results").click();
+    await expect(page.locator(".score-header .score-value")).toHaveText("12/15");
+    await expect(page.locator(".score-header")).toHaveCSS("display", "flex");
+    expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
+    online = true;
+    await page.reload();
+    await expect(page.getByText("Hosted build")).toBeVisible();
+    await page.evaluate(() => localStorage.removeItem("juet.portal.session.v1"));
+    online = false;
+    await page.goto(LIVE + "__saved__/index.html", { waitUntil: "commit" });
+    await expect(page.getByRole("button", { name: "Try Again" })).toBeVisible();
+  } finally {
+    await rm(outDir, { recursive: true, force: true });
+  }
+});

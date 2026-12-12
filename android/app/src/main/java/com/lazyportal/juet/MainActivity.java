@@ -14,6 +14,9 @@ import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.core.content.ContextCompat;
@@ -236,8 +239,31 @@ public class MainActivity extends BridgeActivity {
     }
 
     private final class PortalBridgeWebViewClient extends BridgeWebViewClient {
+        private final SavedLaunch savedLaunch;
+
         PortalBridgeWebViewClient(Bridge bridge) {
             super(bridge);
+            savedLaunch = new SavedLaunch(bridge);
+        }
+
+        @Override
+        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            if (destroyed) return;
+            String fallback = savedLaunch.fallbackUrl(request, error.getErrorCode());
+            if (fallback == null) {
+                super.onReceivedError(view, request, error);
+                return;
+            }
+            // Capacitor's default main-frame error handler opens localhost,
+            // which cannot read the hosted origin's saved session or courses.
+            restoreDefaultCacheMode(view);
+            view.loadUrl(fallback);
+        }
+
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            WebResourceResponse local = savedLaunch.intercept(request);
+            return local != null ? local : super.shouldInterceptRequest(view, request);
         }
 
         @Override
