@@ -265,8 +265,7 @@ test("history scrolls without dismissing; the close button still works", async (
   await expect(dialog).toHaveCount(0);
 });
 
-test("a native touch drag dismisses the mobile sheet", async ({ page, browserName }) => {
-  test.skip(browserName !== "chromium", "Native touch swipes require Chromium's input API");
+async function swipeDown(page) {
   const box = await page.locator(".att-sheet-handle").boundingBox();
   const client = await page.context().newCDPSession(page);
   const x = box.x + box.width / 2;
@@ -277,6 +276,30 @@ test("a native touch drag dismisses the mobile sheet", async ({ page, browserNam
   }
   await expect.poll(() => page.getByRole("dialog").evaluate((el) => getComputedStyle(el).translate)).toBe("0px 120px");
   await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
+test("the first tap after a swipe opens a different subject during the exit animation", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Native touch swipes require Chromium's input API");
+  await page.evaluate(session => {
+    const key = ["att.initial", session.username, session.instituteid].map(encodeURIComponent).join(":");
+    const entry = JSON.parse(localStorage.getItem("juet.cache." + key));
+    entry.data.rows.push({ subjectid: "subject2", subjectcode: "NETWORKS(CS102)", Psubjectcomponentid: "p2" });
+    localStorage.setItem("juet.cache." + key, JSON.stringify(entry));
+    window.dispatchEvent(new CustomEvent("juet:cache-updated", { detail: { key } }));
+  }, SESSION);
+  const row = await page.getByRole("button", { name: /Networks, .*attendance/i }).boundingBox();
+  await swipeDown(page);
+  // A coordinate tap, unlike locator.click(), never waits for overlays or retries.
+  await page.touchscreen.tap(row.x + row.width / 2, row.y + row.height / 2);
+  const next = page.getByRole("dialog", { name: /Networks/i });
+  await expect(next).toBeVisible({ timeout: 1800 });
+  await next.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  await expect(next).toBeVisible();
+});
+
+test("a native touch drag dismisses the mobile sheet", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Native touch swipes require Chromium's input API");
+  await swipeDown(page);
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 

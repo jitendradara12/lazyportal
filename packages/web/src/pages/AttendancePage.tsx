@@ -509,6 +509,7 @@ export function AttendancePage({
       {/* Slide-over sheet for detailed history */}
       {activeSelectedSubject && (
         <SubjectHistory
+          key={rowSubId(activeSelectedSubject)}
           Sheet={SubjectDetailSheet}
           row={activeSelectedSubject}
           registrationid={sem?.registrationid}
@@ -516,7 +517,7 @@ export function AttendancePage({
           session={session}
           cachedDetail={subjectStates.get(rowSubId(activeSelectedSubject))?.entry.data ?? undefined}
           onDetailLoaded={detailAvailable}
-          onClose={() => setSelectedSubject(null)}
+          onClose={() => setSelectedSubject(current => current === selectedSubject ? null : current)}
         />
       )}
 

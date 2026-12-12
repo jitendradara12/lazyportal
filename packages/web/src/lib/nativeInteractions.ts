@@ -53,8 +53,13 @@ export const appBack = createBackHandlers((enabled: boolean) => {
     webPushed = true;
     window.history.pushState({ juetOverlay: true }, "");
   } else if (!enabled && webPushed) {
-    webPushed = false;
-    if (window.history.state?.juetOverlay) window.history.back();
+    // A sheet can be replaced in the same React commit. Keep its history
+    // entry so a delayed popstate cannot dismiss the replacement.
+    queueMicrotask(() => {
+      if (appBack.enabled || !webPushed) return;
+      webPushed = false;
+      if (window.history.state?.juetOverlay) window.history.back();
+    });
   }
 });
 

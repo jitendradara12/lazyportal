@@ -224,6 +224,7 @@ export function SubjectDetailSheet({
 }: SheetProps) {
   const isUpdating = detail.loading || detail.refreshing;
   const card = useRef<HTMLDivElement>(null);
+  const dragSurface = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointerId: number; startY: number; startedAt: number } | null>(null);
   const [targets] = useAttendanceTargets();
   const [defaultTarget] = useDefaultAttendanceTarget();
@@ -345,6 +346,18 @@ export function SubjectDetailSheet({
     return () => clearTimeout(timer);
   }, [isSimulated, sim.pct, baseSim.pct]);
 
+  // Cancel the browser fling on the drag surface. Otherwise Chromium can
+  // consume the next tap to stop momentum, even with touch-action: none.
+  useEffect(() => {
+    const top = dragSurface.current;
+    if (!top) return;
+    const preventFling = (event: TouchEvent) => {
+      if (drag.current && event.cancelable) event.preventDefault();
+    };
+    top.addEventListener("touchmove", preventFling, { passive: false });
+    return () => top.removeEventListener("touchmove", preventFling);
+  }, []);
+
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
     if (!event.isPrimary || event.button !== 0 || isClosing ||
         (event.target as HTMLElement)?.closest?.("button") ||
@@ -399,7 +412,7 @@ export function SubjectDetailSheet({
         aria-modal="true"
         aria-labelledby="att-sheet-title"
       >
-        <div className="att-sheet-top">
+        <div className="att-sheet-top" ref={dragSurface}>
           {/* Mobile Drag Indicator Handle */}
           <div className="att-sheet-handle" aria-hidden="true" {...dragHandlers}><span /></div>
 
