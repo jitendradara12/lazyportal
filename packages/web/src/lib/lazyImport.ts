@@ -4,13 +4,18 @@ const RELOADED = "juet.chunk-reload";
  * Wrap a dynamic import so a deployment that replaced this hashed chunk under a long-open tab
  * recovers by reloading once into the new shell, instead of surfacing a load error.
  */
-export function lazyImport<T>(factory: () => Promise<T>, id: string): () => Promise<T> {
-  return () => factory().then(
+export function lazyImport<T>(factory: () => Promise<T>, id: string) {
+  // A tab can be tapped while Vite is still waiting for its stylesheet.
+  // Join that exact import so the first render waits for both CSS and JS.
+  let pending: Promise<T> | undefined;
+  const read = () => pending ??= factory();
+  const load = () => read().then(
     (module) => {
       try { if (sessionStorage.getItem(RELOADED) === id) sessionStorage.removeItem(RELOADED); } catch {}
       return module;
     },
     (error) => {
+      pending = undefined;
       const online = typeof navigator === "undefined" || navigator.onLine !== false;
       try {
         if (online && !sessionStorage.getItem(RELOADED)) {
@@ -24,4 +29,7 @@ export function lazyImport<T>(factory: () => Promise<T>, id: string): () => Prom
       throw error;
     },
   );
+  // Speculative downloads must never reload the student's current screen.
+  // Leave a failed import for the foreground loader's one-shot recovery.
+  return Object.assign(load, { prefetch: () => { void read().catch(() => {}); } });
 }

@@ -23,7 +23,7 @@ export function prefetchIdle() {
   if (saveData) return;
   const run = () => {
     prefetchTabs();
-    for (const load of [loadMore, loadSubjectSheet, loadReconnect]) void load().catch(() => {});
+    for (const load of [loadMore, loadSubjectSheet, loadReconnect]) load.prefetch();
   };
   if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 4000 });
   else setTimeout(run, 2000);
