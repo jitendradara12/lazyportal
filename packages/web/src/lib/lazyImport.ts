@@ -15,7 +15,6 @@ export function lazyImport<T>(factory: () => Promise<T>, id: string) {
       return module;
     },
     (error) => {
-      pending = undefined;
       const online = typeof navigator === "undefined" || navigator.onLine !== false;
       try {
         if (online && !sessionStorage.getItem(RELOADED)) {
