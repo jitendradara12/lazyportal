@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { useAttendanceTargets, useDefaultAttendanceTarget } from "../hooks/useDefaultAttendanceTarget";
 import { useAppBack } from "../hooks/useAppBack";
 
 /** Small floating control: shows the attendance target, expands to pick another. */
-export function TargetFab() {
-  const [targets] = useAttendanceTargets();
-  const [target, setTarget] = useDefaultAttendanceTarget();
-  const [open, setOpen] = useState(false);
-  const [closing, setClosing] = useState(false);
+export function TargetFab({ targets, target, setTarget }: {
+  targets: readonly number[];
+  target: number;
+  setTarget: (value: number) => void;
+}) {
+  const [phase, setPhase] = useState<"closed" | "open" | "closing">("closed");
+  const open = phase !== "closed";
+  const closing = phase === "closing";
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const closeDelay = useRef<ReturnType<typeof setTimeout>>();
@@ -16,7 +18,7 @@ export function TargetFab() {
   function close(focusButton = false) {
     clearTimeout(closeDelay.current);
     restoreFocus.current = focusButton;
-    setClosing(true);
+    setPhase("closing");
   }
 
   useAppBack(open, () => close(true));
@@ -47,8 +49,7 @@ export function TargetFab() {
     if (!closing) return;
     // Reduced motion disables animationend; closing must also work without it.
     const timer = setTimeout(() => {
-      setClosing(false);
-      setOpen(false);
+      setPhase("closed");
     }, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 300);
     return () => clearTimeout(timer);
   }, [closing]);
@@ -77,7 +78,7 @@ export function TargetFab() {
           ))}
         </div>
       ) : (
-        <button ref={button} type="button" className="target-fab-btn is-entering" onClick={() => setOpen(true)} aria-label={`Attendance target ${target}%. Change`}>
+        <button ref={button} type="button" className="target-fab-btn is-entering" onClick={() => setPhase("open")} aria-label={`Attendance target ${target}%. Change`}>
           Target {target}%
         </button>
       )}

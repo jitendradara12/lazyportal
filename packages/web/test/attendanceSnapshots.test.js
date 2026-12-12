@@ -148,7 +148,7 @@ test("2. AttendancePage reads the scoped cache after sheet closes and ignores un
   }
 });
 
-test("2b. opening a cached sheet reveals cross-tab history without a local cache event", async () => {
+test("2b. opening a cached sheet reveals cross-tab history without a local cache event", async (t) => {
   const session = makeSession({ username: "sheet-cache-user" });
   const row = { subjectid: "s0", subjectcode: "Compilers", Lsubjectcomponentid: "l0" };
   seedOverview(session, [row]);
@@ -156,10 +156,14 @@ test("2b. opening a cached sheet reveals cross-tab history without a local cache
   const checksum = computeSubjectRowChecksum(row);
   setCached(key, { L: logs(4, 3) }, { checksum });
   client.post = async () => { throw Object.assign(new Error("Offline"), { code: "NETWORK_ERROR" }); };
+  const reads = t.mock.method(localStorage, "getItem");
+  const targetReads = () => reads.mock.calls.filter(({ arguments: [key] }) =>
+    key === "juet.portal.attendance.targets" || key === "juet.portal.attendance.default_target").length;
   const mounted = await mount(createElement(AttendancePage, { session, onLogout() {} }));
   try {
     await flush();
     assert.match(mounted.container.textContent, /3\/4 classes/);
+    assert.equal(targetReads(), 2, "rows and target control share one preference pair");
     localStorage.setItem(`juet.cache.${key}`, JSON.stringify({
       data: { L: logs(5, 5) }, updatedAt: Date.now() + 1000, checksum,
     }));
@@ -168,6 +172,7 @@ test("2b. opening a cached sheet reveals cross-tab history without a local cache
     const rowButton = mounted.container.findAll((el) => el.tagName === "BUTTON" && el.getAttribute("aria-label")?.startsWith("Compilers,"))[0];
     await act(async () => { rowButton.click(); });
     await flush();
+    assert.equal(targetReads(), 4, "the sheet reads one additional preference pair");
     assert.match(mounted.container.textContent, /5\/5 classes/);
   } finally {
     await mounted.unmount();

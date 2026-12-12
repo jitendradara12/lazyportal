@@ -12,7 +12,7 @@ import {
   subjectName,
 } from "../lib/attendanceCalc";
 import { WhatIfStepper } from "./WhatIfStepper";
-import { useAttendanceTargets, useDefaultAttendanceTarget } from "../hooks/useDefaultAttendanceTarget";
+import { useAttendanceTargets } from "../hooks/useAttendanceTargets";
 import { selectionHaptic } from "../lib/nativeInteractions";
 import { SLOW_PORTAL_MESSAGE } from "../hooks/useSlowRequest";
 
@@ -22,8 +22,7 @@ export function SubjectDetailSheet({
   row, activeDetail, savedBreakdown, detail, recovering, slow, handleClose, isClosing,
 }: SheetProps) {
   const isUpdating = detail.loading || detail.refreshing;
-  const [targets] = useAttendanceTargets();
-  const [defaultTarget] = useDefaultAttendanceTarget();
+  const { targets, defaultTarget } = useAttendanceTargets();
   const [target, setTarget] = useState(defaultTarget);
   const [attendCount, setAttendCount] = useState(0);
   const [bunkCount, setBunkCount] = useState(0);

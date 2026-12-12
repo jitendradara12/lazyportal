@@ -1,13 +1,13 @@
 import "./more.css";
-import { useRef, useState, type FormEvent } from "react";
+import { useRef } from "react";
 import { Capacitor } from "@capacitor/core";
 import { usePageRefresh } from "../hooks/usePageRefresh";
-import { parseAttendanceTargetChoices, useAttendanceTargets, useDefaultAttendanceTarget } from "../hooks/useDefaultAttendanceTarget";
+import { TargetPreference } from "../components/attendance/TargetPreference";
 import { THEME_OPTIONS, useThemePreference } from "../hooks/useThemePreference";
 import { FacultySection } from "../sections/faculty";
 import { SelectPill, TopBar } from "../components/AppBar";
 import { titleCase } from "../components/DataViews";
-import { BellIcon, CloseIcon, GitHubIcon } from "../components/icons";
+import { BellIcon, GitHubIcon } from "../components/icons";
 import { OfficialPortalEntry } from "../components/OfficialPortalEntry";
 import { selectionHaptic } from "../lib/nativeInteractions";
 import { AppUpdateAction } from "../components/AppUpdateAction";
@@ -38,42 +38,8 @@ export function MorePage({
 
   const refreshFaculty = useRef<() => Promise<unknown>>(null);
   const pageRefresh = usePageRefresh("more", session, false, async () => refreshFaculty.current?.());
-  const [targets, setTargets] = useAttendanceTargets();
-  const [defaultTarget, setDefaultTarget] = useDefaultAttendanceTarget();
-  const [editingTargets, setEditingTargets] = useState(false);
-  const [targetDraft, setTargetDraft] = useState<[string, string, string]>(["", "", ""]);
-  const [targetError, setTargetError] = useState<string | null>(null);
   const [theme, setTheme] = useThemePreference();
   const alerts = useAlerts();
-
-  const startEditingTargets = () => {
-    selectionHaptic();
-    setTargetDraft([String(targets[0]), String(targets[1]), String(targets[2])]);
-    setTargetError(null);
-    setEditingTargets(true);
-  };
-
-  const cancelEditingTargets = () => {
-    setEditingTargets(false);
-    setTargetError(null);
-  };
-
-  const saveTargetChoices = (e: FormEvent) => {
-    e.preventDefault();
-    const parsed = parseAttendanceTargetChoices(targetDraft);
-    if (!parsed) {
-      setTargetError("Use 3 unique values (1–99)");
-      return;
-    }
-    selectionHaptic();
-    const selectedIndex = targets.indexOf(defaultTarget);
-    setTargets(parsed);
-    if (!parsed.includes(defaultTarget)) {
-      setDefaultTarget(parsed[selectedIndex]);
-    }
-    setEditingTargets(false);
-    setTargetError(null);
-  };
 
   return (
     <div className="page">
@@ -131,99 +97,7 @@ export function MorePage({
         </div>
 
         <div className="more-preferences-group">
-          <section className="more-preference" aria-label="Default attendance target">
-            <div className="more-preference-head">
-              <span className="m3-leading-icon-circle more-preference-icon" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10" />
-                  <circle cx="12" cy="12" r="6" />
-                  <circle cx="12" cy="12" r="2" />
-                </svg>
-              </span>
-              <div className="more-preference-copy">
-                <h2>Target</h2>
-                {targetError && <p className="more-preference-sub is-error" role="alert">{targetError}</p>}
-              </div>
-            </div>
-            {editingTargets ? (
-              <form
-                className="more-preference-control more-target-form"
-                onSubmit={saveTargetChoices}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    cancelEditingTargets();
-                  }
-                }}
-              >
-                <div className="segmented-pill-toggle more-preference-toggle more-target-inputs">
-                  {targetDraft.map((val, idx) => (
-                    <label key={idx} className="segmented-pill more-target-pill">
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        maxLength={2}
-                        autoFocus={idx === 0}
-                        aria-label={`Target choice ${idx + 1}`}
-                        value={val}
-                        onChange={(e) => {
-                          const digits = e.target.value.replace(/\D/g, "").slice(0, 2);
-                          setTargetDraft((prev) => {
-                            const next: [string, string, string] = [...prev];
-                            next[idx] = digits;
-                            return next;
-                          });
-                          setTargetError(null);
-                        }}
-                      />
-                      <span aria-hidden="true">%</span>
-                    </label>
-                  ))}
-                </div>
-                <button type="submit" className="more-target-action is-save" aria-label="Save target choices" title="Save">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="m5 12 5 5L20 7" />
-                  </svg>
-                </button>
-                <button type="button" className="more-target-action" onClick={cancelEditingTargets} aria-label="Cancel editing target choices" title="Cancel">
-                  <CloseIcon />
-                </button>
-              </form>
-            ) : (
-              <div className="more-preference-control">
-                <div className="segmented-pill-toggle more-preference-toggle" role="radiogroup" aria-label="Default attendance target">
-                  {targets.map((target) => (
-                    <button
-                      key={target}
-                      type="button"
-                      role="radio"
-                      aria-checked={defaultTarget === target}
-                      className={`segmented-pill ${defaultTarget === target ? "active" : ""}`}
-                      onClick={() => {
-                        selectionHaptic();
-                        setDefaultTarget(target);
-                      }}
-                    >
-                      {target}%
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="more-target-action"
-                  onClick={startEditingTargets}
-                  aria-label="Edit target choices"
-                  title="Edit choices"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M12 20h9" />
-                    <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                  </svg>
-                </button>
-              </div>
-            )}
-          </section>
+          <TargetPreference />
 
           <section className="more-preference" aria-label="Appearance">
             <div className="more-preference-head">
