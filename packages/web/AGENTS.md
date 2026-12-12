@@ -13,7 +13,9 @@ Run focused commands from the repository root. For browser flows use `npm --work
 | Refresh, resume and retry decisions | hooks/attendance/useAttendance.ts, hooks/usePageRefresh.ts | page-refresh.spec.js |
 | One subject, partial component reuse | lib/subjectHistory.ts | attendance-sheet.spec.js |
 | Overview and queue of subjects | lib/attendanceSync.ts | npm run test:attendance:sync, attendance-sheet.spec.js |
-| Marks and grade projections | sections/marks.tsx, sections/cgpa.tsx | npm run test:results, marks.spec.js |
+| Scores and PDF recovery | sections/marks.tsx, sections/results/ScoreGroup.tsx | marks.spec.js, marks-recovery.spec.js |
+| Published grades and chart | lib/cgpa.ts, sections/cgpa.tsx, sections/results/GpaChart.tsx | npm run test:results, cgpa.spec.js |
+| Forecast math, saved picks, controls | lib/forecast.ts, hooks/useGradeForecasts.ts, sections/results/ForecastWorkbench.tsx | npm run test:results, cgpa.spec.js |
 | Login and reconnect | components/SignInForm.tsx, hooks/useCaptcha.ts | captcha.spec.js, credentials.spec.js |
 | Tabs, deep links and reloads | pages/DashboardPage.tsx, sections/index.ts | native-interactions.spec.js |
 | Worker and Android fallback | main.tsx and ../public/sw.js | offline-recovery.spec.js |
