@@ -37,13 +37,13 @@ final class WebViewHealthMonitor {
     enum RecoveryAction {
         NONE,
         RETRY_WITH_CLEAN_CACHE,
+        TRY_SAVED_LAUNCH,
         LOAD_OFFLINE_FALLBACK
     }
 
     enum WarmStartAction {
         NONE,
         LOAD_APP_URL,
-        RELOAD_STALLED_WITH_CLEAN_CACHE,
         REARM_STALL_WATCHDOG,
         CHECK_READINESS
     }
@@ -70,6 +70,7 @@ final class WebViewHealthMonitor {
     private LoadState state = LoadState.IDLE;
     private long loadStartedAtMs;
     private boolean retriedWithCleanCache;
+    private boolean openingSaved;
 
     static boolean isOfflineUrl(String url, String errorUrl) {
         if (url == null || url.isEmpty() || errorUrl == null || errorUrl.isEmpty()) {
@@ -137,8 +138,18 @@ final class WebViewHealthMonitor {
         return beginLoad(nowMs);
     }
 
+    // The packaged UI rewrites its location to "/", so the URL alone cannot
+    // distinguish a failed packaged mount from a stalled hosted launch.
+    boolean startSavedLaunch(long nowMs) {
+        if (openingSaved) return false;
+        openingSaved = true;
+        beginLoad(nowMs);
+        return true;
+    }
+
     /** Resets retry budget and starts a fresh tracked load for an explicit user retry. */
     PageStartAction onManualRetry(long nowMs) {
+        openingSaved = false;
         retriedWithCleanCache = false;
         return beginLoad(nowMs);
     }
@@ -146,6 +157,7 @@ final class WebViewHealthMonitor {
     PageStartAction onPageStarted(String url, String errorUrl, long nowMs) {
         if (isOfflineUrl(url, errorUrl)) {
             state = LoadState.OFFLINE;
+            openingSaved = false;
             return PageStartAction.CANCEL_FOR_OFFLINE;
         }
         return beginLoad(nowMs);
@@ -154,6 +166,7 @@ final class WebViewHealthMonitor {
     PageLoadAction onPageLoaded(String url, String errorUrl) {
         if (isOfflineUrl(url, errorUrl)) {
             state = LoadState.OFFLINE;
+            openingSaved = false;
             retriedWithCleanCache = false;
             return PageLoadAction.CLEAR_FOR_OFFLINE;
         }
@@ -164,6 +177,7 @@ final class WebViewHealthMonitor {
     }
 
     void onEarlyMountConfirmed(String url, String errorUrl) {
+        openingSaved = false;
         state = isOfflineUrl(url, errorUrl) ? LoadState.OFFLINE : LoadState.MOUNTED;
         retriedWithCleanCache = false;
     }
@@ -183,14 +197,19 @@ final class WebViewHealthMonitor {
 
     RecoveryAction onReadinessEvaluated(String url, String errorUrl, String evalResult) {
         if (confirmReady(url, errorUrl, evalResult)) return RecoveryAction.NONE;
-        if (!retriedWithCleanCache) {
+        // A completed document may have stale chunks. A stalled navigation
+        // already waited the full deadline, so avoid a second network wait.
+        if (!openingSaved && state != LoadState.LOADING && !retriedWithCleanCache) {
             retriedWithCleanCache = true;
             return RecoveryAction.RETRY_WITH_CLEAN_CACHE;
         }
         boolean hasErrorUrl = errorUrl != null && !errorUrl.isEmpty();
-        state = hasErrorUrl ? LoadState.OFFLINE : LoadState.IDLE;
         retriedWithCleanCache = false;
-        return hasErrorUrl ? RecoveryAction.LOAD_OFFLINE_FALLBACK : RecoveryAction.NONE;
+        state = LoadState.IDLE;
+        if (!hasErrorUrl) return RecoveryAction.NONE;
+        if (!openingSaved) return RecoveryAction.TRY_SAVED_LAUNCH;
+        state = LoadState.OFFLINE;
+        return RecoveryAction.LOAD_OFFLINE_FALLBACK;
     }
 
     WarmStartDecision onStart(String url, String errorUrl, long nowMs) {
@@ -202,18 +221,13 @@ final class WebViewHealthMonitor {
             state = LoadState.OFFLINE;
             return WarmStartDecision.of(WarmStartAction.NONE);
         }
+        if (state == LoadState.LOADING) {
+            long elapsedMs = Math.max(0L, nowMs - loadStartedAtMs);
+            return WarmStartDecision.rearm(Math.max(0L, STALL_TIMEOUT_MS - elapsedMs));
+        }
         if (isBlankUrl(url)) {
             onManualRetry(nowMs);
             return WarmStartDecision.of(WarmStartAction.LOAD_APP_URL);
-        }
-        if (state == LoadState.LOADING) {
-            long elapsedMs = Math.max(0L, nowMs - loadStartedAtMs);
-            if (elapsedMs >= STALL_TIMEOUT_MS) {
-                retriedWithCleanCache = true;
-                loadStartedAtMs = nowMs;
-                return WarmStartDecision.of(WarmStartAction.RELOAD_STALLED_WITH_CLEAN_CACHE);
-            }
-            return WarmStartDecision.rearm(Math.max(1L, STALL_TIMEOUT_MS - elapsedMs));
         }
         return WarmStartDecision.of(WarmStartAction.CHECK_READINESS);
     }

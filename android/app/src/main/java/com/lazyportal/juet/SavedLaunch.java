@@ -22,17 +22,34 @@ final class SavedLaunch {
         appUrl = bridge.getAppUrl();
     }
 
-    private boolean appRequest(WebResourceRequest request) {
-        Uri url = request.getUrl();
-        return "GET".equals(request.getMethod()) && "https".equals(url.getScheme()) &&
+    private boolean isAppOrigin(Uri url) {
+        return "https".equals(url.getScheme()) &&
             WebViewHealthMonitor.sameOrigin(url.toString(), appUrl);
     }
 
-    String fallbackUrl(WebResourceRequest request, int code) {
-        if (!request.isForMainFrame() || !appRequest(request)) return null;
-        Uri url = request.getUrl();
+    String stalledUrl(String currentUrl) {
+        // Before the first navigation commits, WebView may still report about:blank.
+        String target = WebViewHealthMonitor.isBlankUrl(currentUrl) ? appUrl : currentUrl;
+        return target == null ? null : entryUrl(Uri.parse(target));
+    }
+
+    private String entryUrl(Uri url) {
+        if (!isAppOrigin(url)) return null;
         String path = url.getEncodedPath();
         if (!"".equals(path) && !"/".equals(path) && !"/index.html".equals(path)) return null;
+        return url.buildUpon().encodedPath(BASE + "index.html").build().toString();
+    }
+
+    private String entryFallback(WebResourceRequest request) {
+        if (!request.isForMainFrame() || !"GET".equals(request.getMethod())) return null;
+        return entryUrl(request.getUrl());
+    }
+
+    String httpFallbackUrl(WebResourceRequest request, int status) {
+        return status >= 500 && status < 600 ? entryFallback(request) : null;
+    }
+
+    String fallbackUrl(WebResourceRequest request, int code) {
         switch (code) {
             // Chromium maps some offline failures to the generic WebView error.
             case WebViewClient.ERROR_UNKNOWN:
@@ -40,7 +57,7 @@ final class SavedLaunch {
             case WebViewClient.ERROR_CONNECT:
             case WebViewClient.ERROR_TIMEOUT:
             case WebViewClient.ERROR_IO:
-                return url.buildUpon().encodedPath(BASE + "index.html").build().toString();
+                return entryFallback(request);
             default:
                 return null;
         }
@@ -48,7 +65,7 @@ final class SavedLaunch {
 
     WebResourceResponse intercept(WebResourceRequest request) {
         String path = request.getUrl().getEncodedPath();
-        if (path == null || !path.startsWith(BASE) || !appRequest(request)) return null;
+        if (path == null || !path.startsWith(BASE) || !"GET".equals(request.getMethod()) || !isAppOrigin(request.getUrl())) return null;
         String file = path.substring(BASE.length());
         boolean document = file.equals("index.html") || file.equals("offline.html");
         if (document ? !request.isForMainFrame() : !ASSET.matcher(file).matches()) return null;

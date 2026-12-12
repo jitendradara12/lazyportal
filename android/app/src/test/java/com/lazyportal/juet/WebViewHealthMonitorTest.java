@@ -69,12 +69,42 @@ public class WebViewHealthMonitorTest {
         assertEquals(WebViewHealthMonitor.WarmStartAction.REARM_STALL_WATCHDOG, rearm.action);
         assertEquals(WebViewHealthMonitor.STALL_TIMEOUT_MS - 2_500L, rearm.remainingWatchdogMs);
 
-        // Returning past stall timeout immediately reloads with clean cache.
-        assertEquals(
-            WebViewHealthMonitor.WarmStartAction.RELOAD_STALLED_WITH_CLEAN_CACHE,
-            monitor.onStart(APP_URL, ERROR_URL, 1_000L + WebViewHealthMonitor.STALL_TIMEOUT_MS).action
-        );
-        assertTrue(monitor.hasRetriedWithCleanCache());
+        // Resume probes the page first, in case it mounted while backgrounded.
+        WebViewHealthMonitor.WarmStartDecision expired =
+            monitor.onStart(APP_URL, ERROR_URL, 1_000L + WebViewHealthMonitor.STALL_TIMEOUT_MS);
+        assertEquals(WebViewHealthMonitor.WarmStartAction.REARM_STALL_WATCHDOG, expired.action);
+        assertEquals(0L, expired.remainingWatchdogMs);
+        assertEquals(WebViewHealthMonitor.RecoveryAction.TRY_SAVED_LAUNCH,
+            monitor.onReadinessEvaluated(APP_URL, ERROR_URL, "false"));
+    }
+
+    @Test
+    public void stalledBootTriesSavedOnceEvenIfTheBundleRestoresTheHostedUrl() {
+        WebViewHealthMonitor monitor = new WebViewHealthMonitor();
+        monitor.onBootStarted(0L);
+        assertEquals(WebViewHealthMonitor.RecoveryAction.TRY_SAVED_LAUNCH,
+            monitor.onReadinessEvaluated(null, ERROR_URL, null));
+        assertTrue(monitor.startSavedLaunch(9_000L));
+        assertFalse(monitor.startSavedLaunch(9_005L));
+        monitor.onPageStarted(APP_URL + "__saved__/index.html", ERROR_URL, 9_010L);
+        monitor.onPageLoaded(APP_URL, ERROR_URL);
+        assertEquals(WebViewHealthMonitor.RecoveryAction.LOAD_OFFLINE_FALLBACK,
+            monitor.onReadinessEvaluated(APP_URL, ERROR_URL, "false"));
+
+        monitor.onManualRetry(12_000L);
+        assertEquals(WebViewHealthMonitor.RecoveryAction.TRY_SAVED_LAUNCH,
+            monitor.onReadinessEvaluated(APP_URL, ERROR_URL, "false"));
+    }
+
+    @Test
+    public void successfulSavedLaunchAllowsFallbackOnNextNavigation() {
+        WebViewHealthMonitor monitor = new WebViewHealthMonitor();
+        assertTrue(monitor.startSavedLaunch(0L));
+        assertEquals(WebViewHealthMonitor.RecoveryAction.NONE,
+            monitor.onReadinessEvaluated(APP_URL, ERROR_URL, "true"));
+        monitor.onPageStarted(APP_URL, ERROR_URL, 12_000L);
+        assertEquals(WebViewHealthMonitor.RecoveryAction.TRY_SAVED_LAUNCH,
+            monitor.onReadinessEvaluated(APP_URL, ERROR_URL, "false"));
     }
 
     @Test
@@ -131,6 +161,7 @@ public class WebViewHealthMonitorTest {
         WebViewHealthMonitor monitor = new WebViewHealthMonitor();
 
         monitor.onBootStarted(1_000L);
+        monitor.onPageLoaded(APP_URL, ERROR_URL);
         assertEquals(
             WebViewHealthMonitor.RecoveryAction.RETRY_WITH_CLEAN_CACHE,
             monitor.onReadinessEvaluated(APP_URL, ERROR_URL, "false")
@@ -147,6 +178,7 @@ public class WebViewHealthMonitorTest {
         WebViewHealthMonitor monitor = new WebViewHealthMonitor();
 
         monitor.onBootStarted(1_000L);
+        monitor.onPageLoaded(APP_URL, ERROR_URL);
         assertEquals(
             WebViewHealthMonitor.RecoveryAction.RETRY_WITH_CLEAN_CACHE,
             monitor.onReadinessEvaluated(APP_URL, ERROR_URL, "false")
@@ -162,7 +194,7 @@ public class WebViewHealthMonitorTest {
     }
 
     @Test
-    public void unmountedPostLoadRetriesOnceWithCleanCacheThenFallsBackToOffline() {
+    public void unmountedPostLoadRetriesOnceWithCleanCacheThenTriesSaved() {
         WebViewHealthMonitor monitor = new WebViewHealthMonitor();
 
         assertEquals(
@@ -179,7 +211,7 @@ public class WebViewHealthMonitorTest {
         );
         assertTrue(monitor.hasRetriedWithCleanCache());
 
-        // Second attempt fails (e.g. eval timeout returns null) -> offline fallback.
+        // A second failed mount can still use the packaged build.
         assertEquals(
             WebViewHealthMonitor.PageStartAction.ARM_STALL_WATCHDOG,
             monitor.onPageStarted(APP_URL, ERROR_URL, 4_000L)
@@ -189,7 +221,7 @@ public class WebViewHealthMonitorTest {
             monitor.onPageLoaded(APP_URL, ERROR_URL)
         );
         assertEquals(
-            WebViewHealthMonitor.RecoveryAction.LOAD_OFFLINE_FALLBACK,
+            WebViewHealthMonitor.RecoveryAction.TRY_SAVED_LAUNCH,
             monitor.onReadinessEvaluated(APP_URL, ERROR_URL, null)
         );
         assertFalse(monitor.isLoadInProgress());
@@ -219,6 +251,7 @@ public class WebViewHealthMonitorTest {
 
         // Later failure gets a fresh clean-cache retry instead of jumping straight to offline.
         monitor.onPageStarted(APP_URL, ERROR_URL, 10_000L);
+        monitor.onPageLoaded(APP_URL, ERROR_URL);
         assertEquals(
             WebViewHealthMonitor.RecoveryAction.RETRY_WITH_CLEAN_CACHE,
             monitor.onReadinessEvaluated(APP_URL, ERROR_URL, "false")
@@ -230,6 +263,7 @@ public class WebViewHealthMonitorTest {
         WebViewHealthMonitor monitor = new WebViewHealthMonitor();
 
         monitor.onPageStarted(APP_URL, null, 1_000L);
+        monitor.onPageLoaded(APP_URL, null);
         assertEquals(
             WebViewHealthMonitor.RecoveryAction.RETRY_WITH_CLEAN_CACHE,
             monitor.onReadinessEvaluated(APP_URL, null, "false")
@@ -311,6 +345,7 @@ public class WebViewHealthMonitorTest {
 
         // Blank URL on warm resume reloads appUrl and resets retry state.
         monitor.onPageStarted(APP_URL, ERROR_URL, 1_100L);
+        monitor.onPageLoaded(APP_URL, ERROR_URL);
         monitor.onReadinessEvaluated(APP_URL, ERROR_URL, "false");
         assertTrue(monitor.hasRetriedWithCleanCache());
         assertEquals(
@@ -326,11 +361,10 @@ public class WebViewHealthMonitorTest {
         assertEquals(WebViewHealthMonitor.WarmStartAction.REARM_STALL_WATCHDOG, rearmDecision.action);
         assertEquals(WebViewHealthMonitor.STALL_TIMEOUT_MS - 4_500L, rearmDecision.remainingWatchdogMs);
 
-        // In-flight load past stall timeout triggers immediate stop + clean-cache reload.
-        assertEquals(
-            WebViewHealthMonitor.WarmStartAction.RELOAD_STALLED_WITH_CLEAN_CACHE,
-            monitor.onStart(APP_URL, ERROR_URL, 5_000L + WebViewHealthMonitor.STALL_TIMEOUT_MS).action
-        );
+        // A mounted app must survive resume even after the deadline.
+        assertEquals(0L, monitor.onStart(APP_URL, ERROR_URL, 5_000L + WebViewHealthMonitor.STALL_TIMEOUT_MS).remainingWatchdogMs);
+        assertEquals(WebViewHealthMonitor.RecoveryAction.NONE,
+            monitor.onReadinessEvaluated(APP_URL, ERROR_URL, "true"));
 
         // Settled load checks readiness: mounted stays healthy, unmounted reloads with clean cache.
         monitor.onPageStarted(APP_URL, ERROR_URL, 20_000L);

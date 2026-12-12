@@ -36,6 +36,7 @@ public class MainActivity extends BridgeActivity {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private WebViewListener webViewListener;
     private LaunchScreen screen;
+    private SavedLaunch savedLaunch;
     private final Runnable stallCheck = this::runReadinessCheckAndRecover;
     private final Runnable postLoadCheck = this::runReadinessCheckAndRecover;
     private ReadinessProbe activeProbe;
@@ -85,6 +86,7 @@ public class MainActivity extends BridgeActivity {
 
         Bridge bridge = getBridge();
         if (bridge != null) {
+            savedLaunch = new SavedLaunch(bridge);
             bridge.setWebViewClient(new PortalBridgeWebViewClient(bridge));
             bridge.addWebViewListener(webViewListener);
         }
@@ -148,11 +150,8 @@ public class MainActivity extends BridgeActivity {
     }
 
     private final class PortalBridgeWebViewClient extends BridgeWebViewClient {
-        private final SavedLaunch savedLaunch;
-
         PortalBridgeWebViewClient(Bridge bridge) {
             super(bridge);
-            savedLaunch = new SavedLaunch(bridge);
         }
 
         @Override
@@ -165,8 +164,18 @@ public class MainActivity extends BridgeActivity {
             }
             // Capacitor's default main-frame error handler opens localhost,
             // which cannot read the hosted origin's saved session or courses.
-            restoreDefaultCacheMode(view);
-            view.loadUrl(fallback);
+            openSavedLaunch(view, fallback);
+        }
+
+        @Override
+        public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+            if (destroyed) return;
+            String fallback = savedLaunch.httpFallbackUrl(request, response.getStatusCode());
+            if (fallback == null) {
+                super.onReceivedHttpError(view, request, response);
+                return;
+            }
+            openSavedLaunch(view, fallback);
         }
 
         @Override
@@ -184,7 +193,6 @@ public class MainActivity extends BridgeActivity {
                 return;
             }
             if (healthMonitor.shouldFallbackOnSslError(error.getUrl(), getAppUrl())) {
-                restoreDefaultCacheMode(view);
                 loadOfflineFallback(view);
             }
         }
@@ -325,11 +333,6 @@ public class MainActivity extends BridgeActivity {
                 String appUrl = getAppUrl();
                 if (appUrl != null && !appUrl.isEmpty()) webView.loadUrl(appUrl);
                 break;
-            case RELOAD_STALLED_WITH_CLEAN_CACHE:
-                screen.show("Retrying…");
-                armStallWatchdog(WebViewHealthMonitor.STALL_TIMEOUT_MS);
-                reloadWithCleanCache(webView, getAppUrl());
-                break;
             case REARM_STALL_WATCHDOG:
                 armStallWatchdog(decision.remainingWatchdogMs);
                 break;
@@ -432,14 +435,29 @@ public class MainActivity extends BridgeActivity {
                 armStallWatchdog(WebViewHealthMonitor.STALL_TIMEOUT_MS);
                 reloadWithCleanCache(view, getAppUrl());
                 break;
+            case TRY_SAVED_LAUNCH:
+                String fallback = savedLaunch.stalledUrl(view.getUrl());
+                if (fallback != null) openSavedLaunch(view, fallback);
+                else loadOfflineFallback(view);
+                break;
             case LOAD_OFFLINE_FALLBACK:
-                restoreDefaultCacheMode(view);
                 loadOfflineFallback(view);
                 break;
         }
     }
 
+    private void openSavedLaunch(WebView view, String fallback) {
+        if (!healthMonitor.startSavedLaunch(SystemClock.uptimeMillis())) return;
+        cancelPendingChecks();
+        restoreDefaultCacheMode(view);
+        view.stopLoading();
+        armStallWatchdog(WebViewHealthMonitor.STALL_TIMEOUT_MS);
+        view.loadUrl(fallback);
+    }
+
     private void loadOfflineFallback(WebView view) {
+        cancelPendingChecks();
+        restoreDefaultCacheMode(view);
         String errorUrl = getErrorUrl();
         if (errorUrl != null && !errorUrl.isEmpty()) {
             view.stopLoading();
