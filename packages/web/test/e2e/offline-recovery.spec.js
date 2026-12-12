@@ -196,7 +196,7 @@ test("APK fallback works without a worker and a reload returns to the hosted bui
       const url = route.request().url();
       if (online && url === LIVE) return route.fulfill({ contentType: "text/html", body: "Hosted build" });
       const file = url.startsWith(LIVE + "__saved__/") && url.slice((LIVE + "__saved__/").length);
-      if (file && /^(index\.html|offline\.html|assets\/[\w-]+\.(css|m?js))$/.test(file)) {
+      if (file && /^(index\.html|offline\.html|assets\/[\w-]+(?:\.[\w-]+)*\.(css|m?js))$/.test(file)) {
         return route.fulfill({ path: join(outDir, file) });
       }
       return route.abort("internetdisconnected");

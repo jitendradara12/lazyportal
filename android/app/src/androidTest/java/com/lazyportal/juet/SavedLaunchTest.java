@@ -6,14 +6,16 @@ import static org.junit.Assume.assumeTrue;
 import android.net.Uri;
 import android.os.SystemClock;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebViewClient;
-import java.util.Collections;
-import java.util.Map;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.webkit.WebViewFeature;
+import java.io.IOException;
+import java.util.Collections;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -59,6 +61,19 @@ public class SavedLaunchTest {
                 assertNull(launch.intercept(get("https://other.invalid/__saved__/index.html", true)));
                 assertNull(launch.intercept(get(app + "/__saved__/assets/../sw.js", false)));
                 assertNull(launch.intercept(get(app + "/__saved__/sw.js", false)));
+                // Include lazy files used after reconnect, such as the PDF worker.
+                try {
+                    String[] files = activity.getAssets().list("public/assets");
+                    assertTrue(files.length > 0);
+                    for (String file : files) {
+                        if (!file.matches(".*\\.(js|css|mjs)")) continue;
+                        WebResourceResponse response = launch.intercept(get(app + "/__saved__/assets/" + file, false));
+                        assertNotNull(file, response);
+                        response.getData().close();
+                    }
+                } catch (IOException e) {
+                    throw new AssertionError(e);
+                }
             });
         }
     }
