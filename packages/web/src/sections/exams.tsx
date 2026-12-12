@@ -17,15 +17,9 @@ import { CalendarAddIcon } from "../components/icons";
 import { examCalendarEvent } from "../lib/examCalendar";
 import { canExportCalendar, exportCalendar } from "../lib/calendarActions";
 import { dateFormatter } from "../lib/dateFormat";
+import { useExamSchedules, type ExamEvent } from "../hooks/useExamSchedules";
 
-interface ExamEvent {
-  exameventid?: string;
-  exameventdesc?: string;
-}
-
-function examEventLabel(e: ExamEvent): string {
-  return e.exameventdesc ?? String(e.exameventid ?? "");
-}
+type ScheduledExam = ExamRow & { key: string; eventLabel?: string };
 
 export function ExamsSection({ session }: SectionProps) {
   const examSems = useFeature<Semester[]>({
@@ -43,50 +37,43 @@ export function ExamsSection({ session }: SectionProps) {
     cacheKey: examSem ? sessionCacheKey("exams.events", session, examSemId) : undefined,
     staleTimeMs: FEATURE_TTL.exams,
   });
-  const [examEventId, setExamEventId] = useState<string | null>(null);
+  const { schedules, refreshing, refresh, retry: retrySchedules } = useExamSchedules(session, examSemId, examEvents.data);
+  const [filter, setFilter] = useState<string | null>(null);
+  const multiple = schedules.length > 1;
+  const selected = multiple ? schedules.find(s => s.key === filter) : undefined;
+  const visible = selected ? [selected] : schedules;
+  const rows: ScheduledExam[] = visible.flatMap(schedule =>
+    (schedule.data ?? []).map((row, index) => ({
+      ...row, key: `${schedule.key}:${index}`,
+      eventLabel: multiple && !selected ? schedule.label : undefined,
+    })));
 
-  // Resolve the event during render so semester changes never read the old
-  // event or briefly claim that the next step in the chain has no schedules.
-  const selectedEvent = examEvents.data?.find((e) => String(e.exameventid) === examEventId)
-    ?? examEvents.data?.[examEvents.data.length - 1];
-  const activeEventId = selectedEvent?.exameventid != null ? String(selectedEvent.exameventid) : null;
-
-  const examRows = useFeature<ExamRow[]>({
-    run: () =>
-      features.getExamSchedule(client, session, { registrationid: examSemId, exameventid: activeEventId }),
-    deps: [session, examSemId, activeEventId],
-    enabled: examSem !== null && activeEventId !== null,
-    cacheKey: examSem && activeEventId ? sessionCacheKey("exams.rows", session, examSemId, activeEventId) : undefined,
-    staleTimeMs: FEATURE_TTL.exams,
-  });
-
-  const error = examSems.error ?? examEvents.error ?? examRows.error;
-  const loading = examSems.loading || examEvents.loading || examRows.loading || (!error && (
+  const failed = visible.find(s => s.error);
+  const error = examSems.error ?? examEvents.error ?? failed?.error;
+  const errorLabel = !examSems.error && !examEvents.error && multiple && failed ? failed.label : "Exams";
+  const loading = examSems.loading || examEvents.loading || visible.some(s => s.pending && !s.data) || (!error && (
     examSems.data === null || (examSems.data.length > 0 && examSem === null) ||
-    (examSem !== null && examEvents.data === null) ||
-    (activeEventId !== null && examRows.data === null)
+    (examSem !== null && examEvents.data === null)
   ));
-  const retry = examSems.error ? examSems.retry : examEvents.error ? examEvents.retry : examRows.retry;
-
+  const retry = examSems.error ? examSems.retry : examEvents.error ? examEvents.retry : retrySchedules;
   const now = useNow();
-
-  const rows = examRows.data ?? [];
   const { upcoming, past, undated } = groupExams(rows, now);
   const [next] = upcoming;
   const hasDated = past.length > 0 || upcoming.length > 0;
-  const exportable = upcoming.filter((row) => examCalendarEvent(row) !== null);
+  const exportable = upcoming.map(examCalendarEvent).filter(event => event !== null);
+  const semesters = examSems.data ?? [];
   const semLabel = formatSemester(examSem?.registrationcode ?? examSem?.registrationdesc);
 
   const refreshAll = () => Promise.allSettled([
     examSems.refresh(),
     ...(examSem !== null ? [examEvents.refresh()] : []),
-    ...(examSem !== null && activeEventId !== null ? [examRows.refresh()] : []),
+    refresh(),
   ]);
 
   const pageRefresh = usePageRefresh(
     "exams",
     session,
-    loading || examSems.refreshing || examEvents.refreshing || examRows.refreshing,
+    loading || examSems.refreshing || examEvents.refreshing || refreshing,
     refreshAll,
   );
 
@@ -99,52 +86,57 @@ export function ExamsSection({ session }: SectionProps) {
     if (exporting) return;
     setExporting(true);
     setExportError(null);
-    try { await exportCalendar(exportable.map((row) => examCalendarEvent(row)!), "exams.ics"); }
+    try { await exportCalendar(exportable, "exams.ics"); }
     catch { setExportError("Couldn’t save calendar. Try again."); }
     finally { setExporting(false); }
   }
 
   return (
-    <div className="page">
-      <TopBar title="Exams" subtitle={semLabel || undefined} {...pageRefresh} refreshLabel="Refresh exams"
-        actions={exportable.length > 0 && canExportCalendar() && <button type="button" className="exam-calendar-button exam-export" aria-label="Export upcoming exams" title="Export upcoming exams" disabled={exporting} onClick={exportUpcoming}><CalendarAddIcon /></button>} />
+    <div className="page exams-page">
+      <TopBar title="Exams" subtitle={semesters.length === 1 && semLabel} {...pageRefresh} refreshLabel="Refresh exams"
+        actions={<>
+          <SemesterPicker semesters={semesters} value={examSemId} format={formatSemester}
+            onChange={(id) => { setExamSemId(id); setFilter(null); }} />
+          {exportable.length > 0 && canExportCalendar() && (
+            <button type="button" className="exam-calendar-button exam-export" aria-label="Export upcoming exams"
+              title="Export upcoming exams" disabled={exporting || loading} onClick={exportUpcoming}>
+              <CalendarAddIcon />
+            </button>
+          )}
+        </>} />
       <div className="page-body">
-        {((examEvents.data?.length ?? 0) > 1 || (examSems.data?.length ?? 0) > 1) && (
-          <div className="page-toolbar">
-            {examEvents.data && examEvents.data.length > 1 && (
-              <div className="chip-row" role="tablist" aria-label="Exam event">
-                {examEvents.data.map((e) => (
-                  <button key={String(e.exameventid)} type="button" role="tab" aria-selected={String(e.exameventid) === activeEventId}
-                    className={`chip-btn ${String(e.exameventid) === activeEventId ? "active" : ""}`}
-                    onClick={() => setExamEventId(String(e.exameventid))} disabled={loading}>
-                    {examEventLabel(e)}
-                  </button>
-                ))}
-              </div>
-            )}
-            <SemesterPicker semesters={examSems.data ?? []} value={examSemId} disabled={loading} format={formatSemester}
-              onChange={(id) => { setExamSemId(id); setExamEventId(null); }} />
+        {multiple && (
+          <div className="chip-row" role="group" aria-label="Exam event">
+            {[{ key: null, label: "All" }, ...schedules].map(({ key, label }) => {
+              const active = key === (selected?.key ?? null);
+              return (
+                <button key={key ?? "all"} type="button" aria-pressed={active}
+                  className={`chip-btn${active ? " active" : ""}`} onClick={() => setFilter(key)}>
+                  {label}
+                </button>
+              );
+            })}
           </div>
         )}
         {loading && rows.length === 0 && <ListSkeleton rows={3} label="Loading…" />}
         {hasDated && <Timeline label="Exam schedule">
           {past.length > 0 && (
-            <TimelineGroup key={`past:${examSemId}:${activeEventId}`} label="Past exams" count={past.length}>
-              {past.map((row, i) => <ExamStop key={i} row={row} now={now} />)}
+            <TimelineGroup key={selected?.key ?? examSemId} label="Past exams" count={past.length}>
+              {past.map(row => <ExamStop key={row.key} row={row} now={now} />)}
             </TimelineGroup>
           )}
-          {upcoming.map((row, i) => <ExamStop key={i} row={row} now={now} next={row === next} />)}
+          {upcoming.map(row => <ExamStop key={row.key} row={row} now={now} next={row === next} />)}
         </Timeline>}
         {undated.length > 0 && (
           <>
-            <h2 className="page-subhead">Date not announced</h2>
-            <div className="exam-list">{undated.map((r, i) => <ExamCard key={i} row={r} now={now} />)}</div>
+            <h2 className="page-subhead">Date pending</h2>
+            <div className="exam-list">{undated.map(row => <ExamCard key={row.key} row={row} now={now} />)}</div>
           </>
         )}
         {rows.length === 0 && !error && !loading && (
-          <p className="muted page-note">No exam schedule published for this semester yet.</p>
+          <p className="muted page-note">No exams scheduled yet.</p>
         )}
-        {error && <SectionError label="Exams" error={error} retry={retry} />}
+        {error && <SectionError label={errorLabel} error={error} retry={retry} />}
         {exportError && <SectionError label="Calendar" error={exportError} retry={exportUpcoming} />}
       </div>
     </div>
@@ -153,7 +145,7 @@ export function ExamsSection({ session }: SectionProps) {
 
 const IST = "Asia/Kolkata";
 
-function ExamStop({ row, now, next = false }: { row: ExamRow; now: number; next?: boolean }) {
+function ExamStop({ row, now, next = false }: { row: ScheduledExam; now: number; next?: boolean }) {
   const times = examTimes(row)!;
   const state = times.end <= now ? "past" : times.start <= now ? "current" : next ? "next" : "later";
   return <TimelineStop state={state} pastLabel="Crushed">
@@ -171,36 +163,45 @@ function examTimeRange(r: ExamRow): string {
   return r.datetimefrom ?? r.datetimeupto ?? "";
 }
 
-function ExamCard({ row, now, featured = false }: { row: ExamRow; now: number; featured?: boolean }) {
+function ExamCard({ row, now, featured = false }: { row: ScheduledExam; now: number; featured?: boolean }) {
   const times = examTimes(row);
   const d = times ? new Date(times.start) : null;
-  const when = !times ? null : now >= times.start && now < times.end ? "Now" : times.start > now ? countdown(times.start - now) : null;
+  const when = featured && times ? (now >= times.start ? "Now" : countdown(times.start - now)) : null;
+  const time = d ? examTimeRange(row).replace(/\s+to\s+/i, " – ") : row.datetime;
+  const seat = String(row.seatno ?? "").trim().replace(/^[-—]$/, "");
   const room = formatExamRoom(row.roomcode);
+  const hasLocation = room !== "—" || !!seat;
+  const calendar = <CalendarButton event={examCalendarEvent(row)} filename="exams.ics"
+    unavailableLabel="Calendar unavailable until exam times are announced" />;
   return (
     <article className={`exam-card ${featured ? "is-next" : ""}`}>
-      <div className="exam-date" aria-hidden={d ? "true" : undefined}>
-        {d ? (
-          <>
-            <span className="exam-day">{examDay(d)}</span>
-            <span className="exam-month">{examMonth(d)}</span>
-            <span className="exam-weekday">{examWeekday(d)}</span>
-          </>
-        ) : (
-          <span className="exam-month">TBA</span>
-        )}
-      </div>
+      {d && (
+        <div className="exam-date">
+          <span className="exam-day">{examDay(d)}</span>
+          <span className="exam-month">{examMonth(d)}</span>
+          <span className="exam-weekday">{examWeekday(d)}</span>
+        </div>
+      )}
       <div className="exam-body">
         <div className="exam-head">
           <h3 className="exam-subject">{titleCase(cleanExamSubject(row.subjectdesc))}</h3>
           {when && <span className="exam-when">{when}</span>}
         </div>
-        <span className="exam-time">{d ? examTimeRange(row) : row.datetime ?? "Date not announced"}</span>
-        <div className="exam-seat">
-          <span className="exam-tag"><span className="exam-tag-label">Room</span> {room}</span>
-          <span className="exam-tag"><span className="exam-tag-label">Seat</span> {row.seatno ?? "—"}</span>
-          <CalendarButton event={examCalendarEvent(row)} filename="exams.ics" unavailableLabel="Calendar unavailable until exam times are announced" />
-        </div>
+        {(row.eventLabel || time) && (
+          <span className="exam-time">
+            {row.eventLabel && <strong>{row.eventLabel}</strong>}
+            {row.eventLabel && time && " · "}{time}
+          </span>
+        )}
+        {hasLocation && (
+          <div className="exam-seat">
+            {room !== "—" && <span className="exam-tag"><span className="exam-tag-label">Room</span> {room}</span>}
+            {seat && <span className="exam-tag exam-seat-number"><span className="exam-tag-label">Seat</span> {seat}</span>}
+            {calendar}
+          </div>
+        )}
       </div>
+      {!hasLocation && calendar}
     </article>
   );
 }

@@ -55,13 +55,13 @@ test("exams stay loading through the semester/events/schedule chain", () => {
     if (stage === 3) cache("exams.events", [{ exameventid: "event1" }], "sem1");
     const html = render(ExamsSection);
     assert.match(html, /Loading…/);
-    assert.doesNotMatch(html, /No schedules|No exam schedule published/);
+    assert.doesNotMatch(html, /No exams scheduled/);
   }
   cache("exams.rows", [], "sem1", "event1");
-  assert.match(render(ExamsSection), /No exam schedule published/);
+  assert.match(render(ExamsSection), /No exams scheduled/);
 });
 
-test("all-past schedules are stacked as past exams", () => {
+test("all-past schedules stay collapsed with no extra filters for one event", () => {
   values.set("juet.portal.card.exams", "1");
   selectSemester("exams");
   cache("exams.sems", [semester]);
@@ -70,8 +70,9 @@ test("all-past schedules are stacked as past exams", () => {
   const html = render(ExamsSection);
   assert.match(html, /class="exam-stop is-past"/);
   assert.match(html, /aria-label="Crushed"/);
-  assert.match(html, /<details/);
+  assert.match(html, /<details>/);
   assert.match(html, /Past exams/);
+  assert.doesNotMatch(html, /Exam event/);
   assert.doesNotMatch(html, /Export upcoming exams/);
   assert.match(html, /<h3 class="exam-subject">Past Exam<\/h3>/);
   assert.doesNotMatch(html, /CS101|Cs101/);

@@ -37,10 +37,10 @@ export function examTimes(row: ExamRow): { start: number; end: number } | null {
   return { start, end: end < start ? end + 86_400_000 : end };
 }
 
-export function groupExams(rows: ExamRow[], now: number) {
-  const upcoming: ExamRow[] = [];
-  const past: ExamRow[] = [];
-  const undated: ExamRow[] = [];
+export function groupExams<T extends ExamRow>(rows: T[], now: number) {
+  const upcoming: T[] = [];
+  const past: T[] = [];
+  const undated: T[] = [];
   const timed = rows.map((row) => ({ row, times: examTimes(row) }))
     .sort((a, b) => (a.times?.start ?? Infinity) - (b.times?.start ?? Infinity));
   for (const { row, times } of timed) {

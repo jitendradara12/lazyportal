@@ -3,6 +3,14 @@
 .exam-list > :only-child { border-radius: var(--r-lg); }
 
 /* Exams */
+.exams-page .app-bar, .exams-page .app-bar-actions { flex-wrap: wrap; }
+.exams-page .app-bar-actions { margin-left: auto; max-width: 100%; gap: 4px; }
+.exams-page .chip-row { flex-wrap: wrap; overflow: visible; }
+.exams-page .chip-row .chip-btn { min-width: 44px; max-width: 100%; height: auto; min-height: 36px; padding: 6px 14px; white-space: normal; overflow-wrap: anywhere; }
+.exams-page .exam-timeline::before { top: 0; bottom: 0; }
+.exams-page .exam-body { overflow-wrap: anywhere; }
+.exams-page .exam-calendar { margin-block: -8px; }
+
 .exam-timeline { position: relative; list-style: none; margin: 0; padding: 0; }
 /* One continuous rail, with soft ends that carry on beyond the cards. */
 .exam-timeline::before {
@@ -108,13 +116,12 @@
   flex: none;
   padding: 2px 10px;
   border-radius: var(--r-full);
-  background: var(--tertiaryContainer);
-  color: var(--onTertiaryContainer);
+  background: var(--primary);
+  color: var(--onPrimary);
   font-size: var(--fs-xs);
   font-weight: 700;
   white-space: nowrap;
 }
-.is-next .exam-when { background: var(--primary); color: var(--onPrimary); }
 .exam-time { font-size: var(--fs-s); opacity: 0.75; }
 .exam-seat { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .exam-tag {
@@ -128,8 +135,10 @@
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
+.exam-tag-label { font-size: var(--fs-xs); font-weight: 500; opacity: 0.8; }
+.exam-seat-number { font-size: 17px; }
 .is-next .exam-tag { background: color-mix(in srgb, var(--onPrimaryContainer) 10%, transparent); }
-.exam-tag-label { font-size: var(--fs-xs); font-weight: 500; opacity: 0.7; }
+.is-next .exam-seat-number { background: var(--primary); color: var(--onPrimary); }
 
 @media (max-width: 480px) {
   .exam-future-group summary { margin-left: 26px; }
@@ -140,5 +149,8 @@
   .exam-stop .is-next .exam-day { font-size: 32px; }
   .exam-stop .is-next .exam-subject { font-size: 17px; }
   .exam-head { flex-wrap: wrap; }
-  .exam-tag { padding: 4px 8px; }
+  .exam-tag { padding-inline: 8px; }
+  .exams-page .chip-row .chip-btn { padding-inline: 12px; }
+  .exams-page .exam-stop .exam-card { gap: 14px; padding-left: 14px; }
+  .exams-page .exam-head { gap: 4px 8px; }
 }

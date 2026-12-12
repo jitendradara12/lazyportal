@@ -1,13 +1,15 @@
 import { test, expect } from "@playwright/test";
 import { mockPortal, SESSION } from "./helpers.js";
 
-async function setup(page) {
+async function setup(page, { multi = false, scheduleHandler } = {}) {
   await mockPortal(page);
+  if (scheduleHandler) await page.route("**/api/**/getstudent-examschedule", scheduleHandler);
   await page.clock.install({ time: new Date("2026-10-23T08:00:00+05:30") });
-  await page.addInitScript((session) => {
+  await page.addInitScript(({ session, multi, missing }) => {
     localStorage.setItem("juet.portal.session.v1", JSON.stringify(session));
     localStorage.setItem("juet.portal.install.dismissedAt.v1", String(Date.now()));
     const semesters = [{ registrationid: "current", registrationcode: "2026ODDSEM" }];
+    if (multi) semesters.push({ registrationid: "past", registrationcode: "2026EVESEM" });
     const cache = (feature, data, parts = []) => {
       const key = [feature, session.username, session.instituteid, ...parts].map(encodeURIComponent).join(":");
       localStorage.setItem(`juet.cache.${key}`, JSON.stringify({ data, updatedAt: Date.now() }));
@@ -15,17 +17,78 @@ async function setup(page) {
     cache("att.initial", { header: {}, semesters, rows: [] });
     cache("att.lov", { header: {}, semesters });
     cache("exams.sems", semesters);
-    cache("exams.events", [{ exameventid: "event" }], ["current"]);
+    const events = [{ exameventid: "event", exameventdesc: "TEST-2" }];
+    if (multi) {
+      events.push({ exameventid: "third", exameventdesc: "TEST-3" }, { exameventid: "makeup", exameventdesc: "Make-up Test" });
+      if (!missing) cache("exams.rows", [
+        { datetime: "25/10/2026", datetimeupto: "09:30 am to 12:30 pm", subjectdesc: "Operating Systems", roomcode: "LT-2", seatno: "D7" },
+      ], ["current", "third"]);
+      cache("exams.rows", [{ datetime: "04/10/2026", subjectdesc: "Algorithms" }], ["current", "makeup"]);
+      cache("exams.events", events.slice(0, 2), ["past"]);
+      cache("exams.rows", [{ datetime: "14/04/2026", subjectdesc: "Discrete Mathematics" }], ["past", "event"]);
+      cache("exams.rows", [{ datetime: "03/05/2026", subjectdesc: "Calculus" }], ["past", "third"]);
+    }
+    cache("exams.events", events, ["current"]);
     cache("exams.rows", [
       { datetime: "22/10/2026", datetimeupto: "09:30 am to 12:30 pm", subjectdesc: "Computer Networks", roomcode: "LT-3", seatno: "B5" },
       { datetime: "23/10/2026", datetimeupto: "09:30 am to 12:30 pm", subjectdesc: "Artificial Intelligence", roomcode: "LT-3", seatno: "B5" },
       { datetime: "26/10/2026", datetimeupto: "09:30 am to 12:30 pm", subjectdesc: "Probability Theory and Random Processes", roomcode: "LT-4", seatno: "C8" },
       { subjectdesc: "Economics" },
     ], ["current", "event"]);
-  }, SESSION);
+  }, { session: SESSION, multi, missing: !!scheduleHandler });
   await page.goto("/#exams");
   await expect(page.getByRole("heading", { name: "Exams", exact: true })).toBeVisible();
 }
+
+test("All merges exam events by time and keeps completed semesters collapsed", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await setup(page, { multi: true });
+  const filter = name => page.getByRole("button", { name, exact: true });
+  const subjects = page.locator(".exam-timeline .exam-subject:visible");
+  const past = page.locator("summary[aria-label='Past exams (2)']");
+  await expect(filter("All")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".exams-page .app-bar-sub")).toHaveCount(0);
+  await expect(subjects).toHaveText(["Artificial Intelligence", "Operating Systems", "Probability Theory and Random Processes"]);
+  await expect(page.locator(".exam-timeline .exam-time strong:visible")).toHaveText(["T2", "T3", "T2"]);
+  await expect(page.locator(".exam-list .exam-subject")).toHaveText("Economics");
+  await expect(past).toBeVisible();
+  await page.screenshot({ path: `/tmp/exams-all-${test.info().project.name}.png`, scale: "css" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await past.click();
+  await expect(subjects.first()).toHaveText("Algorithms");
+  await filter("T3").click();
+  await expect(subjects).toHaveText(["Operating Systems"]);
+  await expect(page.locator(".exam-time strong, .exam-list")).toHaveCount(0);
+  await filter("Make-up").click();
+  await expect(page.locator("summary[aria-label='Past exams (1)']")).toBeVisible();
+  await expect(subjects).toHaveCount(0);
+  await filter("T3").click();
+  await page.getByLabel("Select semester").selectOption("past");
+  await expect(filter("All")).toHaveAttribute("aria-pressed", "true");
+  await expect(past).toBeVisible();
+  await expect(subjects).toHaveCount(0);
+  await expect(page.getByText("No exams scheduled yet.")).toHaveCount(0);
+  await past.click();
+  await expect(subjects).toHaveText(["Discrete Mathematics", "Calculus"]);
+});
+
+test("a missing event can retry without losing or refetching cached exams", async ({ page }) => {
+  const reads = [];
+  const scheduleHandler = async route => {
+    reads.push(route.request().postDataJSON().exameventid);
+    if (reads.length === 1) return route.fulfill({ json: { status: { responseStatus: "Failure", message: "Schedule unavailable" } } });
+    return route.fulfill({ json: { status: { responseStatus: "Success" }, response: {
+      subjectinfo: [{ datetime: "25/10/2026", subjectdesc: "Operating Systems" }],
+    } } });
+  };
+  await setup(page, { multi: true, scheduleHandler });
+  await expect(page.getByRole("alert")).toContainText("T3");
+  await expect(page.getByText("Artificial Intelligence", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page.getByText("Operating Systems", { exact: true })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(reads).toEqual(["third", "third"]);
+});
 
 test("timeline, icon-only actions and calendar contents work on mobile", async ({ page }) => {
   await setup(page);
