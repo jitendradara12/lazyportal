@@ -18,7 +18,7 @@ globalThis.localStorage = {
 };
 
 const { resolvePersistentValue, resolvePersistentEventValue, writePersistentValue } = await import("../src/hooks/usePersistentState.ts");
-const { parseAttendanceTargetChoices } = await import("../src/hooks/useDefaultAttendanceTarget.ts");
+const { parseAttendanceTargetChoices } = await import("../src/hooks/useAttendanceTargets.ts");
 
 test("attendance target choice parsing sorts, deduplicates, and rejects invalid ranges", () => {
   assert.deepEqual(parseAttendanceTargetChoices(["80", "50", "60"]), [50, 60, 80]);

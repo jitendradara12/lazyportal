@@ -1,6 +1,7 @@
 import { memo, useState, useEffect, useMemo } from "react";
 import type { Session } from "../types";
 import { isSubjectDetailComplete, rowSubId, subjectName, type AttRow } from "../lib/attendanceCalc";
+import { useAttendanceTargets } from "../hooks/useAttendanceTargets";
 import { useAttendance } from "../hooks/attendance/useAttendance";
 import type { SubjectState } from "../hooks/attendance/useSubjectSnapshots";
 import { SectionError, ListSkeleton, formatLastSync } from "../components/DataViews";
@@ -22,10 +23,11 @@ export function AttendancePage({
   onOpenMore?: () => void;
 }) {
   const shell = useShell();
+  const { targets, defaultTarget, setDefaultTarget } = useAttendanceTargets();
   const {
     rows, initial, loading, sem, subjectStates, detailAvailable,
     syncState, syncingHistory, isSyncing, lastSync, notice, error, retry, handleRefresh, throttled,
-  } = useAttendance(session, Boolean(isExpired), shell.isRecovering);
+  } = useAttendance(session, Boolean(isExpired), shell.isRecovering, defaultTarget);
   const [selectedSubject, setSelectedSubject] = useState<(AttRow & Record<string, unknown>) | null>(null);
   const [filter, setFilter] = useState<"all" | "short">("all");
   const activeSelectedSubject = useMemo(() => {
@@ -85,7 +87,7 @@ export function AttendancePage({
         <AppUpdatePromptBanner onOpenMore={onOpenMore} />
         {rows.length > 0 && (
           <div className="page-toolbar">
-            <TargetFab />
+            <TargetFab targets={targets} target={defaultTarget} setTarget={setDefaultTarget} />
             {shortsCount > 0 && (
               <div className="segmented-pill-toggle att-filter" role="tablist" aria-label="Filter subjects">
                 <button type="button" role="tab" aria-selected={filter === "all"} className={`segmented-pill ${filter === "all" ? "active" : ""}`} onClick={() => setFilter("all")}>

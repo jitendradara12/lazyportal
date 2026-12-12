@@ -3,7 +3,6 @@ import type { Session } from "../../types";
 import { combinedAttendance, rowSubId, type AttRow } from "../../lib/attendanceCalc";
 import { getCachedSubjectDetailEntry, getSubjectCacheKey } from "../../lib/subjectHistory";
 import { doesSubjectNeedDeepFetch } from "../../lib/portalSchedule";
-import { useDefaultAttendanceTarget } from "../useDefaultAttendanceTarget";
 import { useCommitEffect } from "../useCommitEffect";
 
 export type SubjectState = {
@@ -34,8 +33,7 @@ function subjectState(row: SubjectState["row"], entry: SubjectState["entry"], ta
 }
 
 /** A completion replaces one row only in the overview that is still displayed. */
-export function useSubjectSnapshots(session: Session, semId: string | null, rows: AttRow[]) {
-  const [defaultTarget] = useDefaultAttendanceTarget();
+export function useSubjectSnapshots(session: Session, semId: string | null, rows: AttRow[], defaultTarget: number) {
   const detailScope = getSubjectCacheKey(session.username ?? "", semId, "", session.instituteid);
   type Snapshot = { base: Map<string, SubjectState>; states: Map<string, SubjectState> };
   const [updates, setUpdates] = useState<Snapshot | null>(null);

@@ -9,6 +9,7 @@ Run focused commands from the repository root. For browser flows use `npm --work
 | History rows and filters | components/attendance/ClassLog.tsx | attendance-history.spec.js |
 | What-if controls and percentages | components/SubjectDetailSheet.tsx, lib/attendanceCalc.ts | attendance-calculator.spec.js, npm run test:attendance |
 | Display, filter, select a subject | pages/AttendancePage.tsx | attendance-targets.spec.js |
+| Saved target choices, editor and floating control | hooks/useAttendanceTargets.ts, components/attendance/TargetPreference.tsx, components/TargetFab.tsx | attendance-targets.spec.js, npm run test:attendance |
 | Committed totals and cache events | hooks/attendance/useSubjectSnapshots.ts | npm run test:attendance:sync |
 | Refresh, resume and retry decisions | hooks/attendance/useAttendance.ts, hooks/usePageRefresh.ts | page-refresh.spec.js |
 | One subject, partial component reuse | lib/subjectHistory.ts | attendance-sheet.spec.js |
