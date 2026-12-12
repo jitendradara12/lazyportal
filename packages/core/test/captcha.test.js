@@ -51,6 +51,7 @@ describe("captcha", () => {
 
   it("recognizes real images without using device fonts, including held-out samples", async () => {
     let exact = 0, validation = 0;
+    const validationTotal = manifest.samples.filter((s) => s.set === "validation").length;
     const errors = [];
     for (const [i, sample] of manifest.samples.entries()) {
       const actual = await solveCaptcha({}, imageOptions(pixels.subarray(i * imageBytes, (i + 1) * imageBytes)));
@@ -60,8 +61,28 @@ describe("captcha", () => {
       } else errors.push(`${sample.expected} → ${actual}`);
       if (sample.id === 1) assert.equal(actual, "r2g6p", "a following letter must not turn r into m");
     }
-    assert.ok(exact >= 32, `${exact}/36 exact: ${errors.join(", ")}`);
-    assert.ok(validation >= 21, `${validation}/24 validation images`);
+    assert.ok(exact >= 98, `${exact}/${manifest.samples.length} exact: ${errors.join(", ")}`);
+    assert.ok(validation >= 86, `${validation}/${validationTotal} validation images`);
+  });
+
+  it("rejects partial images with fewer than five characters", async () => {
+    const data = new Uint8ClampedArray(imageBytes).fill(255);
+    const setDark = (x, y) => {
+      const idx = (y * 310 + x) * 4;
+      data[idx] = data[idx + 1] = data[idx + 2] = 0;
+    };
+    const glyphs = Object.fromEntries(captchaGlyphs);
+    for (const [i, ch] of ["a", "b"].entries()) {
+      const cols = glyphs[ch];
+      const baseX = 20 + i * 24;
+      for (let dx = 0; dx < cols.length / 2; dx++) {
+        for (let y = 0; y < 60; y++) {
+          const word = cols[dx * 2 + (y >>> 5)];
+          if ((word >>> (y & 31)) & 1) setDark(baseX + dx, y);
+        }
+      }
+    }
+    assert.equal(await solveCaptcha({}, imageOptions(data)), "");
   });
 
   it("keeps a valid y=30 strike-through match instead of falling back to x=260 noise", async () => {

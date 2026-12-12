@@ -1,4 +1,14 @@
-import { captchaGlyphs } from "./captchaGlyphs.js";
+import { captchaExtraGlyphs, captchaGlyphs } from "./captchaGlyphs.js";
+
+const WIDTH = 310;
+const HEIGHT = 60;
+const EDGE_ROWS = [0, 1, 2, 3, 56, 57, 58, 59];
+const EMPTY_TAIL = new Uint32Array(0);
+
+// 16-bit popcount lookup avoids per-column SWAR overhead in the inner beam loop.
+const POP16 = new Uint8Array(65536);
+for (let i = 1; i < 65536; i++) POP16[i] = POP16[i >>> 1] + (i & 1);
+const popcount = (v) => POP16[v & 0xffff] + POP16[v >>> 16];
 
 function waitWithAbort(promise, signal, onAbort) {
   if (!signal) return Promise.resolve(promise);
@@ -85,75 +95,22 @@ export async function solveCaptcha(captcha, options = {}) {
   signal?.throwIfAborted();
 
   // This matcher is calibrated for the portal's native image dimensions.
-  if (img.width !== 310 || img.height !== 60) return "";
+  if (img.width !== WIDTH || img.height !== HEIGHT) return "";
 
-  const imgCanvas = getCanvas(310, 60);
+  const imgCanvas = getCanvas(WIDTH, HEIGHT);
   const iCtx = imgCanvas.getContext("2d", { willReadFrequently: true });
   iCtx.drawImage(img, 0, 0);
-  const imgData = iCtx.getImageData(0, 0, 310, 60).data;
+  const imgData = iCtx.getImageData(0, 0, WIDTH, HEIGHT).data;
 
-  function isDark(x, y) {
-    const rx = Math.round(x);
-    const ry = Math.round(y);
-    if (rx < 0 || rx >= 310 || ry < 0 || ry >= 60) return false;
-    const idx = (ry * 310 + rx) * 4;
-    if (imgData[idx + 3] < 128) return false;
-    const r = imgData[idx], g = imgData[idx + 1], b = imgData[idx + 2];
-    const approxBg = 55 + (rx / 310) * 200;
-    return (r + g + b) / 3 < Math.min(approxBg - 25, 140);
-  }
-
-  // Trace strike-through line from right edge back to x=10
-  let startY = 30;
-  let lineFound = false;
-  for (let x = 275; x >= 240; x--) {
-    for (let y = 4; y <= 56; y++) {
-      if (isDark(x, y) && isDark(x - 1, y)) {
-        startY = y;
-        lineFound = true;
-        break;
-      }
-    }
-    if (lineFound) break;
-  }
-  // Fallback scan if 2-pixel entry wasn't found
-  if (!lineFound) {
-    for (let y = 0; y < 60; y++) {
-      if (isDark(260, y)) {
-        startY = y;
-        break;
-      }
-    }
-  }
-
-  const lineY = new Array(310).fill(-1);
-  let curY = startY;
-  for (let x = 259; x >= 10; x--) {
-    let bestY = curY;
-    for (const dy of [0, -1, 1, -2, 2, -3, 3]) {
-      if (isDark(x, curY + dy)) {
-        bestY = curY + dy;
-        break;
-      }
-    }
-    curY = bestY;
-    lineY[x] = curY;
-  }
-
-  // 3-tap median smoothing to prevent sudden 1-pixel spikes when crossing thick vertical stems
-  for (let x = 11; x < 259; x++) {
-    if (lineY[x - 1] !== -1 && lineY[x] !== -1 && lineY[x + 1] !== -1) {
-      const a = lineY[x - 1], b = lineY[x], c = lineY[x + 1];
-      lineY[x] = Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
-    }
-  }
+  const darkGrid = binarizeImage(imgData);
+  const { lineY, arcHalf } = trackStrikeThrough(darkGrid);
 
   // Find start of first character
   let startX = 18;
   for (let x = 12; x < 28; x++) {
     let count = 0;
     for (let y = 15; y < 50; y++) {
-      if (isDark(x, y) && Math.abs(y - lineY[x]) > 1) count++;
+      if (darkGrid[y * WIDTH + x] && (lineY[x] === -1 || Math.abs(y - lineY[x]) > arcHalf)) count++;
     }
     if (count >= 5) {
       startX = x - 1;
@@ -161,16 +118,127 @@ export async function solveCaptcha(captcha, options = {}) {
     }
   }
 
-  return matchCharacters(isDark, lineY, startX, options);
+  return matchCharacters(darkGrid, lineY, arcHalf, startX, options);
 }
 
-function popcount(value) {
-  value -= (value >>> 1) & 0x55555555;
-  value = (value & 0x33333333) + ((value >>> 2) & 0x33333333);
-  return (((value + (value >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
+function binarizeImage(imgData) {
+  const bgCol = new Float32Array(WIDTH);
+  const colSample = new Uint8Array(EDGE_ROWS.length);
+  for (let x = 0; x < WIDTH; x++) {
+    for (let k = 0; k < EDGE_ROWS.length; k++) {
+      const idx = (EDGE_ROWS[k] * WIDTH + x) * 4;
+      colSample[k] = imgData[idx + 3] < 128
+        ? 0
+        : Math.round((imgData[idx] + imgData[idx + 1] + imgData[idx + 2]) / 3);
+    }
+    colSample.sort();
+    // 75th percentile of edge rows ignores strike-through arcs grazing y=0..3 or y=56..59.
+    bgCol[x] = colSample[5];
+  }
+
+  const darkGrid = new Uint8Array(WIDTH * HEIGHT);
+  for (let y = 0; y < HEIGHT; y++) {
+    const rowOff = y * WIDTH;
+    for (let x = 0; x < WIDTH; x++) {
+      const idx = (rowOff + x) * 4;
+      if (imgData[idx + 3] < 128) continue;
+      const gray = (imgData[idx] + imgData[idx + 1] + imgData[idx + 2]) / 3;
+      const bg = bgCol[x];
+      const diff = bg - gray;
+      // Normalized contrast keeps stroke thickness uniform across the left-to-right gradient.
+      if (diff >= 18 && diff >= bg * 0.45) darkGrid[rowOff + x] = 1;
+    }
+  }
+  return darkGrid;
 }
 
-const glyphs = captchaGlyphs.flatMap(([char, columns]) =>
+function fitQuadratic(pts) {
+  let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, sy0 = 0, sy1 = 0, sy2 = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x, y, w] = pts[i];
+    const t = (x - 150) / 100;
+    const t2 = t * t;
+    s0 += w; s1 += w * t; s2 += w * t2; s3 += w * t * t2; s4 += w * t2 * t2;
+    sy0 += w * y; sy1 += w * t * y; sy2 += w * t2 * y;
+  }
+  const A = [[s0, s1, s2, sy0], [s1, s2, s3, sy1], [s2, s3, s4, sy2]];
+  for (let r = 0; r < 3; r++) {
+    let piv = r;
+    for (let r2 = r + 1; r2 < 3; r2++) {
+      if (Math.abs(A[r2][r]) > Math.abs(A[piv][r])) piv = r2;
+    }
+    [A[r], A[piv]] = [A[piv], A[r]];
+    if (Math.abs(A[r][r]) < 1e-9) return null;
+    for (let r2 = r + 1; r2 < 3; r2++) {
+      const f = A[r2][r] / A[r][r];
+      for (let c = r; c < 4; c++) A[r2][c] -= f * A[r][c];
+    }
+  }
+  const c2 = A[2][3] / A[2][2];
+  const c1 = (A[1][3] - A[1][2] * c2) / A[1][1];
+  const c0 = (A[0][3] - A[0][1] * c1 - A[0][2] * c2) / A[0][0];
+  return (x) => {
+    const t = (x - 150) / 100;
+    return c0 + c1 * t + c2 * t * t;
+  };
+}
+
+function trackStrikeThrough(darkGrid) {
+  const purePts = [];
+  const rightPts = [];
+  const runHeights = [];
+  for (let x = 15; x <= 278; x++) {
+    let cnt = 0, yMin = 99, yMax = -1, runs = 0, inRun = false;
+    for (let y = 1; y < 59; y++) {
+      if (darkGrid[y * WIDTH + x]) {
+        cnt++;
+        if (y < yMin) yMin = y;
+        if (y > yMax) yMax = y;
+        if (!inRun) { inRun = true; runs++; }
+      } else {
+        inRun = false;
+      }
+    }
+    if (runs === 1 && cnt <= 7 && yMax - yMin + 1 <= 7) {
+      const cy = (yMin + yMax) / 2;
+      purePts.push([x, cy]);
+      if (x >= 170) {
+        rightPts.push([x, cy, 1]);
+        runHeights.push(yMax - yMin + 1);
+      }
+    }
+  }
+
+  let pred = rightPts.length >= 10 ? fitQuadratic(rightPts) : null;
+  let inlierCount = 0;
+  if (pred) {
+    for (let iter = 0; iter < 3; iter++) {
+      const tol = iter === 0 ? 10 : iter === 1 ? 5 : 2.5;
+      const inliers = [];
+      for (const [x, y] of purePts) {
+        if (Math.abs(y - pred(x)) <= tol) inliers.push([x, y, x >= 170 ? 1 : 2]);
+      }
+      inlierCount = inliers.length;
+      if (inliers.length >= 12) pred = fitQuadratic(inliers) ?? pred;
+    }
+  }
+
+  const lineY = new Float32Array(WIDTH).fill(-1);
+  if (pred && inlierCount >= 20) {
+    for (let x = 10; x <= 275; x++) lineY[x] = pred(x);
+    for (const [x, y] of purePts) {
+      if (Math.abs(y - lineY[x]) <= 2.5) lineY[x] = y;
+    }
+  }
+
+  runHeights.sort((a, b) => a - b);
+  const arcHalf = runHeights.length
+    ? Math.max(1.5, Math.min(2.6, runHeights[Math.floor(runHeights.length * 0.65)] / 2 + 0.3))
+    : 1.5;
+  return { lineY, arcHalf };
+}
+
+const glyphs = [...captchaExtraGlyphs, ...captchaGlyphs].flatMap(([char, columns]) =>
   [0, 1, 2, 3].map((shift) => ({
     char,
     width: columns.length / 2,
@@ -180,47 +248,73 @@ const glyphs = captchaGlyphs.flatMap(([char, columns]) =>
   })),
 );
 
-function matchCharacters(isDark, lineY, startX, { signal, debug }) {
+function matchCharacters(darkGrid, lineY, arcHalf, startX, { signal, debug }) {
   const dark = new Uint32Array(620);
   const valid = new Uint32Array(620);
+  const darkPrefix = new Int16Array(WIDTH + 1);
   let totalDark = 0;
-  for (let x = 0; x < 310; x++) {
+  for (let x = 0; x < WIDTH; x++) {
+    const ly = lineY[x];
+    let colDark = 0;
     for (let y = 10; y < 55; y++) {
-      if (Math.abs(y - lineY[x]) <= 1) continue;
+      if (ly !== -1 && Math.abs(y - ly) <= arcHalf) continue;
       const index = x * 2 + (y >>> 5);
       valid[index] |= 1 << (y & 31);
-      if (isDark(x, y)) {
+      if (darkGrid[y * WIDTH + x]) {
         dark[index] |= 1 << (y & 31);
-        totalDark++;
+        colDark++;
       }
     }
+    totalDark += colDark;
+    darkPrefix[x + 1] = totalDark;
   }
   if (totalDark < 100 || totalDark > 5000) return "";
 
-  const energy = (a, b, x) =>
-    2 * (popcount(a & dark[x * 2]) + popcount(b & dark[x * 2 + 1])) - popcount(a) - popcount(b);
   const cache = new Map();
   function candidates(x) {
-    if (cache.has(x)) return cache.get(x);
-    const candidates = glyphs.map((glyph) => {
-      const columns = new Uint32Array((glyph.width + 4) * 2);
-      const prefix = new Int16Array(glyph.width + 5);
-      for (let dx = 0; dx < glyph.width; dx++) {
-        const a = glyph.columns[dx * 2] & valid[(x + dx) * 2];
-        const b = glyph.columns[dx * 2 + 1] & valid[(x + dx) * 2 + 1];
-        columns[dx * 2] = a;
-        columns[dx * 2 + 1] = b;
-        prefix[dx + 1] = prefix[dx] + energy(a, b, x + dx);
+    let list = cache.get(x);
+    if (list) return list;
+    const byChar = new Map();
+    for (let g = 0; g < glyphs.length; g++) {
+      const glyph = glyphs[g];
+      const gw = glyph.width;
+      if (x + gw >= WIDTH) continue;
+      const prefix = new Int16Array(gw + 5);
+      const gCols = glyph.columns;
+      let acc = 0;
+      for (let dx = 0; dx < gw; dx++) {
+        const cx = x + dx;
+        const a = gCols[dx * 2] & valid[cx * 2];
+        const b = gCols[dx * 2 + 1] & valid[cx * 2 + 1];
+        acc += 2 * (popcount(a & dark[cx * 2]) + popcount(b & dark[cx * 2 + 1])) - popcount(a) - popcount(b);
+        prefix[dx + 1] = acc;
       }
-      prefix.fill(prefix[glyph.width], glyph.width + 1);
-      return { ...glyph, columns, prefix };
-    });
-    cache.set(x, candidates);
-    return candidates;
+      prefix.fill(acc, gw + 1);
+      const item = { glyph, prefix, fullScore: acc };
+      let arr = byChar.get(glyph.char);
+      if (!arr) {
+        arr = [item];
+        byChar.set(glyph.char, arr);
+      } else {
+        arr.push(item);
+      }
+    }
+    list = [];
+    for (const arr of byChar.values()) {
+      arr.sort((a, b) => b.fullScore - a.fullScore);
+      const top = arr[0].fullScore;
+      const lim = Math.min(arr.length, 3);
+      for (let k = 0; k < lim; k++) {
+        if (arr[k].fullScore >= top - 45) list.push(arr[k]);
+      }
+    }
+    cache.set(x, list);
+    return list;
   }
 
+  const overlap = new Int16Array(45);
   let states = Array.from({ length: 7 }, (_, i) => ({
-    x: startX - 3 + i, score: 0, tail: new Uint32Array(), parent: null, char: "",
+    x: startX - 3 + i, score: 0, delta: 0, tail: EMPTY_TAIL, parent: null, char: "",
   }));
   let best = null;
   // Score five glyphs as one image. Retain overlap pixels so a following
@@ -228,43 +322,89 @@ function matchCharacters(isDark, lineY, startX, { signal, debug }) {
   for (let position = 0; position < 5; position++) {
     signal?.throwIfAborted();
     const buckets = new Map();
-    for (const state of states) {
-      for (const glyph of candidates(state.x)) {
-        const overlap = new Int16Array(state.tail.length / 2 + 1);
-        for (let dx = 0; dx < state.tail.length / 2; dx++) {
-          const a = glyph.columns[dx * 2];
-          const b = glyph.columns[dx * 2 + 1];
-          overlap[dx + 1] = overlap[dx] + energy(a | state.tail[dx * 2], b | state.tail[dx * 2 + 1], state.x + dx) - energy(a, b, state.x + dx);
+    for (let si = 0; si < states.length; si++) {
+      const state = states[si];
+      const sx = state.x;
+      const sTail = state.tail;
+      const sTailCols = sTail.length >>> 1;
+      const cands = candidates(sx);
+      for (let ci = 0; ci < cands.length; ci++) {
+        const { glyph, prefix } = cands[ci];
+        const gw = glyph.width;
+        const gCols = glyph.columns;
+        for (let dx = 0; dx < sTailCols; dx++) {
+          const cx = sx + dx;
+          const a = (dx < gw ? gCols[dx * 2] : 0) & valid[cx * 2];
+          const b = (dx < gw ? gCols[dx * 2 + 1] : 0) & valid[cx * 2 + 1];
+          const remA = sTail[dx * 2] & ~a;
+          const remB = sTail[dx * 2 + 1] & ~b;
+          overlap[dx + 1] = (remA | remB)
+            ? overlap[dx] + 2 * (popcount(remA & dark[cx * 2]) + popcount(remB & dark[cx * 2 + 1])) - popcount(remA) - popcount(remB)
+            : overlap[dx];
         }
         if (position === 4) {
-          const score = state.score + glyph.prefix[glyph.width] + overlap[overlap.length - 1];
-          if (!best || score > best.score) best = { score, char: glyph.char, parent: state };
+          const delta = prefix[gw] + overlap[sTailCols];
+          const score = state.score + delta;
+          if (!best || score > best.score) best = { score, delta, char: glyph.char, parent: state };
           continue;
         }
-        for (let advance = Math.max(7, glyph.width - 8); advance <= glyph.width + 4; advance++) {
-          const x = state.x + advance;
+        const minAdv = Math.max(7, gw - 8);
+        const maxAdv = gw + 4;
+        for (let advance = minAdv; advance <= maxAdv; advance++) {
+          const x = sx + advance;
           if (x > 210) continue;
-          const score = state.score + glyph.prefix[advance] + overlap[Math.min(advance, overlap.length - 1)];
-          const bucket = buckets.get(x) ?? [];
+          const delta = prefix[advance] + overlap[advance < sTailCols ? advance : sTailCols];
+          const score = state.score + delta;
+          const bucket = buckets.get(x);
           // ponytail: three paths per x; widen the beam if a larger corpus exposes pruning errors.
-          if (bucket.length === 3 && score <= bucket[2].score) continue;
-          const tailWidth = Math.max(glyph.width, state.tail.length / 2) - advance;
-          const tail = new Uint32Array(Math.max(0, tailWidth) * 2);
-          for (let i = 0; i < tail.length; i++) tail[i] = glyph.columns[advance * 2 + i] | state.tail[advance * 2 + i];
-          const next = { x, score, tail, parent: state, char: glyph.char };
-          const index = bucket.findIndex((s) => score > s.score);
-          bucket.splice(index === -1 ? bucket.length : index, 0, next);
-          if (bucket.length > 3) bucket.pop();
-          buckets.set(x, bucket);
+          if (bucket && bucket.length === 3 && score <= bucket[2].score) continue;
+          const tailCols = Math.max(gw, sTailCols) - advance;
+          let tail = EMPTY_TAIL;
+          if (tailCols > 0) {
+            tail = new Uint32Array(tailCols * 2);
+            for (let dx = 0; dx < tailCols; dx++) {
+              const sdx = advance + dx;
+              const cx = sx + sdx;
+              const ga = sdx < gw ? (gCols[sdx * 2] & valid[cx * 2]) : 0;
+              const gb = sdx < gw ? (gCols[sdx * 2 + 1] & valid[cx * 2 + 1]) : 0;
+              const ta = sdx < sTailCols ? sTail[sdx * 2] : 0;
+              const tb = sdx < sTailCols ? sTail[sdx * 2 + 1] : 0;
+              tail[dx * 2] = ga | ta;
+              tail[dx * 2 + 1] = gb | tb;
+            }
+          }
+          const next = { x, score, delta, tail, parent: state, char: glyph.char };
+          if (!bucket) {
+            buckets.set(x, [next]);
+          } else {
+            const index = bucket.findIndex((s) => score > s.score);
+            bucket.splice(index === -1 ? bucket.length : index, 0, next);
+            if (bucket.length > 3) bucket.pop();
+          }
         }
       }
     }
-    states = [...buckets.values()].flat();
+    const all = [...buckets.values()].flat();
+    if (all.length === 0) {
+      states = [];
+      break;
+    }
+    // Prune states far behind the best Hamming residual across all x positions.
+    let bestAdj = -1e9;
+    for (let i = 0; i < all.length; i++) {
+      const adj = all[i].score - darkPrefix[all[i].x];
+      if (adj > bestAdj) bestAdj = adj;
+    }
+    states = all.filter((s) => s.score - darkPrefix[s.x] >= bestAdj - 240);
   }
   const confidence = best ? best.score / totalDark : 0;
   const characters = [];
-  for (let state = best; state?.char; state = state.parent) characters.push(state.char);
+  let minDelta = Infinity;
+  for (let state = best; state?.char; state = state.parent) {
+    characters.push(state.char);
+    if (state.delta < minDelta) minDelta = state.delta;
+  }
   const text = characters.reverse().join("");
-  debug?.push({ text, confidence, totalDark });
-  return confidence >= 0.45 && text.length === 5 ? text : "";
+  debug?.push({ text, confidence, totalDark, minDelta });
+  return confidence >= 0.45 && minDelta >= 50 && text.length === 5 ? text : "";
 }
