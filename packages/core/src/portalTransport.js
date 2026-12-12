@@ -1,7 +1,7 @@
 import { authEndpoints } from "./auth.js";
 import { officialPortalPolicy } from "./officialPortal.js";
 import { PortalError } from "./errors.js";
-import { featurePostEndpoints, isMarksReportPath, marksReportEndpoints } from "./features.js";
+import { featurePostEndpoints, isMarksReportPath, marksReportEndpoints } from "./reads/endpoints.js";
 
 // Separate APK policy: the isolated official view must never gain login access.
 export const portalApiPolicy = Object.freeze({
