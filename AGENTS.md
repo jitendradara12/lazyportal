@@ -2,6 +2,14 @@
 
 Monorepo: `packages/core` (zero-dep protocol), `packages/web` (Vite + React UI), `api/` (Vercel proxy), `shared/` (CORS + TLS), `android/` (Capacitor shell).
 
+## Start with the task
+
+Use the nearest guide for the behavior you are changing. Paths in the web guide are relative to `packages/web`. Use `rg -n` to find a symbol or test name before reading large files.
+
+- Web UI and data flows — `packages/web/AGENTS.md`
+- Protocol, credentials and sessions — `packages/core/src`, then `npm run test:auth` for login changes
+- Android and offline startup — `docs/ANDROID.md`, then `npm run test:android` for configuration and worker checks. Device tests run separately in Android CI.
+
 ## Commands
 - `npm test` — `core` + `web` + root infra & architecture tests (`node --test`, no network; TLS test needs OpenSSL)
 - `npm --workspace @juet/web run dev` / `build` / `test:e2e`

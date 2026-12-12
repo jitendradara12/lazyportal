@@ -19,59 +19,6 @@
 .log-badge.absent { background: var(--errorContainer); color: var(--onErrorContainer); }
 .log-badge.edited { background: var(--successContainer); color: var(--success); border-color: color-mix(in srgb, var(--success) 55%, transparent); border-style: dashed; }
 
-/* ==== Subject detail sheet ==== */
-
-.att-sheet-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  background: var(--scrim);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
-  overscroll-behavior: contain;
-  animation: authFadeIn 0.22s var(--motion-standard) backwards;
-}
-
-.att-sheet-backdrop.closing { pointer-events: none; animation: authFadeOut 0.22s var(--motion-standard) forwards; }
-
-.att-sheet-card {
-  width: 100%;
-  max-width: 100%;
-  max-height: 90vh;
-  max-height: 90dvh;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 0 20px max(24px, env(safe-area-inset-bottom));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  scroll-behavior: smooth;
-  scrollbar-width: thin;
-  scrollbar-color: var(--outlineVariant) transparent;
-  background: var(--surface);
-  border-radius: var(--r-xl) var(--r-xl) 0 0;
-  box-shadow: var(--shadow-sheet);
-  animation: sheetSlideUp 0.3s var(--motion-standard) backwards;
-  translate: 0 0;
-  transition: translate 0.18s var(--motion-standard);
-}
-
-.att-sheet-card.closing { animation: sheetSlideDown 0.22s var(--motion-standard) forwards; }
-.att-sheet-card[data-dragging] { transition: none; }
-
-.att-sheet-top { position: sticky; top: 0; z-index: 2; display: flex; flex-direction: column; gap: 12px; margin: 0 -20px -4px; padding: 10px 20px 8px; background: var(--surface); }
-.att-sheet-handle { min-height: 44px; margin: -8px 0 -12px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; touch-action: none; user-select: none; cursor: grab; }
-.att-sheet-handle:active { cursor: grabbing; }
-.att-sheet-handle span { width: 36px; height: 4px; border-radius: var(--r-full); background: var(--outlineVariant); opacity: 0.6; pointer-events: none; }
-.att-sheet-header { touch-action: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.att-sheet-title-group { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.att-sheet-title { margin: 0; font-size: var(--fs-xl); font-weight: 700; line-height: 1.25; letter-spacing: -0.02em; }
-.att-sheet-code { font-size: var(--fs-xs); color: var(--onSurfaceVariant); }
-
 .att-sheet-cluster {
   display: flex;
   flex-direction: column;
@@ -700,14 +647,6 @@
 
 @media (max-width: 639px) {
   .att-comp-box { padding: 4px 0 0; background: none; border: 0; border-radius: 0; }
-}
-
-@media (min-width: 640px) {
-  .att-sheet-backdrop { align-items: center; padding: 24px; }
-  .att-sheet-card { max-width: 540px; max-height: 85vh; padding: 0 28px 24px; border-radius: var(--r-xl); box-shadow: var(--shadow-3); animation: modalScaleIn 0.24s var(--motion-standard) backwards; }
-  .att-sheet-card.closing { animation: modalScaleOut 0.2s var(--motion-standard) forwards; }
-  .att-sheet-top { margin: 0 -28px -8px; padding: 24px 28px 12px; }
-  .att-sheet-handle { display: none; }
 }
 
 @media (forced-colors: active) {

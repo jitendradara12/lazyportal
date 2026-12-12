@@ -8,6 +8,12 @@
   ],
   "scripts": {
     "test": "npm --workspace @juet/core test && npm --workspace @juet/web test && node --test test/*.test.js",
+    "test:attendance": "node --test packages/web/test/attendance*.test.js packages/web/test/portalSchedule.test.js packages/core/test/attendance*.test.js",
+    "test:attendance:sync": "node --test packages/web/test/attendanceSync.test.js packages/web/test/attendanceLifecycle.test.js packages/web/test/portalSchedule.test.js",
+    "test:attendance:gesture": "npm --workspace @juet/web run test:e2e -- attendance-gestures.spec.js --project=android-chrome",
+    "test:results": "node --test packages/web/test/marks.test.js packages/web/test/cgpa.test.js packages/core/test/marksReport.test.js",
+    "test:auth": "node --test packages/core/test/auth.test.js packages/core/test/captcha*.test.js packages/core/test/session.test.js packages/core/test/clientSessionRaces.test.js packages/core/test/credentials.test.js packages/web/test/sessionSelection.test.js",
+    "test:android": "node --test test/android.test.js test/architecture.test.js packages/web/test/boot.test.js packages/web/test/serviceWorker.test.js packages/web/test/offlinePage.test.js",
     "build": "npm --workspace @juet/web run build",
     "bench:proxy": "node --expose-gc scripts/benchmark-proxy.mjs",
     "cap:assets": "node scripts/generate-app-assets.mjs",

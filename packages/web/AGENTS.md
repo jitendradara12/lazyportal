@@ -1,0 +1,17 @@
+# Web change guide
+
+Run focused commands from the repository root. For browser flows use `npm --workspace @juet/web run test:e2e -- <spec> -g "<case>"`. New specs run on both mobile projects unless excluded in playwright.config.js.
+
+| Change | Start here under src/ | Focused check |
+| --- | --- | --- |
+| Sheet drag, header, click targets | components/attendance/SheetFrame.tsx and sheet-frame.css | npm run test:attendance:gesture |
+| Closing timer, Escape, Back | components/SubjectHistory.tsx, hooks/useAppBack.ts | native-interactions.spec.js |
+| History rows and filters | components/attendance/ClassLog.tsx | attendance-history.spec.js |
+| What-if controls and percentages | components/SubjectDetailSheet.tsx, lib/attendanceCalc.ts | attendance-calculator.spec.js, npm run test:attendance |
+| Fetching and retrying history | lib/attendanceSync.ts | npm run test:attendance:sync, attendance-sheet.spec.js |
+| Marks and grade projections | sections/marks.tsx, sections/cgpa.tsx | npm run test:results, marks.spec.js |
+| Login and reconnect | components/SignInForm.tsx, hooks/useCaptcha.ts | captcha.spec.js, credentials.spec.js |
+| Tabs, deep links and reloads | pages/DashboardPage.tsx, sections/index.ts | native-interactions.spec.js |
+| Worker and Android fallback | main.tsx and ../public/sw.js | offline-recovery.spec.js |
+
+Keep the history read and Back handler available while the sheet chunk downloads. Treat saved totals and class logs as separate snapshots. A failed refresh must preserve usable data. Account, institute and semester identity matter when reusing cached entries.

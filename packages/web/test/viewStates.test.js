@@ -51,7 +51,8 @@ before(async () => {
   ({ FacultySection, groupCoursesAndFaculty } = await server.ssrLoadModule("/src/sections/faculty.tsx"));
   ({ MorePage } = await server.ssrLoadModule("/src/pages/MorePage.tsx"));
   ({ AttendancePage } = await server.ssrLoadModule("/src/pages/AttendancePage.tsx"));
-  ({ SubjectDetailSheet, CombinedClassLog } = await server.ssrLoadModule("/src/components/SubjectDetailSheet.tsx"));
+  ({ CombinedClassLog } = await server.ssrLoadModule("/src/components/attendance/ClassLog.tsx"));
+  ({ SubjectDetailSheet } = await server.ssrLoadModule("/src/components/SubjectDetailSheet.tsx"));
   const Sheet = SubjectDetailSheet;
   const { SubjectHistory } = await server.ssrLoadModule("/src/components/SubjectHistory.tsx");
   SubjectDetailSheet = props => createElement(SubjectHistory, { ...props, Sheet });
