@@ -294,76 +294,45 @@ export function doesSubjectNeedDeepFetch(
 }
 
 const rolloverSubscribers = new Set<() => void>();
-let rolloverTimer: ReturnType<typeof setTimeout> | null = null;
-let rolloverLastDay: string | null = null;
-let rolloverVisibilityBound = false;
+let stopClock: (() => void) | undefined;
 
-function notifyRollover() {
-  for (const cb of rolloverSubscribers) {
-    try {
-      cb();
-    } catch {}
+// One timer per open app, including when multiple consumers watch the day.
+function startPortalClock() {
+  let day = getPortalDayKey();
+  let timer: ReturnType<typeof setTimeout>;
+  function schedule() {
+    clearTimeout(timer);
+    if (rolloverSubscribers.size) timer = setTimeout(rollover, getMsUntilNextPortalDay() + 500);
   }
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("juet:refresh-attendance"));
-  }
-}
-
-function scheduleRolloverTimer() {
-  if (rolloverTimer) clearTimeout(rolloverTimer);
-  if (rolloverSubscribers.size === 0 || typeof window === "undefined") {
-    rolloverTimer = null;
-    return;
-  }
-  const ms = getMsUntilNextPortalDay() + 500;
-  rolloverTimer = setTimeout(() => {
-    rolloverLastDay = getPortalDayKey();
-    notifyRollover();
-    scheduleRolloverTimer();
-  }, ms);
-}
-
-function handleRolloverVisibility() {
-  if (typeof document !== "undefined" && document.visibilityState === "visible") {
-    const currentDay = getPortalDayKey();
-    if (rolloverLastDay !== null && currentDay !== rolloverLastDay) {
-      rolloverLastDay = currentDay;
-      notifyRollover();
+  function rollover() {
+    day = getPortalDayKey();
+    for (const callback of rolloverSubscribers) {
+      try { callback(); } catch {}
     }
-    scheduleRolloverTimer();
+    window.dispatchEvent(new CustomEvent("juet:refresh-attendance"));
+    schedule();
   }
+  function resume() {
+    if (document.visibilityState !== "visible") return;
+    if (day !== getPortalDayKey()) rollover();
+    else schedule();
+  }
+  schedule();
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", resume);
+  return () => {
+    clearTimeout(timer);
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", resume);
+  };
 }
 
-/**
- * Automatically roll over quota and trigger revalidation when a tab is kept open overnight across 02:00 AM IST.
- * Multiplexed across a single shared timer and visibility listener so concurrent subscribers never duplicate events.
- */
 export function subscribePortalDayRollover(callback: () => void): () => void {
   if (typeof window === "undefined") return () => {};
-  const wasEmpty = rolloverSubscribers.size === 0;
   rolloverSubscribers.add(callback);
-
-  if (wasEmpty) {
-    rolloverLastDay = getPortalDayKey();
-    scheduleRolloverTimer();
-    if (typeof document !== "undefined" && !rolloverVisibilityBound) {
-      document.addEventListener("visibilitychange", handleRolloverVisibility);
-      rolloverVisibilityBound = true;
-    }
-  }
-
+  stopClock ??= startPortalClock();
   return () => {
-    rolloverSubscribers.delete(callback);
-    if (rolloverSubscribers.size === 0) {
-      if (rolloverTimer) {
-        clearTimeout(rolloverTimer);
-        rolloverTimer = null;
-      }
-      if (typeof document !== "undefined" && rolloverVisibilityBound) {
-        document.removeEventListener("visibilitychange", handleRolloverVisibility);
-        rolloverVisibilityBound = false;
-      }
-      rolloverLastDay = null;
+    if (rolloverSubscribers.delete(callback) && !rolloverSubscribers.size) {
+      stopClock?.();
+      stopClock = undefined;
     }
   };
 }

@@ -64,9 +64,9 @@ before(async () => {
     pauseAttendanceSync,
     syncAttendanceDetails,
     runManualAttendanceRefresh,
-    refreshSubjectDetail,
     readAttendanceOverview,
   } = await server.ssrLoadModule("/src/lib/attendanceSync.ts"));
+  ({ refreshSubjectDetail } = await server.ssrLoadModule("/src/lib/subjectHistory.ts"));
   ({ computeSubjectRowChecksum } = await server.ssrLoadModule("/src/lib/portalSchedule.ts"));
   ({ getCached, invalidateCacheGeneration } = await server.ssrLoadModule("/src/hooks/useFeature.ts"));
 });

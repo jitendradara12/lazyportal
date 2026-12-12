@@ -1,47 +1,15 @@
-import { memo, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from "react";
-import { canAutoSyncAttendanceDetails, client, getRefreshThrottleMs, getSessionStatus } from "../lib/portal";
-import { useFeature, sessionCacheKey, getCacheGeneration, isCacheGenerationCurrent } from "../hooks/useFeature";
+import { memo, useState, useEffect, useMemo } from "react";
+import type { Session } from "../types";
+import { isSubjectDetailComplete, rowSubId, subjectName, type AttRow } from "../lib/attendanceCalc";
+import { useAttendance } from "../hooks/attendance/useAttendance";
+import type { SubjectState } from "../hooks/attendance/useSubjectSnapshots";
 import { SectionError, ListSkeleton, formatLastSync } from "../components/DataViews";
 import { SubjectHistory } from "../components/SubjectHistory";
 import { SubjectDetailSheet } from "../lazy";
-import { selectionHaptic } from "../lib/nativeInteractions";
 import { TopBar } from "../components/AppBar";
 import { useShell } from "../hooks/useShell";
 import { AppUpdatePromptBanner } from "../components/AppUpdatePromptBanner";
-import { useTabRefresh } from "../hooks/useAlerts";
-import {
-  isCurrentPortalDay,
-  doesSubjectNeedDeepFetch,
-  subscribePortalDayRollover,
-  shouldThrottleRefresh,
-  recordRefreshAttempt,
-  isAttendanceUnchangedCoolingDown,
-  recordAttendanceUnchanged,
-  REFRESH_THROTTLE_MS,
-} from "../lib/portalSchedule";
-import type { Session } from "../types";
-import {
-  type AttData,
-  type AttRow,
-  combinedAttendance,
-  isSubjectDetailComplete,
-  rowSubId,
-  subjectName,
-} from "../lib/attendanceCalc";
 import { TargetFab } from "../components/TargetFab";
-import { useDefaultAttendanceTarget } from "../hooks/useDefaultAttendanceTarget";
-import {
-  getCachedSubjectDetailEntry,
-  getSubjectCacheKey,
-  idleAttendanceSync,
-  readAttendanceOverview,
-  recordLastSync,
-  resolveAttendanceSemester,
-  runManualAttendanceRefresh,
-  syncAttendanceDetails,
-} from "../lib/attendanceSync";
-
-const useDisplayEffect = typeof document !== "undefined" && typeof document.createElement === "function" ? useLayoutEffect : useEffect;
 
 export function AttendancePage({
   session,
@@ -54,282 +22,18 @@ export function AttendancePage({
   onOpenMore?: () => void;
 }) {
   const shell = useShell();
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
-  const [detailSyncError, setDetailSyncError] = useState<string | null>(null);
-  const [detailSyncAttempt, setDetailSyncAttempt] = useState(0);
-  const [notice, setNotice] = useState<string | null>(null);
-  const sessionRef = useRef(session);
-  sessionRef.current = session;
-  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const showNotice = (msg: string, ms: number) => {
-    if (noticeTimer.current) clearTimeout(noticeTimer.current);
-    setNotice(msg);
-    noticeTimer.current = setTimeout(() => {
-      if (pageIsLive.current) setNotice(null);
-    }, ms);
-  };
-  const manualController = useRef<AbortController | null>(null);
-  const lastRefreshAttempt = useRef({ key: "", at: 0 });
-  const refreshKey = sessionCacheKey("refresh.attendance", session);
-  const activeRefreshKey = useRef(refreshKey);
-  activeRefreshKey.current = refreshKey;
-  const pageIsLive = useRef(true);
-  const [syncState, setSyncState] = useState(idleAttendanceSync);
-  const syncingHistory = syncState.phase === "running" || syncState.phase === "paused";
+  const {
+    rows, initial, loading, sem, subjectStates, detailAvailable,
+    syncState, syncingHistory, isSyncing, lastSync, notice, error, retry, handleRefresh, throttled,
+  } = useAttendance(session, Boolean(isExpired), shell.isRecovering);
   const [selectedSubject, setSelectedSubject] = useState<(AttRow & Record<string, unknown>) | null>(null);
   const [filter, setFilter] = useState<"all" | "short">("all");
-  const [defaultTarget] = useDefaultAttendanceTarget();
-  const [throttleMs, setThrottleMs] = useState<number>(REFRESH_THROTTLE_MS);
-  const [autoSyncDetails, setAutoSyncDetails] = useState<boolean>(false);
-
-  useEffect(() => {
-    pageIsLive.current = true;
-    let active = true;
-    void Promise.all([
-      getRefreshThrottleMs("attendance"),
-      canAutoSyncAttendanceDetails(),
-    ]).then(([ms, canAutoSync]) => {
-      if (active) {
-        setThrottleMs(ms);
-        setAutoSyncDetails(canAutoSync);
-      }
-    });
-    const unsubscribeRollover = subscribePortalDayRollover(() => {});
-    return () => {
-      active = false;
-      pageIsLive.current = false;
-      unsubscribeRollover();
-      if (noticeTimer.current) clearTimeout(noticeTimer.current);
-    };
-  }, []);
-
-  const [lastSync, setLastSync] = useState<number | null>(() => {
-    try {
-      const raw = localStorage.getItem("juet.portal.last_sync");
-      return raw ? Number(raw) : null;
-    } catch {
-      return null;
-    }
-  });
-
-  useEffect(() => {
-    const update = () => {
-      try {
-        const raw = localStorage.getItem("juet.portal.last_sync");
-        if (raw) setLastSync(Number(raw));
-      } catch {}
-    };
-    window.addEventListener("storage", update);
-    window.addEventListener("juet:sync", update);
-    return () => {
-      window.removeEventListener("storage", update);
-      window.removeEventListener("juet:sync", update);
-    };
-  }, []);
-
-  const att = useFeature<AttData>({
-    run: (signal) => readAttendanceOverview(session, signal),
-    deps: [session],
-    cacheKey: sessionCacheKey("att.initial", session),
-    isFresh: isCurrentPortalDay,
-  });
-  const initial = att.data;
-  const sem = resolveAttendanceSemester(initial);
-  const semId = sem?.registrationid != null ? String(sem.registrationid) : null;
-  useEffect(() => {
-    setIsRefreshing(false);
-    setRefreshError(null);
-    setDetailSyncError(null);
-    setSyncState(idleAttendanceSync());
-    return () => {
-      manualController.current?.abort();
-      manualController.current = null;
-    };
-  }, [refreshKey]);
-  const attUpdatedAtRef = useRef(att.updatedAt);
-  attUpdatedAtRef.current = att.updatedAt;
-  useEffect(() => {
-    const onRefreshAttendance = (event: Event) => {
-      const force = (event as CustomEvent<{ force?: boolean }>).detail?.force === true;
-      if (force || !isCurrentPortalDay(attUpdatedAtRef.current)) {
-        att.retry();
-      }
-    };
-    window.addEventListener("juet:refresh-attendance", onRefreshAttendance);
-    return () => window.removeEventListener("juet:refresh-attendance", onRefreshAttendance);
-  }, [att.retry]);
-
-  useTabRefresh("attendance", () => {
-    att.retry();
-  });
-
-  const rows = initial?.rows ?? [];
-
-  const loading = att.loading;
-
-  const detailScope = getSubjectCacheKey(session.username ?? "", semId, "", session.instituteid);
-  type Snapshot = { base: Map<string, SubjectState>; states: Map<string, SubjectState> };
-  const [updates, setUpdates] = useState<Snapshot | null>(null);
-  const displayed = useRef<(Snapshot & { scope: string }) | null>(null);
-  const readDetail = useCallback((id: string) => {
-    const cached = getCachedSubjectDetailEntry(session.username ?? "", semId, id, session.instituteid);
-    const previous = displayed.current?.scope === detailScope ? displayed.current.states.get(id)?.entry : null;
-    // A delayed write must not roll back a visible history on the next render.
-    if (cached.data && cached.updatedAt && previous?.updatedAt && cached.updatedAt < previous.updatedAt) return previous;
-    return cached;
-  }, [session.username, session.instituteid, semId, detailScope]);
-  // A new overview, target, or sync restart gets a full snapshot. Each
-  // completion after that replaces one row in that exact snapshot only.
-  const base = useMemo(() => {
-    const states = new Map<string, SubjectState>();
-    for (const row of rows) {
-      const id = rowSubId(row);
-      states.set(id, subjectState(row, readDetail(id), defaultTarget));
-    }
-    return states;
-  }, [rows, readDetail, defaultTarget]);
-  const subjectStates = updates?.base === base ? updates.states : base;
-  useDisplayEffect(() => {
-    displayed.current = { scope: detailScope, base, states: subjectStates };
-  }, [detailScope, base, subjectStates]);
-
   const activeSelectedSubject = useMemo(() => {
     if (!selectedSubject) return null;
     const subId = rowSubId(selectedSubject);
     const found = rows.find((r) => rowSubId(r) === subId);
     return (found as (AttRow & Record<string, unknown>) | undefined) ?? selectedSubject;
   }, [selectedSubject, rows]);
-
-  // A queued worker may reuse a cross-tab cache write without writing here.
-  // A sheet can likewise mount from cache without causing a new cache event.
-  const detailAvailable = useCallback((id: string) => {
-    const visible = displayed.current;
-    if (!visible || visible.scope !== detailScope || !visible.states.has(id)) return;
-    const entry = readDetail(id);
-    setUpdates(current => {
-      const states = current?.base === visible.base ? current.states : visible.base;
-      const previous = states.get(id)!;
-      const old = previous.entry;
-      if (entry.updatedAt && old.updatedAt && entry.updatedAt < old.updatedAt) return current;
-      if (entry.data === old.data && entry.updatedAt === old.updatedAt &&
-          entry.provisional === old.provisional && entry.checksum === old.checksum) return current;
-      const next = subjectState(previous.row, entry, previous.target);
-      return { base: visible.base, states: new Map(states).set(id, next) };
-    });
-  }, [readDetail, detailScope]);
-
-  useDisplayEffect(() => {
-    const ids = new Map(rows.map(row => [
-      getSubjectCacheKey(session.username ?? "", semId, row, session.instituteid), rowSubId(row),
-    ]));
-    const onCacheUpdated = (event: Event) => {
-      // Another tab writes the same entry via localStorage, without our custom event.
-      const key = event.type === "storage"
-        ? (event as StorageEvent).key?.replace(/^juet\.cache\./, "")
-        : (event as CustomEvent<{ key?: string }>).detail?.key;
-      if (event.type === "storage" && key == null) {
-        ids.forEach(id => detailAvailable(id));
-        return;
-      }
-      const id = typeof key === "string" ? ids.get(key) : undefined;
-      if (id != null) detailAvailable(id);
-    };
-    window.addEventListener("juet:cache-updated", onCacheUpdated);
-    window.addEventListener("storage", onCacheUpdated);
-    return () => {
-      window.removeEventListener("juet:cache-updated", onCacheUpdated);
-      window.removeEventListener("storage", onCacheUpdated);
-    };
-  }, [rows, session.username, session.instituteid, semId, detailAvailable]);
-
-  useEffect(() => {
-    if (isExpired) {
-      setIsRefreshing(false);
-      setSyncState(idleAttendanceSync());
-    }
-  }, [isExpired]);
-
-  // Wait for today's overview before fetching logs, otherwise the old row
-  // checksum can launch a second wave of identical reads when it is replaced.
-  useEffect(() => {
-    if (!rows.length || isExpired || isRefreshing || manualController.current ||
-      att.refreshing || !isCurrentPortalDay(att.updatedAt) || refreshError) {
-      if (!manualController.current) setSyncState((previous) => previous.phase === "idle" ? previous : idleAttendanceSync());
-      return;
-    }
-    setDetailSyncError(null);
-    // The displayed rows already track both local writes and cross-tab updates.
-    // Only a missing or stale subject needs the more expensive sync queue.
-    if (!autoSyncDetails || !needsHistory(displayed.current?.states)) {
-      setSyncState((previous) => previous.phase === "idle" ? previous : idleAttendanceSync());
-      if (att.updatedAt) recordLastSync(att.updatedAt);
-      return;
-    }
-
-    const generation = getCacheGeneration();
-    const controller = new AbortController();
-    const current = () => !controller.signal.aborted && isCacheGenerationCurrent(generation) && getSessionStatus() !== "expired";
-    void syncAttendanceDetails({
-      session: sessionRef.current,
-      rows,
-      overviewUpdatedAt: att.updatedAt,
-      base: { registrationid: sem?.registrationid, registrationcode: sem?.registrationcode },
-      isCurrent: current,
-      signal: controller.signal,
-      onDetail: detailAvailable,
-      onProgress: setSyncState,
-    }).then((result) => {
-      if (current() && !result.complete) setDetailSyncError("Some class details could not be updated. Retry to load the remaining subjects.");
-    });
-    return () => controller.abort();
-  }, [
-    rows,
-    semId,
-    session.username,
-    session.enrollmentno,
-    session.instituteid,
-    sem?.registrationid,
-    sem?.registrationcode,
-    isExpired,
-    isRefreshing,
-    refreshError,
-    att.refreshing,
-    att.updatedAt,
-    detailSyncAttempt,
-    autoSyncDetails,
-    detailAvailable,
-  ]);
-
-  const isSyncing = !isExpired && (isRefreshing || loading || att.refreshing || syncingHistory);
-
-  // Attendance owns both retries. A separate SectionError subscription would
-  // race this handler when connectivity returns during an overview failure.
-  useEffect(() => {
-    if (isExpired || isSyncing || refreshError) return;
-    let hidden = document.visibilityState === "hidden";
-    const resume = () => {
-      if (manualController.current || getSessionStatus() === "expired" ||
-          document.visibilityState !== "visible" || navigator.onLine === false) return;
-      if (att.error) {
-        att.retry();
-      } else if (autoSyncDetails && isCurrentPortalDay(att.updatedAt) &&
-                 (detailSyncError || needsHistory(displayed.current?.states))) {
-        setDetailSyncAttempt(attempt => attempt + 1);
-      }
-    };
-    const visibility = () => {
-      const wasHidden = hidden;
-      hidden = document.visibilityState !== "visible";
-      if (wasHidden && !hidden) resume();
-    };
-    document.addEventListener("visibilitychange", visibility);
-    window.addEventListener("online", resume);
-    return () => {
-      document.removeEventListener("visibilitychange", visibility);
-      window.removeEventListener("online", resume);
-    };
-  }, [isExpired, isSyncing, refreshError, att.error, att.retry, att.updatedAt, autoSyncDetails, detailSyncError]);
 
   // Single-pass short-count + filter for cheap mobile renders.
   const { shortsCount, filteredRows } = useMemo(() => {
@@ -348,79 +52,6 @@ export function AttendancePage({
 
   const { setShorts } = shell;
   useEffect(() => setShorts(shortsCount), [shortsCount, setShorts]);
-
-  const handleRefresh = async () => {
-    if (manualController.current || isSyncing || isExpired || shell.isRecovering || navigator.onLine === false) return;
-
-    const controller = new AbortController();
-    manualController.current = controller;
-    const requestGeneration = getCacheGeneration();
-    const current = () => !controller.signal.aborted && pageIsLive.current && activeRefreshKey.current === refreshKey && isCacheGenerationCurrent(requestGeneration) && getSessionStatus() !== "expired";
-    try {
-      const [cooldownMs, syncDetails] = await Promise.all([
-        getRefreshThrottleMs("attendance"),
-        canAutoSyncAttendanceDetails(),
-      ]);
-      if (pageIsLive.current) {
-        setThrottleMs(cooldownMs);
-        setAutoSyncDetails(syncDetails);
-      }
-      if (!current()) return;
-      const usesProxy = cooldownMs >= REFRESH_THROTTLE_MS;
-      if (usesProxy && isAttendanceUnchangedCoolingDown(session)) {
-        showNotice("Up to date with portal", 2500);
-        return;
-      }
-      if (shouldThrottleRefresh(refreshKey, cooldownMs) ||
-          (lastRefreshAttempt.current.key === refreshKey && Date.now() - lastRefreshAttempt.current.at < cooldownMs)) {
-        showNotice("Please wait a few seconds to refresh", 2000);
-        return;
-      }
-
-      selectionHaptic();
-      recordRefreshAttempt(refreshKey);
-      lastRefreshAttempt.current = { key: refreshKey, at: Date.now() };
-      setRefreshError(null);
-      setDetailSyncError(null);
-      setNotice(null);
-      setIsRefreshing(true);
-      setSyncState(idleAttendanceSync());
-      const baselineRows = rows;
-
-      // Joins an automatic overview read if one is already pending. All callers
-      // share its cache write, so a late older response cannot replace this one.
-      const result = await runManualAttendanceRefresh({
-        session,
-        baselineRows,
-        readOverview: att.refresh,
-        isCurrent: current,
-        signal: controller.signal,
-        syncDetails,
-        onDetail: detailAvailable,
-        onProgress: setSyncState,
-      });
-      if (!result) return;
-      if (!result.changed && !result.provisional) {
-        if (usesProxy) recordAttendanceUnchanged(session);
-        showNotice("Up to date with portal", 2500);
-      }
-    } catch (err: unknown) {
-      if (current()) setRefreshError(err instanceof Error ? err.message : String(err));
-    } finally {
-      if (manualController.current === controller) {
-        manualController.current = null;
-        if (pageIsLive.current) {
-          setIsRefreshing(false);
-          setDetailSyncAttempt((n) => n + 1);
-          setSyncState(idleAttendanceSync());
-        }
-      }
-    }
-  };
-
-  const error = refreshError ?? att.error ?? detailSyncError;
-  const retry = refreshError ? () => handleRefresh() : att.error ? att.retry
-    : () => setDetailSyncAttempt((attempt) => attempt + 1);
 
   const status = isSyncing ? (
     <span className="att-sync-pill is-syncing" role="status" aria-live="polite">
@@ -444,7 +75,7 @@ export function AttendancePage({
         refreshTitle={
           isSyncing
             ? "Refreshing attendance…"
-            : shouldThrottleRefresh(refreshKey, throttleMs) && lastSync
+            : throttled && lastSync
             ? formatLastSync(lastSync)
             : "Refresh attendance"
         }
@@ -523,33 +154,6 @@ export function AttendancePage({
 
     </div>
   );
-}
-
-type SubjectState = {
-  row: AttRow & Record<string, unknown>;
-  target: number;
-  entry: ReturnType<typeof getCachedSubjectDetailEntry>;
-  saved: boolean;
-  attendance: ReturnType<typeof combinedAttendance>;
-};
-
-function needsHistory(states?: Map<string, SubjectState>) {
-  if (!states) return true;
-  for (const { row, entry, saved } of states.values()) {
-    if (!entry.data) return true;
-    // Legacy entries can age out during the same portal day. A provisional
-    // result is labelled saved but may already be confirmed for today.
-    if (!entry.checksum || entry.provisional) {
-      if (doesSubjectNeedDeepFetch(row, entry.data, entry.updatedAt, entry.checksum, Date.now(), entry.provisional)) return true;
-    } else if (saved) return true;
-  }
-  return false;
-}
-
-function subjectState(row: SubjectState["row"], entry: SubjectState["entry"], target: number): SubjectState {
-  const saved = Boolean(entry.data) && (entry.provisional ||
-    doesSubjectNeedDeepFetch(row, entry.data, entry.updatedAt, entry.checksum, Date.now(), entry.provisional));
-  return { row, entry, target, saved, attendance: combinedAttendance(row, entry.data, target / 100, saved) };
 }
 
 const SubjectRow = memo(function SubjectRow({ row, subject, isSubjectSyncing, isSyncing, onSelect }: {

@@ -131,3 +131,11 @@ test("attendance presentation and grade calculations stay independent of fetchin
     }
   }
 });
+
+test("attendance UI delegates synchronization and stored history to its hooks", () => {
+  const page = stripComments(readFileSync(join(WEB_SRC, "pages/AttendancePage.tsx"), "utf8"));
+  assert.doesNotMatch(page, /\b(?:useFeature|sessionCacheKey|setCached|localStorage|AbortController)\b/);
+  for (const [, spec] of page.matchAll(IMPORT_RE)) {
+    assert.doesNotMatch(spec ?? "", /\/lib\/(?:attendanceSync|subjectHistory|portalSchedule|portal|featureCache)$/);
+  }
+});

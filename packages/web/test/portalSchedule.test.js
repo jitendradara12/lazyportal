@@ -523,3 +523,16 @@ test("attendance unchanged proxy cooldown lasts 1 hour and resets at 02:00 AM IS
   assert.equal(isAttendanceUnchangedCoolingDown(session, midDay + 59 * 60 * 1000), true);
   assert.equal(isAttendanceUnchangedCoolingDown(session, midDay + 60 * 60 * 1000), false);
 });
+
+test("a released day watcher cannot stop a new clock after remount", () => {
+  const first = subscribePortalDayRollover(() => {});
+  first();
+  const second = subscribePortalDayRollover(() => {});
+  try {
+    first();
+    assert.equal(docListeners.get("visibilitychange")?.size, 1);
+  } finally {
+    second();
+  }
+  assert.equal(docListeners.get("visibilitychange")?.size, 0);
+});

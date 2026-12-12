@@ -6,6 +6,32 @@ import { getRefreshThrottleMs, getSessionStatus, type RefreshPage } from "../lib
 import type { Session } from "../types";
 import { selectionHaptic } from "../lib/nativeInteractions";
 
+/** Capture the account before awaiting native routing. Claim the cooldown only
+ * after that lookup and the calling page's eligibility checks have succeeded. */
+export function useRefreshAttempt(page: RefreshPage, session: Session) {
+  const lastAttempt = useRef({ key: "", at: 0 });
+  const key = sessionCacheKey(`refresh.${page}`, session);
+  const activeKey = useRef<string | null>(key);
+  activeKey.current = key;
+  useEffect(() => {
+    activeKey.current = key;
+    return () => { activeKey.current = null; };
+  }, [key]);
+  const captureScope = () => {
+    const generation = getCacheGeneration();
+    return () => activeKey.current === key && isCacheGenerationCurrent(generation);
+  };
+  const tryStart = (ms: number) => {
+    const last = lastAttempt.current;
+    if (shouldThrottleRefresh(key, ms) || (last.key === key && Date.now() - last.at < ms)) return false;
+    selectionHaptic();
+    lastAttempt.current = { key, at: Date.now() };
+    recordRefreshAttempt(key);
+    return true;
+  };
+  return { key, captureScope, tryStart };
+}
+
 export function usePageRefresh(
   page: RefreshPage,
   session: Session,
@@ -15,28 +41,16 @@ export function usePageRefresh(
   const shell = useShell();
   const [refreshing, setRefreshing] = useState(false);
   const pending = useRef(false);
-  const lastAttempt = useRef({ key: "", at: 0 });
-  const key = sessionCacheKey(`refresh.${page}`, session);
-  const activeKey = useRef<string | null>(key);
-  activeKey.current = key;
-  useEffect(() => {
-    activeKey.current = key;
-    return () => { activeKey.current = null; };
-  }, [key]);
+  const { captureScope, tryStart } = useRefreshAttempt(page, session);
   const onRefresh = async () => {
     if (pending.current || busy || shell.isExpired || shell.isRecovering ||
         navigator.onLine === false) return;
     pending.current = true;
-    const generation = getCacheGeneration();
+    const current = captureScope();
     try {
       const throttleMs = await getRefreshThrottleMs(page);
-      if (activeKey.current !== key || !isCacheGenerationCurrent(generation) || getSessionStatus() !== "authenticated" || navigator.onLine === false) return;
-      if (shouldThrottleRefresh(key, throttleMs) ||
-          (lastAttempt.current.key === key && Date.now() - lastAttempt.current.at < throttleMs)) return;
-      if (!onRun) return;
-      selectionHaptic();
-      lastAttempt.current = { key, at: Date.now() };
-      recordRefreshAttempt(key);
+      if (!current() || getSessionStatus() !== "authenticated" || navigator.onLine === false) return;
+      if (!onRun || !tryStart(throttleMs)) return;
       setRefreshing(true);
       try { await onRun(); } catch {}
     } finally {
