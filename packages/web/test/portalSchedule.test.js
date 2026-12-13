@@ -536,3 +536,29 @@ test("a released day watcher cannot stop a new clock after remount", () => {
   }
   assert.equal(docListeners.get("visibilitychange")?.size, 0);
 });
+
+test("checksum ignores numeric formatting without hiding corrections or changed component IDs", () => {
+  const row = { subjectid: "001", Lsubjectcomponentid: "01", totalclass: 10, totalpresent: 8,
+    Ltotalclass: 10, Ltotalpresent: 8, Lpercentage: 80, LTpercantage: 80 };
+  const formatted = { ...row, totalclass: "010", totalpresent: "8.0", Ltotalclass: " 10 ",
+    Ltotalpresent: "08", Lpercentage: "80.00%", LTpercantage: " 80.0 %" };
+  assert.equal(computeSubjectRowChecksum(row), computeSubjectRowChecksum(formatted));
+  assert.equal(computeSubjectComponentChecksum(row, "L"), computeSubjectComponentChecksum(formatted, "L"));
+  for (const change of [{ Lsubjectcomponentid: "1" }, { Ltotalpresent: 7 }, { Lpercentage: 0 }, { Lpercentage: null }]) {
+    assert.notEqual(computeSubjectRowChecksum(row), computeSubjectRowChecksum({ ...row, ...change }));
+  }
+});
+
+test("a previous raw-number checksum still matches canonical IDs and plural counts", () => {
+  const row = { subjectid: "x", Lsubjectcomponentid: " l,l,0", totalclasses: "05",
+    totalpresents: "05", Lpercentage: "100.00%" };
+  const data = { L: { totalclass: 5, totalpresent: 5 } };
+  const previous = "x|05|05||::100.00%:l|:::|:::";
+  assert.equal(doesSubjectNeedDeepFetch(row, data, Date.now() - 86400000, previous), false);
+  assert.equal(doesSubjectNeedDeepFetch({ ...row, Lsubjectcomponentid: "new" }, data, Date.now(), previous), true);
+});
+
+test("a count-verified practical ignores percentage formatting in both checksum fields", () => {
+  const row = { Psubjectcomponentid: "lab", Ptotalclass: 5, Ptotalpresent: 4, Ppercentage: 80 };
+  assert.equal(computeSubjectRowChecksum(row), computeSubjectRowChecksum({ ...row, Ppercentage: "80.00%" }));
+});

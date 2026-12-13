@@ -19,6 +19,7 @@ export function getSubjectCacheKey(
 }
 
 export interface SubjectDetailCacheEntry {
+  cacheKey: string;
   data: Detail | null;
   updatedAt: number | null;
   checksum?: string | null;
@@ -35,6 +36,7 @@ export function getCachedSubjectDetailEntry(
   const key = getSubjectCacheKey(username, registrationid, rowOrId, instituteid);
   const cached = getCached<Detail>(key);
   return {
+    cacheKey: key,
     data: cached.data,
     updatedAt: cached.updatedAt,
     checksum: typeof cached.checksum === "string" ? cached.checksum : null,
@@ -124,8 +126,10 @@ export async function readSubjectDetail(
           (exact || previous?.[type] === checksums[type])) completed.set(type, component);
     }
   };
-  if (saved.checksum !== computeSubjectRowChecksum(row)) {
-    reuse(saved.data, saved.componentChecksums, isCurrentPortalDay(saved.updatedAt));
+  // A daily check of an ambiguous component need not reread its count-verified siblings.
+  const sameDay = isCurrentPortalDay(saved.updatedAt);
+  if (!sameDay || saved.checksum !== computeSubjectRowChecksum(row)) {
+    reuse(saved.data, saved.componentChecksums, sameDay);
   }
   const checkpointMatches = checkpoint.snapshot === snapshot && checkpoint.portalDay === portalDay;
   reuse(checkpoint.data, checkpoint.componentChecksums as Record<string, string> | undefined,

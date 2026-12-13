@@ -1,9 +1,26 @@
-// ponytail: in-flight request deduplication across concurrent hooks sharing a cacheKey
+// Shared requests are keyed by account, institute and feature.
 const inFlight = new Map<string, { promise: Promise<{ data: unknown; updatedAt: number }>; version?: string; controller: AbortController }>();
 // In-memory read-through cache to eliminate redundant localStorage + JSON.parse on mobile renders
 const memoryCache = new Map<string, { raw: string; volatile?: boolean; parsed: { data: unknown; updatedAt: number | null; checksum?: string | null } & Record<string, unknown> }>();
 let storageListenerBound = false;
 let cacheGeneration = 0;
+
+// A sheet can close before its request settles. The request map owns the
+// state, and each subscriber observes only its own key.
+const requestEvents = new EventTarget();
+
+export function subscribeFeatureRequest(key: string, notify: () => void) {
+  requestEvents.addEventListener(key, notify);
+  return () => requestEvents.removeEventListener(key, notify);
+}
+
+export function isFeaturePending(key: string) {
+  return inFlight.has(key);
+}
+
+function notifyRequest(key: string) {
+  requestEvents.dispatchEvent(new Event(key));
+}
 
 function ensureStorageListener(): void {
   if (storageListenerBound || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
@@ -30,9 +47,11 @@ export function isCacheGenerationCurrent(generation: number): boolean {
 /** Invalidate pending cache writes and deduplication after the user logs out. */
 export function invalidateCacheGeneration(): void {
   cacheGeneration++;
+  const pendingKeys = [...inFlight.keys()];
   for (const request of inFlight.values()) request.controller.abort();
   inFlight.clear();
   memoryCache.clear();
+  pendingKeys.forEach(notifyRequest);
 }
 
 /** Build a persistent cache key scoped to both account and selected institute. */
@@ -134,8 +153,14 @@ export function requestFeature<T>(
     }
     return { data, updatedAt };
   }).finally(() => {
-    if (cacheKey && inFlight.get(cacheKey)?.promise === request) inFlight.delete(cacheKey);
+    if (cacheKey && inFlight.get(cacheKey)?.promise === request) {
+      inFlight.delete(cacheKey);
+      notifyRequest(cacheKey);
+    }
   });
-  if (cacheKey) inFlight.set(cacheKey, { promise: request, version: requestVersion, controller });
+  if (cacheKey) {
+    inFlight.set(cacheKey, { promise: request, version: requestVersion, controller });
+    notifyRequest(cacheKey);
+  }
   return request;
 }

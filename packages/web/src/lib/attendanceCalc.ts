@@ -90,7 +90,12 @@ export function cleanDateTime(dt?: string): string {
     .trim();
 }
 
-export function pct(v: string | number | undefined | null): number | null {
+export function percentagePrecision(value: unknown): number {
+  const decimals = String(value).replace("%", "").trim().split(".")[1]?.length ?? 0;
+  return Math.min(100, Math.max(1, decimals));
+}
+
+export function pct(v: unknown): number | null {
   if (v == null) return null;
   const s = String(v).replace("%", "").trim();
   if (s === "") return null;
@@ -294,7 +299,7 @@ export function parseClassLogs(raw: unknown, type?: string, withClasses = true):
   return { total, attended, absent, pct: percentage, classes };
 }
 
-function isLabRow(r: Record<string, unknown>): boolean {
+export function isLabRow(r: Record<string, unknown>): boolean {
   return Boolean(
     (features.getAttendanceComponentIds(r.Psubjectcomponentid).length || r.Ppercentage) &&
     !features.getAttendanceComponentIds(r.Lsubjectcomponentid).length &&
@@ -333,14 +338,14 @@ export function subjectDetailMatchesOverview(
       (expectedPresent !== null && present !== expectedPresent)) return false;
     let known = expectedTotal !== null || expectedPresent !== null;
     if (expectedTotal !== null && expectedPresent !== null) return true;
-    const percentage = pct(rawPercentage as string | number | null | undefined);
+    const percentage = pct(rawPercentage);
     if (percentage !== null && percentage >= 0 && percentage <= 100) {
       if (total === 0) {
         if (percentage > 0) return false;
         // A portal 0% can mean either no classes or all classes missed.
       } else {
-        const decimals = Math.max(1, String(rawPercentage).replace("%", "").trim().split(".")[1]?.length ?? 0);
-        if (Number(((present / total) * 100).toFixed(Math.min(100, decimals))) !== percentage) return false;
+        const decimals = percentagePrecision(rawPercentage);
+        if (Number(((present / total) * 100).toFixed(decimals)) !== percentage) return false;
         known = true;
       }
     }
@@ -381,7 +386,7 @@ function hasExplicitOverviewPercentage(r: Record<string, unknown>): boolean {
     r.Tpercentage,
     r.Ppercentage,
     isLabRow(r) ? null : r.LTpercantage ?? r.LTpercentage,
-  ].some((value) => pct(value as string | number | null | undefined) !== null);
+  ].some((value) => pct(value) !== null);
 }
 
 export function combinedAttendance(
@@ -499,11 +504,11 @@ export function combinedAttendance(
 
   // Fallback when component percentages or official overall percentage are available without class count breakdown
   const officialPct = isLab
-    ? pct(r.Ppercentage as string | number | null)
-    : pct((r.LTpercantage ?? r.LTpercentage) as string | number | null);
-  const l = pct(r.Lpercentage as string | number | null);
-  const t = pct(r.Tpercentage as string | number | null);
-  const p = pct(r.Ppercentage as string | number | null);
+    ? pct(r.Ppercentage)
+    : pct(r.LTpercantage ?? r.LTpercentage);
+  const l = pct(r.Lpercentage);
+  const t = pct(r.Tpercentage);
+  const p = pct(r.Ppercentage);
   const presentPcts = [l, t, p].filter((x): x is number => x !== null);
 
   if (officialPct !== null || presentPcts.length > 0) {

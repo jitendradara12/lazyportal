@@ -297,3 +297,27 @@ test("6. AttendancePage never renders a semester selector and completes manual r
     await mounted.unmount();
   }
 });
+
+test("Android detects the first absence after a week of empty 0% logs", async t => {
+  transport.usesProxyFor = async () => false;
+  const session = makeSession();
+  const row = { subjectid: "quiet", subjectcode: "Algorithms(CS201)", Lsubjectcomponentid: "l", Lpercentage: 0 };
+  let day = 0;
+  t.mock.method(Date, "now", () => Date.UTC(2026, 10, 1 + day, 6));
+  const reads = [];
+  client.post = async () => {
+    reads.push(day);
+    return { response: logs(day === 8 ? 1 : 0, 0) };
+  };
+  for (day of [0, 7, 8]) {
+    seedOverview(session, [row]);
+    const mounted = await mount(createElement(AttendancePage, { session }));
+    try {
+      await flush();
+      if (day === 8) assert.match(mounted.container.textContent, /0\/1 classes/);
+    } finally {
+      await mounted.unmount();
+    }
+  }
+  assert.deepEqual(reads, [0, 7, 8]);
+});

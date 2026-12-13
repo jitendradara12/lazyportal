@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Session } from "../../types";
 import { combinedAttendance, rowSubId, type AttRow } from "../../lib/attendanceCalc";
 import { getCachedSubjectDetailEntry, getSubjectCacheKey } from "../../lib/subjectHistory";
+import { isFeaturePending, subscribeFeatureRequest } from "../../lib/featureCache";
 import { doesSubjectNeedDeepFetch } from "../../lib/portalSchedule";
 import { useCommitEffect } from "../useCommitEffect";
 
@@ -12,6 +13,14 @@ export type SubjectState = {
   saved: boolean;
   attendance: ReturnType<typeof combinedAttendance>;
 };
+
+// Queued work and a sheet-initiated read can overlap. Keep one indicator
+// until both are idle, even if the sheet closes or the queue stops first.
+export function useSubjectHistoryPending(subject: SubjectState, queued: boolean) {
+  const key = subject.entry.cacheKey;
+  const subscribe = useCallback((notify: () => void) => subscribeFeatureRequest(key, notify), [key]);
+  return useSyncExternalStore(subscribe, () => queued || isFeaturePending(key), () => queued);
+}
 
 function needsHistory(states?: Map<string, SubjectState>) {
   if (!states) return true;

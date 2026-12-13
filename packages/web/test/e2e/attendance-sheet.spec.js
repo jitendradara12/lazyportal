@@ -336,13 +336,15 @@ test("subjects with no attendance cache the portal's empty result on demand with
 });
 
 test("proxy mode skips background caching for other subjects and fetches them on demand", async ({ page }) => {
-  let releaseFirst;
+  let releaseFirst, releaseSecond;
   const first = new Promise(resolve => { releaseFirst = resolve; });
+  const second = new Promise(resolve => { releaseSecond = resolve; });
   const reads = [];
   await page.route("**/api/**/getstudentsubjectpersentage", async route => {
     const payload = JSON.parse(route.request().postData());
     reads.push(payload.subjectid);
     if (payload.subjectid === "subject1") await first;
+    if (payload.subjectid === "subject2") await second;
     await route.fulfill({ json: { response: { summary: [{ present: "Y", datetime: "28/10/2026 09:00 AM" }] } } });
   });
   await page.evaluate(session => {
@@ -371,7 +373,19 @@ test("proxy mode skips background caching for other subjects and fetches them on
   // Tapping subject2 fetches and caches it on demand.
   await page.getByRole("button", { name: "Close subject details" }).click();
   await expect(dialog).toHaveCount(0);
-  await page.getByRole("button", { name: /Second Subject, .*attendance/i }).click();
+  const subject = page.getByRole("button", { name: /Second Subject, .*attendance/i });
+  const dot = subject.locator(".att-count-syncing");
+  try {
+    await subject.click();
+    await expect.poll(() => reads).toEqual(["subject1", "subject2"]);
+    await page.getByRole("button", { name: "Close subject details" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(dot).toBeVisible();
+    await expect(page.locator(".att-count-syncing")).toHaveCount(1);
+    await subject.click();
+    await expect(dialog).toBeVisible();
+  } finally { releaseSecond(); }
+  await expect(dot).toHaveCount(0);
   await expect(page.getByRole("dialog").getByRole("button", { name: "All (1)", exact: true })).toBeVisible();
   expect(reads).toEqual(["subject1", "subject2"]);
   await expect.poll(() => page.evaluate(session => {
