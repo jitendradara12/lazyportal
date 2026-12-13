@@ -536,3 +536,32 @@ test("a released day watcher cannot stop a new clock after remount", () => {
   }
   assert.equal(docListeners.get("visibilitychange")?.size, 0);
 });
+
+test("checksum ignores numeric formatting without hiding corrections or changed component IDs", () => {
+  const row = { subjectid: "001", Lsubjectcomponentid: "01", totalclass: 10, totalpresent: 8,
+    Ltotalclass: 10, Ltotalpresent: 8, Lpercentage: 80, LTpercantage: 80 };
+  const formatted = { ...row, totalclass: "010", totalpresent: "8.0", Ltotalclass: " 10 ",
+    Ltotalpresent: "08", Lpercentage: "80.00%", LTpercantage: " 80.0 %" };
+  assert.equal(computeSubjectRowChecksum(row), computeSubjectRowChecksum(formatted));
+  assert.equal(computeSubjectComponentChecksum(row, "L"), computeSubjectComponentChecksum(formatted, "L"));
+  for (const change of [{ Lsubjectcomponentid: "1" }, { Ltotalpresent: 7 }, { Lpercentage: 0 }, { Lpercentage: null }]) {
+    assert.notEqual(computeSubjectRowChecksum(row), computeSubjectRowChecksum({ ...row, ...change }));
+  }
+});
+
+test("background backoff expires at 02:00 IST and never masks a bad cache", () => {
+  const day = 86400000;
+  const cutoff = Date.UTC(2026, 11, 12, 20, 30);
+  const lastRead = cutoff - 7 * day + 3600000;
+  const since = lastRead - 7 * day;
+  const row = { Lsubjectcomponentid: "l", Lpercentage: 100 };
+  const checksum = computeSubjectRowChecksum(row);
+  const data = { L: { totalclass: 5, totalpresent: 5 } };
+  const due = (now, detail = data, provisional = false) =>
+    doesSubjectNeedDeepFetch(row, detail, lastRead, checksum, now, provisional, since);
+  assert.equal(due(cutoff - 1), false);
+  assert.equal(due(cutoff), true);
+  assert.equal(due(cutoff - 1, {}), true);
+  assert.equal(due(cutoff - 1, { L: { totalclass: 5, totalpresent: 4 } }), true);
+  assert.equal(due(cutoff - 1, data, true), true);
+});

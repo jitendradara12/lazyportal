@@ -1,9 +1,9 @@
 import { features } from "@juet/core";
 import { client } from "./portal";
 import { getCached, setCached, sessionCacheKey, getCacheGeneration, isCacheGenerationCurrent } from "./featureCache";
-import { parseClassLogs, rowSubId, type AttData, type AttRow } from "./attendanceCalc";
-import { doesSubjectNeedDeepFetch, computeSubjectRowChecksum, getPortalDayKey, FEATURE_TTL } from "./portalSchedule";
-import { getCachedSubjectDetailEntry, refreshSubjectDetail, type SubjectDetailCacheEntry, type Detail } from "./subjectHistory";
+import { rowSubId, type AttData, type AttRow } from "./attendanceCalc";
+import { computeSubjectRowChecksum, getPortalDayKey, FEATURE_TTL } from "./portalSchedule";
+import { detailSignature, needsHistoryRead, getCachedSubjectDetailEntry, refreshSubjectDetail, type SubjectDetailCacheEntry, type Detail } from "./subjectHistory";
 import type { Semester, Session } from "../types";
 
 interface AttLovData {
@@ -114,16 +114,6 @@ async function waitForHistory<T>(read: Promise<T>, signal?: AbortSignal): Promis
   finally { signal.removeEventListener("abort", abort!); }
 }
 
-/** Compare attendance records, not response metadata or array/property order. */
-function detailSignature(detail: Detail | null) {
-  if (!detail) return null;
-  return JSON.stringify(["L", "T", "P"].map((type) => {
-    const parsed = parseClassLogs(detail[type], type);
-    return parsed ? [type, parsed.total, parsed.attended,
-      parsed.classes.map((r) => `${r.datetime}|${r.isAttended}`).sort()] : [type, 0, 0];
-  }));
-}
-
 function attendanceRowsChanged(before: AttRow[], after: AttRow[]) {
   const checksums = new Map(before.map((r) => [rowSubId(r), computeSubjectRowChecksum(r)]));
   return before.length !== after.length || after.some((r) => checksums.get(rowSubId(r)) !== computeSubjectRowChecksum(r));
@@ -131,7 +121,7 @@ function attendanceRowsChanged(before: AttRow[], after: AttRow[]) {
 
 /** All syncs use overview checksums to avoid refetching unchanged history. */
 export async function syncAttendanceDetails({
-  session, rows, base, isCurrent = () => true, onDetail, onProgress, overviewUpdatedAt, signal, forceProvisional = false,
+  session, rows, base, isCurrent = () => true, onDetail, onProgress, overviewUpdatedAt, signal, manual = false,
 }: {
   session: Session;
   rows: AttRow[];
@@ -142,19 +132,15 @@ export async function syncAttendanceDetails({
   signal?: AbortSignal;
   /** Time of the real overview read, so cache-only visits cannot claim a new sync. */
   overviewUpdatedAt?: number | null;
-  forceProvisional?: boolean;
+  manual?: boolean;
 }) {
   const cachedEntry = (row: AttRow) =>
     getCachedSubjectDetailEntry(session.username ?? "", base.registrationid, row, session.instituteid);
-  const needsDeepFetch = (row: AttRow, entry: SubjectDetailCacheEntry) =>
-    (forceProvisional && entry.provisional) || doesSubjectNeedDeepFetch(
-      row, entry.data, entry.updatedAt, entry.checksum, Date.now(), entry.provisional,
-    );
   const local: { row: AttRow; id: string; entry: SubjectDetailCacheEntry }[] = [];
   const remote: typeof local = [];
   for (const row of rows) {
     const entry = cachedEntry(row);
-    if (!needsDeepFetch(row, entry)) continue;
+    if (!needsHistoryRead(row, entry, manual)) continue;
     const batch = features.hasSubjectAttendanceRequests(row) ? remote : local;
     batch.push({ row, entry, id: rowSubId(row) });
   }
@@ -192,7 +178,7 @@ export async function syncAttendanceDetails({
         // A sheet may have loaded this queued subject while the worker was
         // busy. Recheck at dequeue time, not just when the batch was created.
         const latest = cachedEntry(row);
-        const needsRead = needsDeepFetch(row, latest);
+        const needsRead = needsHistoryRead(row, latest, manual);
         const result = needsRead ? await waitForHistory(refreshSubjectDetail(session, row, base, () => {
           if (current()) stopped.abort();
         }), signal)
@@ -261,7 +247,7 @@ export async function runManualAttendanceRefresh({
     rows: fresh.rows,
     base: { registrationid: semester.registrationid, registrationcode: semester.registrationcode },
     overviewUpdatedAt,
-    forceProvisional: true,
+    manual: true,
   });
   if (!current()) return null;
   if (!result.complete) throw result.errors[0] ?? new Error("Attendance refresh did not finish. Please try again.");

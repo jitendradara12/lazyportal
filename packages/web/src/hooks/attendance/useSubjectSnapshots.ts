@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { Session } from "../../types";
 import { combinedAttendance, rowSubId, type AttRow } from "../../lib/attendanceCalc";
-import { getCachedSubjectDetailEntry, getSubjectCacheKey } from "../../lib/subjectHistory";
+import { needsHistoryRead, getCachedSubjectDetailEntry, getSubjectCacheKey } from "../../lib/subjectHistory";
 import { doesSubjectNeedDeepFetch } from "../../lib/portalSchedule";
 import { useCommitEffect } from "../useCommitEffect";
 
@@ -16,12 +16,7 @@ export type SubjectState = {
 function needsHistory(states?: Map<string, SubjectState>) {
   if (!states) return true;
   for (const { row, entry, saved } of states.values()) {
-    if (!entry.data) return true;
-    // Legacy entries can age out during the same portal day. A provisional
-    // result is labelled saved but may already be confirmed for today.
-    if (!entry.checksum || entry.provisional) {
-      if (doesSubjectNeedDeepFetch(row, entry.data, entry.updatedAt, entry.checksum, Date.now(), entry.provisional)) return true;
-    } else if (saved) return true;
+    if ((!entry.data || saved || !entry.checksum) && needsHistoryRead(row, entry)) return true;
   }
   return false;
 }

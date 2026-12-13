@@ -3,7 +3,7 @@
 import { features } from "@juet/core";
 import type { Semester } from "../types";
 
-export interface AttRow {
+export interface AttRow extends Record<string, unknown> {
   subjectcode?: string;
   subjectid?: string | number;
   individualsubjectcode?: string;

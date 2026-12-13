@@ -1,5 +1,5 @@
 import { features } from "@juet/core";
-import { isSubjectDetailComplete, overviewCounts, subjectDetailMatchesOverview } from "./attendanceCalc.ts";
+import { isSubjectDetailComplete, overviewCounts, pct, subjectDetailMatchesOverview } from "./attendanceCalc.ts";
 export { isSubjectDetailComplete };
 
 /**
@@ -188,7 +188,8 @@ function isValidComponentId(id: unknown): boolean {
 
 export function computeSubjectComponentChecksum(row: Record<string, unknown>, type: string): string {
   const ids = features.getAttendanceComponentIds(row[`${type}subjectcomponentid`]);
-  return `${pickLegacyComponent(row, type)}:${ids.join(",")}`;
+  const [total, present] = overviewCounts(row, type);
+  return [total, present, pct(row[`${type}percentage`] as string), ids.join(",")].join(":");
 }
 
 /** Percentages can stay unchanged as new classes are recorded; exact counts cannot. */
@@ -218,9 +219,11 @@ function subjectRowChecksum(
   const overall = isLab
     ? pick(row, "Ppercentage", "LTpercantage", "LTpercentage", "overallattendance", "percentage", "attendance")
     : pick(row, "LTpercantage", "LTpercentage", "overallattendance", "percentage", "attendance");
+  if (componentMode === "canonical") {
+    return [subId, ...overviewCounts(row), pct(overall), ...["L", "T", "P"].map(type => component(row, type))].join("|");
+  }
   const tot = pick(row, "totalclass", "totalclasses", "Totalclass");
-  const pres = componentMode === "canonical"
-    ? pick(row, "totalpresent", "totalpresents", "Totalpresent") : pick(row, "totalpresent", "Totalpresent");
+  const pres = pick(row, "totalpresent", "Totalpresent");
   return `${subId}|${tot}|${pres}|${overall}|${component(row, "L")}|${component(row, "T")}|${component(row, "P")}`;
 }
 
@@ -265,16 +268,24 @@ export function doesSubjectNeedDeepFetch(
   cachedChecksum?: string | null,
   now = Date.now(),
   provisional = false,
+  unchangedSince?: number,
 ): boolean {
   if (!cached || !cachedUpdatedAt || !Number.isFinite(cachedUpdatedAt) || cachedUpdatedAt <= 0) return true;
   // A confirmed portal disagreement is useful for this exact snapshot today.
   if (provisional) return !isSubjectDetailComplete(row, cached) || !isCurrentPortalDay(cachedUpdatedAt, now) ||
     cachedChecksum !== computeSubjectRowChecksum(row);
   if (subjectDetailMatchesOverview(row, cached) === false) return true;
-  if (!hasSubjectCountCoverage(row) && !isCurrentPortalDay(cachedUpdatedAt, now)) return true;
+  const matches = cachedChecksum === computeSubjectRowChecksum(row);
+  // A confirmed week of identical class logs permits weekly background checks.
+  // Compare portal days so visiting earlier in the day cannot delay the next check.
+  if (matches && unchangedSince && unchangedSince > 0 && now >= cachedUpdatedAt) {
+    const day = (ms: number) => Math.floor((ms + IST_EFFECTIVE_OFFSET_MS) / 86400000);
+    if (day(cachedUpdatedAt) - day(unchangedSince) >= 7 && day(now) - day(cachedUpdatedAt) < 7) return false;
+  }
+  if (!isCurrentPortalDay(cachedUpdatedAt, now) && !hasSubjectCountCoverage(row)) return true;
 
   if (cachedChecksum) {
-    return cachedChecksum !== computeSubjectRowChecksum(row) &&
+    return !matches &&
       cachedChecksum !== computePreviousSubjectRowChecksum(row) &&
       cachedChecksum !== computeLegacySubjectRowChecksum(row) &&
       cachedChecksum !== computeRawLegacySubjectRowChecksum(row);

@@ -297,3 +297,39 @@ test("6. AttendancePage never renders a semester selector and completes manual r
     await mounted.unmount();
   }
 });
+
+test("Android leaves quiet counts labelled saved until opening the subject checks for new classes", async t => {
+  transport.usesProxyFor = async () => false;
+  const now = Date.UTC(2026, 11, 13, 6);
+  const day = 86400000;
+  t.mock.method(Date, "now", () => now);
+  const session = makeSession();
+  const row = { subjectid: "quiet", subjectcode: "Algorithms(CS201)", Lsubjectcomponentid: "l", Lpercentage: 100 };
+  seedOverview(session, [row]);
+  const key = getSubjectCacheKey(session.username, "sem1", row, session.instituteid);
+  storage.set(`juet.cache.${key}`, JSON.stringify({
+    data: { L: logs(5) }, checksum: computeSubjectRowChecksum(row),
+    updatedAt: now - day, unchangedSince: now - 8 * day,
+  }));
+  const reads = [];
+  client.post = async (_, payload) => {
+    reads.push(payload.subjectid);
+    return { response: logs(6) };
+  };
+  const mounted = await mount(createElement(AttendancePage, { session }));
+  try {
+    await flush();
+    await act(async () => window.dispatchEvent(new Event("online")));
+    await flush();
+    assert.deepEqual(reads, []);
+    assert.match(mounted.container.textContent, /Saved 5\/5 classes/);
+    const button = mounted.container.findAll(el => el.tagName === "BUTTON" &&
+      el.getAttribute("aria-label")?.includes("Algorithms"))[0];
+    await act(async () => { button.click(); });
+    await flush();
+    assert.deepEqual(reads, ["quiet"]);
+    assert.match(mounted.container.textContent, /6\/6 classes/);
+  } finally {
+    await mounted.unmount();
+  }
+});

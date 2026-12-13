@@ -1,8 +1,8 @@
 import { features } from "@juet/core";
 import { client } from "./portal";
 import { getCached, setCached, sessionCacheKey, requestFeature, getCacheGeneration, isCacheGenerationCurrent } from "./featureCache";
-import { isSubjectDetailComplete, subjectDetailMatchesOverview, rowSubId, type AttRow } from "./attendanceCalc";
-import { computeSubjectRowChecksum, computeSubjectComponentChecksum, hasSubjectCountCoverage,
+import { parseClassLogs, isSubjectDetailComplete, subjectDetailMatchesOverview, rowSubId, type AttRow } from "./attendanceCalc";
+import { doesSubjectNeedDeepFetch, computeSubjectRowChecksum, computeSubjectComponentChecksum, hasSubjectCountCoverage,
   isCurrentPortalDay, getPortalDayKey } from "./portalSchedule";
 import type { Session } from "../types";
 
@@ -24,6 +24,7 @@ export interface SubjectDetailCacheEntry {
   checksum?: string | null;
   componentChecksums?: Record<string, string>;
   provisional?: boolean;
+  unchangedSince?: number;
 }
 
 export function getCachedSubjectDetailEntry(
@@ -40,6 +41,7 @@ export function getCachedSubjectDetailEntry(
     checksum: typeof cached.checksum === "string" ? cached.checksum : null,
     componentChecksums: cached.componentChecksums as Record<string, string> | undefined,
     provisional: cached.provisional === true,
+    unchangedSince: typeof cached.unchangedSince === "number" ? cached.unchangedSince : undefined,
   };
 }
 
@@ -83,11 +85,37 @@ function componentChecksums(row: AttRow & Record<string, unknown>, base: { regis
   ])]));
 }
 
-export function detailMetadata(row: AttRow & Record<string, unknown>, base: { registrationcode?: string | null }, provisional: boolean) {
+/** Compare attendance records, not response metadata or array/property order. */
+export function detailSignature(detail: Detail | null) {
+  if (!detail) return null;
+  return JSON.stringify(["L", "T", "P"].map((type) => {
+    const parsed = parseClassLogs(detail[type], type);
+    return parsed ? [type, parsed.total, parsed.attended,
+      parsed.classes.map((r) => `${r.datetime}|${r.isAttended}`).sort()] : [type, 0, 0];
+  }));
+}
+
+/** Only defer background reads. Opening the sheet still checks ambiguous counts daily. */
+export function needsHistoryRead(row: AttRow, entry: SubjectDetailCacheEntry, manual = false) {
+  const { data, updatedAt, checksum, provisional, unchangedSince } = entry;
+  if (manual && provisional) return true;
+  return doesSubjectNeedDeepFetch(row, data, updatedAt, checksum, Date.now(), provisional,
+    manual ? undefined : unchangedSince);
+}
+
+/** Both the sheet and queue commit metadata from the same read as the data. */
+export function subjectDetailLoader(
+  session: Session, row: AttRow,
+  base: { registrationid?: string | null; registrationcode?: string | null },
+) {
+  let metadata: Record<string, unknown>;
   return {
-    checksum: computeSubjectRowChecksum(row),
-    provisional,
-    ...(!provisional ? { componentChecksums: componentChecksums(row, base) } : {}),
+    run: async (signal: AbortSignal) => {
+      const result = await readSubjectDetail(session, row, base, signal);
+      metadata = result.metadata;
+      return result.data;
+    },
+    writeExtra: () => metadata,
   };
 }
 
@@ -96,12 +124,11 @@ export function validSubjectComponent(row: AttRow & Record<string, unknown>, [ty
     isSubjectDetailComplete({ [`${type}subjectcomponentid`]: row[`${type}subjectcomponentid`] }, { [type]: data });
 }
 
-export async function readSubjectDetail(
+async function readSubjectDetail(
   session: Session,
   row: AttRow & Record<string, unknown>,
   base: { registrationid?: string | null; registrationcode?: string | null },
   signal?: AbortSignal,
-  onProvisional?: () => void,
 ) {
   const generation = getCacheGeneration();
   const request = subjectDetailRequest(session, row, base);
@@ -124,7 +151,8 @@ export async function readSubjectDetail(
           (exact || previous?.[type] === checksums[type])) completed.set(type, component);
     }
   };
-  if (saved.checksum !== computeSubjectRowChecksum(row)) {
+  const checksum = computeSubjectRowChecksum(row);
+  if (saved.checksum !== checksum) {
     reuse(saved.data, saved.componentChecksums, isCurrentPortalDay(saved.updatedAt));
   }
   const checkpointMatches = checkpoint.snapshot === snapshot && checkpoint.portalDay === portalDay;
@@ -165,11 +193,14 @@ export async function readSubjectDetail(
       // A disagreement can keep the old history on screen. Retain this
       // attempt separately so a subsequent retry can reuse verified parts.
       saveProgress(true);
-      onProvisional?.();
-      return isSubjectDetailComplete(row, saved.data) ? saved.data! : data;
+      return { data: isSubjectDetailComplete(row, saved.data) ? saved.data! : data,
+        metadata: { checksum, provisional: true } };
     }
     if (hasCheckpoint && current()) setCached(key, {}, { snapshot, portalDay });
-    return data;
+    const same = !saved.provisional && saved.checksum === checksum && saved.updatedAt &&
+      isSubjectDetailComplete(row, saved.data) && detailSignature(saved.data) === detailSignature(data);
+    const unchangedSince = same ? saved.unchangedSince ?? saved.updatedAt : Date.now();
+    return { data, metadata: { checksum, provisional: false, componentChecksums: checksums, unchangedSince } };
   } finally { state.active = false; release(); }
 }
 
@@ -181,15 +212,14 @@ export function refreshSubjectDetail(
 ) {
   const request = subjectDetailRequest(session, row, base);
   const { state, release } = subjectReadState(request);
-  let provisional = false;
+  const loader = subjectDetailLoader(session, row, base);
   if (onUnavailable) {
     state.listeners.add(onUnavailable);
     if (state.unavailable) onUnavailable(state.unavailable);
   }
   return requestFeature(
     getSubjectCacheKey(session.username ?? "", base.registrationid, row, session.instituteid),
-    (signal) => readSubjectDetail(session, row, base, signal, () => { provisional = true; }),
-    () => detailMetadata(row, base, provisional),
+    loader.run, loader.writeExtra,
     request.version,
   ).finally(() => {
     if (onUnavailable) state.listeners.delete(onUnavailable);
