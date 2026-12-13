@@ -3,7 +3,7 @@ import type { Session } from "../types";
 import { isSubjectDetailComplete, rowSubId, subjectName, type AttRow } from "../lib/attendanceCalc";
 import { useAttendanceTargets } from "../hooks/useAttendanceTargets";
 import { useAttendance } from "../hooks/attendance/useAttendance";
-import type { SubjectState } from "../hooks/attendance/useSubjectSnapshots";
+import { useSubjectHistoryPending, type SubjectState } from "../hooks/attendance/useSubjectSnapshots";
 import { SectionError, ListSkeleton, formatLastSync } from "../components/DataViews";
 import { SubjectHistory } from "../components/SubjectHistory";
 import { SubjectDetailSheet } from "../lazy";
@@ -112,7 +112,7 @@ export function AttendancePage({
                 key={String(row.subjectid ?? row.individualsubjectcode ?? row.subjectcode ?? i)}
                 row={row}
                 subject={subjectStates.get(id)!}
-                isSubjectSyncing={syncingHistory && syncState.pending.has(id)}
+                queued={syncingHistory && syncState.pending.has(id)}
                 isSyncing={isSyncing}
                 onSelect={setSelectedSubject}
               />
@@ -156,13 +156,14 @@ export function AttendancePage({
   );
 }
 
-const SubjectRow = memo(function SubjectRow({ row, subject, isSubjectSyncing, isSyncing, onSelect }: {
+const SubjectRow = memo(function SubjectRow({ row, subject, queued, isSyncing, onSelect }: {
   row: SubjectState["row"];
   subject: SubjectState;
-  isSubjectSyncing: boolean;
+  queued: boolean;
   isSyncing: boolean;
   onSelect: (row: SubjectState["row"]) => void;
 }) {
+  const historyPending = useSubjectHistoryPending(subject, queued);
   const attInfo = subject.attendance;
   const { name, badge } = subjectName(row.subjectcode);
   const hasPercentage = attInfo.pctNum !== null;
@@ -196,7 +197,7 @@ const SubjectRow = memo(function SubjectRow({ row, subject, isSubjectSyncing, is
           ) : (
             "No attendance recorded"
           )}
-          {isSubjectSyncing && (
+          {historyPending && (
             <span className="att-count-syncing" role="status" aria-label="Updating class details">
               <span className="sync-pulse-dot" aria-hidden="true" />
             </span>

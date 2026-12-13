@@ -259,3 +259,40 @@ test("a warm native dashboard reads each saved history once and does no storage 
     await mounted.unmount();
   }
 });
+
+test("a pending history dot survives remount, stays scoped to its account and clears on failure", async () => {
+  transport.usesProxyFor = async () => true;
+  const session = makeSession();
+  const other = makeSession({ username: "other" });
+  const rows = [{ subjectid: "s0", subjectcode: "Networks(CS101)", Lsubjectcomponentid: "l0", Lpercentage: 100 }];
+  seedOverview(session, rows);
+  seedOverview(other, rows);
+  const gate = deferred();
+  let reads = 0;
+  client.post = async () => {
+    reads++;
+    await gate.promise;
+    throw Object.assign(new Error("Unavailable"), { status: 503 });
+  };
+  const page = account => createElement(AttendancePage, { session: account });
+  let mounted = await mount(page(session));
+  const dots = () => mounted.container.findAll(el => el.getAttribute("aria-label") === "Updating class details").length;
+  try {
+    const button = mounted.container.findAll(el => el.getAttribute("aria-label")?.includes("Networks"))[0];
+    await act(async () => { button.click(); });
+    await flush();
+    assert.equal(reads, 1);
+    await mounted.unmount();
+    mounted = await mount(page(other));
+    assert.equal(dots(), 0);
+    await mounted.rerender(page(session));
+    assert.equal(dots(), 1);
+    await act(async () => { gate.resolve(); });
+    await flush();
+    assert.equal(dots(), 0);
+    assert.equal(reads, 1);
+  } finally {
+    gate.resolve();
+    await mounted.unmount();
+  }
+});

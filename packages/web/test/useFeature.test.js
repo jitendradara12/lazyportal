@@ -320,3 +320,26 @@ test("getCached handles corrupted invalid JSON in localStorage safely", () => {
   const result = getCached("corrupt-test");
   assert.deepEqual(result, { data: null, updatedAt: null });
 });
+
+test("request observers follow the shared owner through logout, replacement and late completion", async () => {
+  const { subscribeFeatureRequest, isFeaturePending } = await import("../src/lib/featureCache.ts");
+  const key = "audit.pending";
+  const transitions = [];
+  const unsubscribe = subscribeFeatureRequest(key, () => transitions.push(isFeaturePending(key)));
+  let finishOld, finishNew;
+  const old = requestFeature(key, () => new Promise(resolve => { finishOld = resolve; }));
+  assert.equal(requestFeature(key, async () => "duplicate"), old);
+  await requestFeature("audit.unrelated", async () => "other");
+  assert.deepEqual(transitions, [true]);
+  invalidateCacheGeneration();
+  assert.deepEqual(transitions, [true, false]);
+  const replacement = requestFeature(key, () => new Promise(resolve => { finishNew = resolve; }));
+  finishOld("old");
+  await old;
+  assert.equal(isFeaturePending(key), true);
+  finishNew("fresh");
+  await replacement;
+  unsubscribe();
+  await requestFeature(key, async () => "after unsubscribe");
+  assert.deepEqual(transitions, [true, false, true, false]);
+});

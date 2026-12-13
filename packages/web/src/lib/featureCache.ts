@@ -5,6 +5,28 @@ const memoryCache = new Map<string, { raw: string; volatile?: boolean; parsed: {
 let storageListenerBound = false;
 let cacheGeneration = 0;
 
+// Requests can outlive the sheet that started them. Observe the same map
+// that deduplicates reads so joining a request never creates another owner.
+const requestListeners = new Map<string, Set<() => void>>();
+
+export function subscribeFeatureRequest(key: string, notify: () => void) {
+  const listeners = requestListeners.get(key) ?? new Set<() => void>();
+  requestListeners.set(key, listeners);
+  listeners.add(notify);
+  return () => {
+    listeners.delete(notify);
+    if (!listeners.size) requestListeners.delete(key);
+  };
+}
+
+export function isFeaturePending(key: string) {
+  return inFlight.has(key);
+}
+
+function notifyRequest(key: string) {
+  requestListeners.get(key)?.forEach(notify => notify());
+}
+
 function ensureStorageListener(): void {
   if (storageListenerBound || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
   storageListenerBound = true;
@@ -30,9 +52,11 @@ export function isCacheGenerationCurrent(generation: number): boolean {
 /** Invalidate pending cache writes and deduplication after the user logs out. */
 export function invalidateCacheGeneration(): void {
   cacheGeneration++;
+  const pendingKeys = [...inFlight.keys()];
   for (const request of inFlight.values()) request.controller.abort();
   inFlight.clear();
   memoryCache.clear();
+  pendingKeys.forEach(notifyRequest);
 }
 
 /** Build a persistent cache key scoped to both account and selected institute. */
@@ -134,8 +158,14 @@ export function requestFeature<T>(
     }
     return { data, updatedAt };
   }).finally(() => {
-    if (cacheKey && inFlight.get(cacheKey)?.promise === request) inFlight.delete(cacheKey);
+    if (cacheKey && inFlight.get(cacheKey)?.promise === request) {
+      inFlight.delete(cacheKey);
+      notifyRequest(cacheKey);
+    }
   });
-  if (cacheKey) inFlight.set(cacheKey, { promise: request, version: requestVersion, controller });
+  if (cacheKey) {
+    inFlight.set(cacheKey, { promise: request, version: requestVersion, controller });
+    notifyRequest(cacheKey);
+  }
   return request;
 }
