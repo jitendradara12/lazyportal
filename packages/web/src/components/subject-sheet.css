@@ -393,7 +393,13 @@
   stroke-linecap: round;
 }
 
+/* Keep steppers still when advice switches between one and two lines. */
+@media (max-width: 400px) {
+  .att-target-row { min-height: calc(2.5 * var(--fs-s) + 14px); }
+}
+
 @media (max-width: 360px) {
+  .att-target-toggle .segmented-pill { padding-inline: 8px; }
   .att-cbg { width: 74px; }
   .att-cbg-btn { min-width: 34px; }
   .att-stepper-card-val,

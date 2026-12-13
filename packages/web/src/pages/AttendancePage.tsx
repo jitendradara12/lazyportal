@@ -202,9 +202,7 @@ const SubjectRow = memo(function SubjectRow({ subject, queued, target, isSyncing
             "No attendance recorded"
           )}
           {historyPending && (
-            <span className="att-count-syncing" role="status" aria-label="Updating class details">
-              <span className="sync-pulse-dot" aria-hidden="true" />
-            </span>
+            <span className="att-count-syncing" role="status" aria-label="Updating class details" />
           )}
         </span>
       </div>

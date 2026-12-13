@@ -673,6 +673,7 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
 .att-sync-pill { font-size: var(--fs-xs); color: var(--onSurfaceVariant); white-space: nowrap; }
 .att-sync-pill.is-syncing { display: inline-flex; align-items: center; gap: 6px; }
 .att-sync-pill.att-sync-notice { color: var(--primary); font-weight: 500; }
+@keyframes syncPulse { 50% { opacity: 0.45; } }
 .att-sync-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); animation: syncPulse 1s ease-in-out infinite; }
 
 .att-list {
@@ -729,6 +730,7 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
 }
 
 .att-subject-supporting {
+  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -748,20 +750,14 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
 .att-margin-bunk { color: var(--onSurfaceVariant); }
 .att-margin-need { font-weight: 600; color: var(--error); }
 
+/* Use the gap before the percentage, so refresh never adds a line to the row. */
 .att-count-syncing {
-  color: var(--primary);
-  font-weight: 500;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-left: 6px;
-}
-.sync-pulse-dot {
-  display: inline-block;
+  position: absolute;
+  inset-inline-end: -11px;
   width: 5px;
   height: 5px;
   border-radius: var(--r-full);
-  background: currentColor;
+  background: var(--primary);
   animation: syncPulse 1s ease-in-out infinite;
 }
 .att-row-pct {
@@ -848,7 +844,7 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
 
   .badge { border: 1px solid CanvasText; }
   .sem-picker { outline: 1px solid ButtonText; outline-offset: -1px; }
-  .att-sync-dot, .sync-pulse-dot { background: CanvasText; }
+  .att-sync-dot, .att-count-syncing { background: CanvasText; }
 }
 
 /* ------------------------------------------------------------------ */
