@@ -295,7 +295,7 @@ button, input, select, textarea { font-family: inherit; }
   display: grid;
   grid-template-rows: 0fr;
   visibility: hidden;
-  transition: grid-template-rows 0.32s var(--motion-standard), visibility 0.32s;
+  transition: grid-template-rows 220ms var(--motion-standard), visibility 220ms;
 }
 
 .m3-accordion-wrapper.expanded { grid-template-rows: 1fr; visibility: visible; }
@@ -305,7 +305,7 @@ button, input, select, textarea { font-family: inherit; }
   min-height: 0;
   opacity: 0;
   transform: translateY(-4px);
-  transition: opacity 0.25s var(--motion-standard), transform 0.28s var(--motion-standard);
+  transition: opacity 160ms var(--motion-standard), transform 220ms var(--motion-standard);
 }
 
 .m3-accordion-wrapper.expanded .m3-accordion-inner { opacity: 1; transform: none; }
@@ -636,7 +636,7 @@ tr:last-child td { border-bottom: 0; }
   backdrop-filter: blur(4px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  animation: authFadeIn 0.22s var(--motion-standard) backwards;
+  animation: fadeIn 0.22s var(--motion-standard) backwards;
 }
 
 .modal-backdrop.closing { animation: authFadeOut 0.2s var(--motion-standard) forwards; }
@@ -838,7 +838,7 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
 
 /* High-contrast mode drops background colors, so selected and status states need a border */
@@ -1055,8 +1055,10 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
 
 .dash { padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px) + 24px); }
 .tab-panel[hidden] { display: none; }
-.tab-panel:not([hidden]) { animation: tabFadeThrough 0.22s var(--motion-standard) backwards; }
-@keyframes tabFadeThrough { from { opacity: 0; transform: scale(0.99); } to { opacity: 1; transform: none; } }
+/* Keep sticky headers and fixed sheets outside the fading stacking context. */
+.tab-panel:not([hidden]) .page-body { animation: tabEnter 160ms var(--motion-standard) backwards; }
+@keyframes tabEnter { from { opacity: 0.6; } }
+@keyframes fadeIn { from { opacity: 0; } }
 
 .page { display: flex; flex-direction: column; }
 
@@ -1354,14 +1356,14 @@ body:has(.nav-bar) .install-banner { bottom: calc(var(--nav-h) + env(safe-area-i
 .target-fab-btn, .target-fab-options { position: absolute; left: 0; top: 0; height: 40px; background: var(--surfaceContainer); color: var(--onSurfaceVariant); border-radius: 24px; }
 .target-fab-btn { border: 0; width: 112px; font: inherit; font-size: var(--fs-s); font-weight: 500; cursor: pointer; transition: transform 0.35s var(--spring), border-radius 0.35s var(--spring); }
 .target-fab-btn:active { transform: scale(0.94); border-radius: 14px; }
-.target-fab-options { z-index: 5; display: grid; grid-template-columns: repeat(3, 56px); padding: 4px; height: 48px; top: -4px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); background: var(--surfaceContainerHigh); transform-origin: left center; animation: target-fab-in 0.5s var(--spring); }
-.target-fab-thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: 56px; border-radius: 20px; background: var(--primary); transform: translateX(calc(var(--i) * 56px)); transition: transform 0.45s var(--spring); }
+.target-fab-options { z-index: 5; display: grid; grid-template-columns: repeat(3, 56px); padding: 4px; height: 48px; top: -4px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); background: var(--surfaceContainerHigh); transform-origin: left center; animation: target-fab-in 240ms var(--spring); }
+.target-fab-thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: 56px; border-radius: 20px; background: var(--primary); transform: translateX(calc(var(--i) * 56px)); transition: transform 180ms var(--motion-standard); }
 .target-fab-opt { position: relative; border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--fs-s); font-weight: 500; border-radius: 20px; cursor: pointer; transition: color 0.2s, transform 0.3s var(--spring); }
 .target-fab-opt:active { transform: scale(0.88); }
 .target-fab-opt.active { color: var(--onPrimary); font-weight: 600; }
 .target-fab-btn:focus-visible, .target-fab-opt:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.target-fab-options.is-closing { animation: target-fab-out 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
-.target-fab-btn.is-entering { animation: target-fab-pop 0.45s var(--spring); }
+.target-fab-options.is-closing { animation: target-fab-out 160ms cubic-bezier(0.4, 0, 0.2, 1) forwards; }
+.target-fab-btn.is-entering { animation: target-fab-pop 220ms var(--spring); }
 @keyframes target-fab-out { to { transform: scaleX(0.45); opacity: 0; } }
 @keyframes target-fab-pop { from { transform: scale(0.8); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes target-fab-in { from { transform: scaleX(0.4); opacity: 0; } to { transform: none; opacity: 1; } }

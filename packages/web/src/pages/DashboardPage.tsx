@@ -1,4 +1,5 @@
 import { Suspense, memo, useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { useCommitEffect } from "../hooks/useCommitEffect";
 import { TABS } from "../sections";
 import { AttendancePage } from "./AttendancePage";
 import { MorePage as LazyMorePage, ReconnectModal, prefetchIdle } from "../lazy";
@@ -88,7 +89,7 @@ export function DashboardPage({
   const select = useCallback((next: string, source: "tap" | "notification" = "tap") => {
     const current = tabFromHash();
     if (next === current) {
-      if (source === "tap") window.scrollTo({ top: 0, behavior: "smooth" });
+      if (source === "tap") window.scrollTo({ top: 0 });
       return;
     }
     if (source === "tap") selectionHaptic();
@@ -132,7 +133,7 @@ export function DashboardPage({
 
   useEffect(prefetchIdle, []);
 
-  useEffect(() => {
+  useCommitEffect(() => {
     window.scrollTo({ top: scrollByTab.current[tab] ?? 0, behavior: "instant" });
   }, [tab]);
 

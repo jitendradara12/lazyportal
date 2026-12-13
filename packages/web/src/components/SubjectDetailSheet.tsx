@@ -1,3 +1,4 @@
+import { useStableHandler } from "../hooks/useStableHandler";
 import { SheetFrame } from "./attendance/SheetFrame";
 import { buildCombinedClassLog, ClassSkeletonRow, CombinedClassLog } from "./attendance/ClassLog";
 import "./subject-sheet.css";
@@ -111,7 +112,7 @@ export function SubjectDetailSheet({
     });
   }, [absentIndices, maxWronglyAbsent]);
 
-  const handleToggleAbsentRow = useCallback((index: number) => {
+  const handleToggleAbsentRow = useStableHandler((index: number) => {
     if (!isCalcOpen) return;
     if (!flippedOrder.includes(index) && flippedOrder.length >= maxWronglyAbsent) return;
     selectionHaptic();
@@ -120,7 +121,7 @@ export function SubjectDetailSheet({
       if (prev.length >= maxWronglyAbsent) return prev;
       return [...prev, index];
     });
-  }, [isCalcOpen, flippedOrder, maxWronglyAbsent]);
+  });
 
   const activeMargin = isSimulated ? sim.margin : attInfo.margin;
   const activeMarginText = formatSheetMargin(activeMargin);

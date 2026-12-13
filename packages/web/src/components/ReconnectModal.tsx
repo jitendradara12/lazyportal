@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { prefersReducedMotion } from "../lib/motion";
 import { savedCredentials } from "../lib/portal";
 import { preserveSelectedInstitute } from "../lib/sessionSelection";
 import type { Session } from "../types";
@@ -45,7 +46,7 @@ export function ReconnectModal({
     stopSolving();
     hideKeyboard();
     setIsClosing(true);
-    closeTimer.current = setTimeout(onClose, 200);
+    closeTimer.current = setTimeout(onClose, prefersReducedMotion() ? 0 : 200);
   };
 
   useAppBack(true, handleClose, 200);

@@ -8,8 +8,9 @@ export function useKeyboardViewport() {
     let fullHeight = window.innerHeight;
     let frame = 0;
     const update = () => {
-      cancelAnimationFrame(frame);
+      if (frame) return;
       frame = requestAnimationFrame(() => {
+        frame = 0;
         fullHeight = Math.max(fullHeight, window.innerHeight);
         const field = document.activeElement;
         const editing = field instanceof HTMLElement && field.matches("input:not([type=checkbox]), textarea, [contenteditable=true]");
@@ -17,9 +18,9 @@ export function useKeyboardViewport() {
         const top = viewport?.offsetTop ?? 0;
         const open = editing && (viewport?.scale ?? 1) === 1 && fullHeight - height > 150;
         root.toggleAttribute("data-keyboard-open", open);
-        root.style.setProperty("--keyboard-viewport-height", `${height}px`);
-        root.style.setProperty("--keyboard-viewport-top", `${top}px`);
         if (open && field instanceof HTMLElement) {
+          root.style.setProperty("--keyboard-viewport-height", `${height}px`);
+          root.style.setProperty("--keyboard-viewport-top", `${top}px`);
           const target = field.closest<HTMLElement>(".auth-captcha-group") ?? field.closest<HTMLElement>(".auth-field-card") ?? field;
           const scroller = field.closest<HTMLElement>(".renew-modal-card") ?? window;
           const bounds = target.getBoundingClientRect();

@@ -183,7 +183,7 @@
 .att-sim-body {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 0.26s var(--motion-standard);
+  transition: grid-template-rows 220ms var(--motion-standard);
 }
 
 .att-sim-body.is-open {
@@ -342,7 +342,7 @@
   cursor: pointer;
   transition:
     border-radius 0.22s var(--motion-spring),
-    flex-grow 0.22s var(--motion-spring),
+    transform 120ms var(--motion-standard),
     background-color 0.18s ease,
     opacity 0.18s ease;
 }
@@ -368,7 +368,7 @@
 }
 
 .att-cbg-btn:active:not([aria-disabled="true"]) {
-  flex-grow: 1.25;
+  transform: scale(0.94);
 }
 
 .att-cbg-btn:first-child:active:not([aria-disabled="true"]) {

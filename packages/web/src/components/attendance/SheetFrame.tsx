@@ -48,12 +48,9 @@ export function SheetFrame({ name, sheetCode, handleClose, isClosing, children }
     const speed = distance / Math.max(1, event.timeStamp - drag.current.startedAt);
     drag.current = null;
     card.current!.removeAttribute("data-dragging");
-    if (distance >= 96 || (distance >= 24 && speed > 0.65)) {
-      card.current!.style.translate = `0 ${Math.max(distance, 600)}px`;
-      handleClose();
-    } else {
-      card.current!.style.translate = "";
-    }
+    // Release the inline drag offset. CSS settles from here to either resting position.
+    card.current!.style.translate = "";
+    if (distance >= 96 || (distance >= 24 && speed > 0.65)) handleClose();
   };
 
   const cancelDrag = () => {

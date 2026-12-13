@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { prefersReducedMotion } from "../lib/motion";
 import { useAppBack } from "../hooks/useAppBack";
 
 /** Small floating control: shows the attendance target, expands to pick another. */
@@ -18,7 +19,7 @@ export function TargetFab({ targets, target, setTarget }: {
   function close(focusButton = false) {
     clearTimeout(closeDelay.current);
     restoreFocus.current = focusButton;
-    setPhase("closing");
+    setPhase(prefersReducedMotion() ? "closed" : "closing");
   }
 
   useAppBack(open, () => close(true));
@@ -47,10 +48,9 @@ export function TargetFab({ targets, target, setTarget }: {
 
   useEffect(() => {
     if (!closing) return;
-    // Reduced motion disables animationend; closing must also work without it.
     const timer = setTimeout(() => {
       setPhase("closed");
-    }, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 300);
+    }, 160);
     return () => clearTimeout(timer);
   }, [closing]);
 
@@ -70,7 +70,8 @@ export function TargetFab({ targets, target, setTarget }: {
               onClick={() => {
                 setTarget(t);
                 clearTimeout(closeDelay.current);
-                closeDelay.current = setTimeout(() => close(true), 250);
+                if (prefersReducedMotion()) close(true);
+                else closeDelay.current = setTimeout(() => close(true), 180);
               }}
             >
               {t}%

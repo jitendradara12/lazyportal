@@ -4,9 +4,8 @@ import { cleanDateTime, parseClassLogs, type ClassRecord } from "../../lib/atten
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-function formatClassDateTime(dt?: string): string {
+function formatClassDateTime(ms: number, dt?: string): string {
   if (!dt) return "—";
-  const ms = parseIndianDateTime(dt);
   if (!ms) return cleanDateTime(dt);
   const d = new Date(ms);
   const day = d.getDate();
@@ -20,7 +19,7 @@ function formatClassDateTime(dt?: string): string {
   return `${day} ${month}, ${hours}:${minStr} ${ampm}`;
 }
 
-type IndexedClassRecord = ClassRecord & { index: number };
+type IndexedClassRecord = ClassRecord & { index: number; dateLabel: string };
 
 interface CombinedClassLogData {
   total: number;
@@ -51,7 +50,7 @@ export function buildCombinedClassLog(data: Record<string, unknown> | null | und
     total: tot,
     attended: att,
     absent: tot - att,
-    allClasses: classes.map((item, index) => ({ ...item.record, index })),
+    allClasses: classes.map(({ record, ts }, index) => ({ ...record, index, dateLabel: formatClassDateTime(ts, record.datetime) })),
   };
 }
 
@@ -98,11 +97,7 @@ export const CombinedClassLog = memo(function CombinedClassLog({
     return <p className="muted">No class records available.</p>;
   }
 
-  const filtered = allClasses.filter((c) => {
-    if (filter === "absent") return !c.isAttended;
-    if (filter === "present") return c.isAttended;
-    return true;
-  });
+  const filtered = filter === "all" ? allClasses : allClasses.filter(c => c.isAttended === (filter === "present"));
 
   return (
     <div className="att-comp-box" onClick={(e) => e.stopPropagation()}>
@@ -138,64 +133,71 @@ export const CombinedClassLog = memo(function CombinedClassLog({
             {isUpdating && filter === "all" && <ClassSkeletonRow />}
             {filtered.map((c) => {
               const isFlipped = !c.isAttended && Boolean(flippedIndices?.has(c.index));
-              const canToggle = !c.isAttended && isCalculatorOpen && Boolean(onToggleAbsent) && (isFlipped || canFlipMore);
+              const canToggle = !c.isAttended && isCalculatorOpen && (isFlipped || canFlipMore);
 
-              const badge = c.isAttended ? (
-                <span className="log-badge present">Present</span>
-              ) : isFlipped ? (
-                <span className="log-badge edited">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                  Edited
-                </span>
-              ) : (
-                <span className="log-badge absent">
-                  {canToggle && (
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M16 3l4 4-4 4" />
-                      <path d="M20 7H4" />
-                      <path d="M8 21l-4-4 4-4" />
-                      <path d="M4 17h16" />
-                    </svg>
-                  )}
-                  Absent
-                </span>
-              );
-
-              const info = (
-                <div className="att-log-info">
-                  <span className="att-log-date">{formatClassDateTime(c.datetime)}</span>
-                  {c.type && <span className="att-log-type-tag">{c.type}</span>}
-                </div>
-              );
-
-              return (
-                <div
-                  key={c.index}
-                  className={`att-log-row ${c.isAttended ? "row-present" : isFlipped ? "row-edited" : "row-absent"} ${canToggle ? "is-interactive" : ""}`}
-                  role="listitem"
-                >
-                  {canToggle ? (
-                    <button
-                      type="button"
-                      className="att-log-toggle"
-                      aria-pressed={isFlipped}
-                      onClick={() => onToggleAbsent?.(c.index)}
-                    >
-                      {info}
-                      {badge}
-                    </button>
-                  ) : (
-                    <>
-                      {info}
-                      {badge}
-                    </>
-                  )}
-                </div>
-              );
+              return <ClassLogRow key={c.index} record={c} isFlipped={isFlipped} onToggle={canToggle ? onToggleAbsent : undefined} />;
             })}
           </div>
+        </>
+      )}
+    </div>
+  );
+});
+
+const ClassLogRow = memo(function ClassLogRow({ record: c, isFlipped, onToggle }: {
+  record: IndexedClassRecord;
+  isFlipped: boolean;
+  onToggle?: (index: number) => void;
+}) {
+  const badge = c.isAttended ? (
+    <span className="log-badge present">Present</span>
+  ) : isFlipped ? (
+    <span className="log-badge edited">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <polyline points="20 6 9 17 4 12" />
+      </svg>
+      Edited
+    </span>
+  ) : (
+    <span className="log-badge absent">
+      {onToggle && (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M16 3l4 4-4 4" />
+          <path d="M20 7H4" />
+          <path d="M8 21l-4-4 4-4" />
+          <path d="M4 17h16" />
+        </svg>
+      )}
+      Absent
+    </span>
+  );
+
+  const info = (
+    <div className="att-log-info">
+      <span className="att-log-date">{c.dateLabel}</span>
+      {c.type && <span className="att-log-type-tag">{c.type}</span>}
+    </div>
+  );
+
+  return (
+    <div
+      className={`att-log-row ${c.isAttended ? "row-present" : isFlipped ? "row-edited" : "row-absent"} ${onToggle ? "is-interactive" : ""}`}
+      role="listitem"
+    >
+      {onToggle ? (
+        <button
+          type="button"
+          className="att-log-toggle"
+          aria-pressed={isFlipped}
+          onClick={() => onToggle(c.index)}
+        >
+          {info}
+          {badge}
+        </button>
+      ) : (
+        <>
+          {info}
+          {badge}
         </>
       )}
     </div>

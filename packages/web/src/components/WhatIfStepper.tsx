@@ -1,4 +1,5 @@
 import { useEffect, useRef, useCallback } from "react";
+import { prefersReducedMotion } from "../lib/motion";
 import { selectionHaptic } from "../lib/nativeInteractions";
 
 function TickValue({ value }: { value: number }) {
@@ -7,7 +8,7 @@ function TickValue({ value }: { value: number }) {
 
   useEffect(() => {
     if (prevRef.current !== value && ref.current) {
-      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      if (!prefersReducedMotion()) {
         ref.current.animate(
           [
             { transform: "translateY(4px)", opacity: 0.6 },

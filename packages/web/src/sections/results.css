@@ -116,7 +116,7 @@ button.score-header:focus-visible { outline: 2px solid var(--primary); outline-o
   display: grid;
   grid-template-rows: 0fr;
   visibility: hidden;
-  transition: grid-template-rows 0.36s var(--motion-spring), visibility 0s linear 0.36s;
+  transition: grid-template-rows 220ms var(--motion-standard), visibility 0s linear 220ms;
 }
 .score-course.is-open .score-expansion { grid-template-rows: 1fr; visibility: visible; transition-delay: 0s; }
 .score-expansion-inner {
@@ -124,7 +124,7 @@ button.score-header:focus-visible { outline: 2px solid var(--primary); outline-o
   overflow: hidden;
   opacity: 0;
   transform: translateY(-6px);
-  transition: opacity 0.24s var(--motion-standard), transform 0.36s var(--motion-spring);
+  transition: opacity 160ms var(--motion-standard), transform 220ms var(--motion-standard);
 }
 .score-course.is-open .score-expansion-inner { opacity: 1; transform: translateY(0); }
 @media (prefers-reduced-motion: reduce) {
@@ -186,11 +186,12 @@ button.score-header:focus-visible { outline: 2px solid var(--primary); outline-o
 div.gpa-col.is-future { cursor: default; }
 .gpa-col:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .gpa-track { position: relative; flex: 1; }
+.gpa-bar-clip { position: absolute; inset: 0 20%; overflow: hidden; border-radius: 0 0 2px 2px; }
 .gpa-bar {
-  position: absolute; bottom: 0; left: 20%; right: 20%;
+  position: absolute; inset: 0;
   border-radius: 6px 6px 2px 2px; background: var(--secondaryContainer);
 }
-.gpa-col.is-future .gpa-bar { height: 100%; background: none; border: 1px dashed var(--outlineVariant); border-bottom: 0; opacity: 0.6; }
+.gpa-col.is-future .gpa-bar { background: none; border: 1px dashed var(--outlineVariant); border-bottom: 0; opacity: 0.6; }
 button.gpa-col.is-future:hover .gpa-bar { opacity: 0.95; border-color: var(--primary); background: color-mix(in srgb, var(--primary) 6%, transparent); }
 .gpa-future-plus {
   position: absolute; bottom: 8px; left: 50%; translate: -50% 0;
@@ -230,7 +231,7 @@ button.gpa-col.is-future:hover .gpa-bar { opacity: 0.95; border-color: var(--pri
 @media (hover: hover) {
   .gpa-col:not(.is-future):not(.is-forecast):not(.is-active):hover .gpa-bar { background: color-mix(in srgb, var(--primary) 35%, var(--secondaryContainer)); }
 }
-@media (prefers-reduced-motion: no-preference) { .gpa-bar { transition: height 400ms var(--motion-spring, ease), background-color 160ms ease; } }
+@media (prefers-reduced-motion: no-preference) { .gpa-bar { transition: transform 220ms var(--motion-standard), background-color 160ms ease; } }
 .gpa-line svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .gpa-line path { fill: none; stroke: var(--onSurface); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .gpa-line path.is-forecast { stroke: var(--primary); }

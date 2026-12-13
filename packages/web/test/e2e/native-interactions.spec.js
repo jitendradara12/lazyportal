@@ -150,8 +150,13 @@ test("hidden attendance sheets do not intercept Back from another tab", async ({
   await page.getByRole("button", { name: /Test Subject, .*attendance/i }).click();
   await page.evaluate(() => { window.location.hash = "marks"; });
   await expect(page.getByRole("navigation").getByRole("button", { name: "Results", exact: true })).toHaveAttribute("aria-current", "page");
+  // Inspect the first frame on return, before a tab animation can finish.
+  await page.addStyleTag({ content: ".tab-panel, .page-body { animation-play-state: paused !important; }" });
   await back(page);
   await expect(page.getByRole("dialog")).toBeVisible();
+  const coversNavigation = await page.locator(".att-sheet-backdrop").evaluate(el =>
+    el.contains(document.elementFromPoint(innerWidth / 2, innerHeight - 20)));
+  expect(coversNavigation).toBe(true);
   await back(page);
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });

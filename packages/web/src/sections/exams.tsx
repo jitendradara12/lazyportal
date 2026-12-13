@@ -19,7 +19,7 @@ import { canExportCalendar, exportCalendar } from "../lib/calendarActions";
 import { dateFormatter } from "../lib/dateFormat";
 import { useExamSchedules, type ExamEvent } from "../hooks/useExamSchedules";
 
-type ScheduledExam = ExamRow & { key: string; eventLabel?: string };
+type ScheduledExam = ExamRow & { key: string; eventLabel?: string; calendarEvent: ReturnType<typeof examCalendarEvent> };
 
 export function ExamsSection({ session }: SectionProps) {
   const examSems = useFeature<Semester[]>({
@@ -44,7 +44,7 @@ export function ExamsSection({ session }: SectionProps) {
   const visible = selected ? [selected] : schedules;
   const rows: ScheduledExam[] = visible.flatMap(schedule =>
     (schedule.data ?? []).map((row, index) => ({
-      ...row, key: `${schedule.key}:${index}`,
+      ...row, key: `${schedule.key}:${index}`, calendarEvent: examCalendarEvent(row),
       eventLabel: multiple && !selected ? schedule.label : undefined,
     })));
 
@@ -60,7 +60,7 @@ export function ExamsSection({ session }: SectionProps) {
   const { upcoming, past, undated } = groupExams(rows, now);
   const [next] = upcoming;
   const hasDated = past.length > 0 || upcoming.length > 0;
-  const exportable = upcoming.map(examCalendarEvent).filter(event => event !== null);
+  const exportable = upcoming.map(row => row.calendarEvent).filter(event => event !== null);
   const semesters = examSems.data ?? [];
   const semLabel = formatSemester(examSem?.registrationcode ?? examSem?.registrationdesc);
 
@@ -146,10 +146,10 @@ export function ExamsSection({ session }: SectionProps) {
 const IST = "Asia/Kolkata";
 
 function ExamStop({ row, now, next = false }: { row: ScheduledExam; now: number; next?: boolean }) {
-  const times = examTimes(row)!;
+  const times = row.calendarEvent ?? examTimes(row)!;
   const state = times.end <= now ? "past" : times.start <= now ? "current" : next ? "next" : "later";
   return <TimelineStop state={state} pastLabel="Crushed">
-    <ExamCard row={row} now={now} featured={state === "next" || state === "current"} />
+    <ExamCard row={row} now={now} times={times} featured={state === "next" || state === "current"} />
   </TimelineStop>;
 }
 
@@ -163,15 +163,19 @@ function examTimeRange(r: ExamRow): string {
   return r.datetimefrom ?? r.datetimeupto ?? "";
 }
 
-function ExamCard({ row, now, featured = false }: { row: ScheduledExam; now: number; featured?: boolean }) {
-  const times = examTimes(row);
+function ExamCard({ row, now, times, featured = false }: {
+  row: ScheduledExam;
+  now: number;
+  times?: ReturnType<typeof examTimes>;
+  featured?: boolean;
+}) {
   const d = times ? new Date(times.start) : null;
   const when = featured && times ? (now >= times.start ? "Now" : countdown(times.start - now)) : null;
   const time = d ? examTimeRange(row).replace(/\s+to\s+/i, " – ") : row.datetime;
   const seat = String(row.seatno ?? "").trim().replace(/^[-—]$/, "");
   const room = formatExamRoom(row.roomcode);
   const hasLocation = room !== "—" || !!seat;
-  const calendar = <CalendarButton event={examCalendarEvent(row)} filename="exams.ics"
+  const calendar = <CalendarButton event={row.calendarEvent} filename="exams.ics"
     unavailableLabel="Calendar unavailable until exam times are announced" />;
   return (
     <article className={`exam-card ${featured ? "is-next" : ""}`}>
