@@ -342,7 +342,6 @@
   cursor: pointer;
   transition:
     border-radius 0.22s var(--motion-spring),
-    transform 120ms var(--motion-standard),
     background-color 0.18s ease,
     opacity 0.18s ease;
 }
@@ -367,7 +366,7 @@
   }
 }
 
-.att-cbg-btn:active:not([aria-disabled="true"]) {
+.att-cbg-btn:active:not([aria-disabled="true"]) svg {
   transform: scale(0.94);
 }
 
@@ -385,6 +384,7 @@
 }
 
 .att-cbg-btn svg {
+  transition: transform 120ms var(--motion-standard);
   width: 17px;
   height: 17px;
   fill: none;

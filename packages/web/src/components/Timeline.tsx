@@ -1,5 +1,6 @@
 import "./timeline.css";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
+import { useCommitEffect } from "../hooks/useCommitEffect";
 
 export type TimelineState = "past" | "current" | "next" | "later";
 
@@ -18,9 +19,16 @@ export function TimelineStop({ state, children, pastLabel = "Past event" }: { st
   </li>;
 }
 
-export function TimelineGroup({ label, count, children, defaultOpen = false }: { label: string; count: number; children: ReactNode; defaultOpen?: boolean }) {
+export function TimelineGroup({ label, count, children, defaultOpen = false, resetKey }: {
+  label: string; count: number; children: ReactNode; defaultOpen?: boolean; resetKey?: string;
+}) {
+  const details = useRef<HTMLDetailsElement>(null);
+  // Reset the disclosure on a new search without remounting matching cards.
+  useCommitEffect(() => {
+    if (details.current) details.current.open = defaultOpen;
+  }, [defaultOpen, resetKey]);
   return <li className="exam-future-group">
-    <details open={defaultOpen || undefined}>
+    <details ref={details} open={defaultOpen || undefined}>
       <summary aria-label={`${label} (${count})`}>
         <span>{label} <span className="exam-future-count">· {count}</span></span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>

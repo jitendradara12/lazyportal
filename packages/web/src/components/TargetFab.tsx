@@ -31,17 +31,26 @@ export function TargetFab({ targets, target, setTarget }: {
       return;
     }
     root.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
-    const outside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) close();
+    // Let the tap activate its destination before releasing the Back handler.
+    // A touch scroll cancels the pointer instead of firing a click.
+    const outside = (event: Event) => {
+      if (root.current && !event.composedPath().includes(root.current)) close();
+    };
+    const tab = (event: KeyboardEvent) => {
+      if (event.key === "Tab") outside(event);
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape") { event.preventDefault(); close(true); }
     };
-    document.addEventListener("pointerdown", outside);
+    document.addEventListener("click", outside);
+    document.addEventListener("pointercancel", outside);
+    document.addEventListener("keyup", tab);
     document.addEventListener("keydown", escape);
     return () => {
       clearTimeout(closeDelay.current);
-      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("click", outside);
+      document.removeEventListener("pointercancel", outside);
+      document.removeEventListener("keyup", tab);
       document.removeEventListener("keydown", escape);
     };
   }, [open]);
@@ -55,8 +64,7 @@ export function TargetFab({ targets, target, setTarget }: {
   }, [closing]);
 
   return (
-    <div className="target-fab" ref={root}
-      onBlur={(event) => { if (open && !event.currentTarget.contains(event.relatedTarget)) close(); }}>
+    <div className="target-fab" ref={root}>
       {open ? (
         <div className={`target-fab-options ${closing ? "is-closing" : ""}`} role="radiogroup" aria-label="Attendance target" style={{ "--i": targets.indexOf(target) } as CSSProperties}>
           <span className="target-fab-thumb" aria-hidden="true" />

@@ -13,7 +13,7 @@ interface FrameProps {
 export function SheetFrame({ name, sheetCode, handleClose, isClosing, children }: FrameProps) {
   const card = useRef<HTMLDivElement>(null);
   const dragSurface = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ pointerId: number; startY: number; startedAt: number } | null>(null);
+  const drag = useRef<{ pointerId: number; startY: number; offset: number; startedAt: number } | null>(null);
 
   // Cancel the browser fling on the drag surface. Otherwise Chromium can
   // consume the next tap to stop momentum, even with touch-action: none.
@@ -31,15 +31,19 @@ export function SheetFrame({ name, sheetCode, handleClose, isClosing, children }
     if (!event.isPrimary || event.button !== 0 || isClosing ||
         (event.target as HTMLElement)?.closest?.("button") ||
         window.matchMedia("(min-width: 640px)").matches) return;
-    drag.current = { pointerId: event.pointerId, startY: event.clientY, startedAt: event.timeStamp };
+    // Pick up an entering or settling sheet exactly where the finger caught it.
+    const sheet = card.current!;
+    const offset = Math.max(0, sheet.getBoundingClientRect().bottom - sheet.parentElement!.getBoundingClientRect().bottom);
+    drag.current = { pointerId: event.pointerId, offset, startY: event.clientY, startedAt: event.timeStamp };
     event.currentTarget.setPointerCapture(event.pointerId);
-    card.current!.setAttribute("data-dragging", "");
+    sheet.setAttribute("data-dragging", "");
+    sheet.style.translate = `0 ${offset}px`;
   };
 
   const moveDrag = (event: PointerEvent<HTMLDivElement>) => {
     if (drag.current?.pointerId !== event.pointerId) return;
     // Only translation changes during a pull. No layout reads or React work.
-    card.current!.style.translate = `0 ${Math.max(0, event.clientY - drag.current.startY)}px`;
+    card.current!.style.translate = `0 ${Math.max(0, drag.current.offset + event.clientY - drag.current.startY)}px`;
   };
 
   const endDrag = (event: PointerEvent<HTMLDivElement>) => {

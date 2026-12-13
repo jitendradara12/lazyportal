@@ -99,7 +99,7 @@ export function DashboardPage({
       else goHome();
       return;
     }
-    if (current === HOME) history.pushState({ juetTab: true }, "", `#${next}`);
+    if (current === HOME && !history.state?.juetOverlay) history.pushState({ juetTab: true }, "", `#${next}`);
     else history.replaceState(history.state, "", `#${next}`);
     visit(next);
   }, [goHome, visit]);

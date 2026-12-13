@@ -1,7 +1,7 @@
-import { examTimes, formatExamRoom, cleanExamSubject, type ExamRow } from "./exams.ts";
+import { formatExamRoom, cleanExamSubject, type TimedExam } from "./exams.ts";
 
-export function examCalendarEvent(row: ExamRow) {
-  const times = examTimes(row);
+export function examCalendarEvent(row: TimedExam) {
+  const { times } = row;
   // The display parser intentionally keeps incomplete exams visible all day.
   // Never export that fallback as an invented start or end time.
   const clockTimes = [row.datetime, row.datetimefrom, row.datetimeupto]

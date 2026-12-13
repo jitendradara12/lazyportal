@@ -178,7 +178,7 @@ const AcademicSchedule = memo(function AcademicSchedule({ year, groups, now, act
   return <>
     {(upcoming.length > 0 || past.length > 0) && <Timeline label="Academic schedule" className="academic-timeline">
       {schedule(upcoming)}
-      {past.length > 0 && <TimelineGroup key={query} label="Past events" count={past.length} defaultOpen={Boolean(query || activeDay)}>{schedule(past, true)}</TimelineGroup>}
+      {past.length > 0 && <TimelineGroup resetKey={query} label="Past events" count={past.length} defaultOpen={Boolean(query || activeDay)}>{schedule(past, true)}</TimelineGroup>}
     </Timeline>}
     {shownGuidance.length > 0 && <section className="academic-guidance" aria-labelledby="academic-guidance">
       <h2 className="page-subhead" id="academic-guidance">Date guidance</h2>

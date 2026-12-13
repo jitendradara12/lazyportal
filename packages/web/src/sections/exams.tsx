@@ -11,7 +11,7 @@ import { SectionError, ListSkeleton, countdown, titleCase, formatSemester } from
 import { TopBar, SemesterPicker } from "../components/AppBar";
 import type { SectionProps, Semester } from "../types";
 import { useTabRefresh } from "../hooks/useAlerts";
-import { examTimes, groupExams, formatExamRoom, cleanExamSubject, type ExamRow } from "../lib/exams";
+import { timedExam, groupExams, formatExamRoom, cleanExamSubject, type ExamRow, type TimedExam } from "../lib/exams";
 import { CalendarButton } from "../components/CalendarButton";
 import { CalendarAddIcon } from "../components/icons";
 import { examCalendarEvent } from "../lib/examCalendar";
@@ -19,7 +19,7 @@ import { canExportCalendar, exportCalendar } from "../lib/calendarActions";
 import { dateFormatter } from "../lib/dateFormat";
 import { useExamSchedules, type ExamEvent } from "../hooks/useExamSchedules";
 
-type ScheduledExam = ExamRow & { key: string; eventLabel?: string; calendarEvent: ReturnType<typeof examCalendarEvent> };
+type ScheduledExam = TimedExam & { key: string; eventLabel?: string; calendarEvent: ReturnType<typeof examCalendarEvent> };
 
 export function ExamsSection({ session }: SectionProps) {
   const examSems = useFeature<Semester[]>({
@@ -43,10 +43,13 @@ export function ExamsSection({ session }: SectionProps) {
   const selected = multiple ? schedules.find(s => s.key === filter) : undefined;
   const visible = selected ? [selected] : schedules;
   const rows: ScheduledExam[] = visible.flatMap(schedule =>
-    (schedule.data ?? []).map((row, index) => ({
-      ...row, key: `${schedule.key}:${index}`, calendarEvent: examCalendarEvent(row),
-      eventLabel: multiple && !selected ? schedule.label : undefined,
-    })));
+    (schedule.data ?? []).map((exam, index) => {
+      const row = timedExam(exam);
+      return {
+        ...row, key: `${schedule.key}:${index}`, calendarEvent: examCalendarEvent(row),
+        eventLabel: multiple && !selected ? schedule.label : undefined,
+      };
+    }));
 
   const failed = visible.find(s => s.error);
   const error = examSems.error ?? examEvents.error ?? failed?.error;
@@ -146,10 +149,10 @@ export function ExamsSection({ session }: SectionProps) {
 const IST = "Asia/Kolkata";
 
 function ExamStop({ row, now, next = false }: { row: ScheduledExam; now: number; next?: boolean }) {
-  const times = row.calendarEvent ?? examTimes(row)!;
+  const times = row.times!;
   const state = times.end <= now ? "past" : times.start <= now ? "current" : next ? "next" : "later";
   return <TimelineStop state={state} pastLabel="Crushed">
-    <ExamCard row={row} now={now} times={times} featured={state === "next" || state === "current"} />
+    <ExamCard row={row} now={now} featured={state === "next" || state === "current"} />
   </TimelineStop>;
 }
 
@@ -163,12 +166,12 @@ function examTimeRange(r: ExamRow): string {
   return r.datetimefrom ?? r.datetimeupto ?? "";
 }
 
-function ExamCard({ row, now, times, featured = false }: {
+function ExamCard({ row, now, featured = false }: {
   row: ScheduledExam;
   now: number;
-  times?: ReturnType<typeof examTimes>;
   featured?: boolean;
 }) {
+  const { times } = row;
   const d = times ? new Date(times.start) : null;
   const when = featured && times ? (now >= times.start ? "Now" : countdown(times.start - now)) : null;
   const time = d ? examTimeRange(row).replace(/\s+to\s+/i, " – ") : row.datetime;

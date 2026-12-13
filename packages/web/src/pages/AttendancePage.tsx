@@ -26,10 +26,15 @@ export function AttendancePage({
     rows, initial, loading, sem, subjectStates, detailAvailable,
     syncState, syncingHistory, isSyncing, lastSync, notice, error, retry, handleRefresh, throttled,
   } = useAttendance(session, Boolean(isExpired), shell.isRecovering);
-  const [selectedSubject, setSelectedSubject] = useState<(AttRow & Record<string, unknown>) | null>(null);
+  // A tap during dismissal starts a new sheet, even for the same subject.
+  const [selection, setSelection] = useState<{ row: SubjectState["row"]; key: number } | null>(null);
+  const selectSubject = useCallback((row: SubjectState["row"]) => {
+    setSelection(current => ({ row, key: (current?.key ?? 0) + 1 }));
+  }, []);
   const closeSubject = useCallback(() => {
-    setSelectedSubject(current => current === selectedSubject ? null : current);
-  }, [selectedSubject]);
+    setSelection(current => current === selection ? null : current);
+  }, [selection]);
+  const selectedSubject = selection?.row;
   const [filter, setFilter] = useState<"all" | "short">("all");
   const activeSelectedSubject = useMemo(() => {
     if (!selectedSubject) return null;
@@ -118,7 +123,7 @@ export function AttendancePage({
                 queued={syncingHistory && syncState.pending.has(id)}
                 target={defaultTarget}
                 isSyncing={isSyncing && !subject.attendance.totalClasses}
-                onSelect={setSelectedSubject}
+                onSelect={selectSubject}
               />
             );
           })}
@@ -144,7 +149,7 @@ export function AttendancePage({
       {/* Slide-over sheet for detailed history */}
       {activeSelectedSubject && (
         <SubjectHistory
-          key={rowSubId(activeSelectedSubject)}
+          key={selection?.key}
           Sheet={SubjectDetailSheet}
           row={activeSelectedSubject}
           registrationid={sem?.registrationid}

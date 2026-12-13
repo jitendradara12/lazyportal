@@ -48,6 +48,23 @@ test.describe("attendance target control", () => {
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
   });
 
+  test("reduced motion hands a single outside tap to the destination", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const trigger = page.getByRole("button", { name: "Attendance target 70%. Change" });
+    const dialog = page.getByRole("dialog");
+    await trigger.click();
+    await page.getByRole("button", { name: /Test Subject, .*attendance/i }).click();
+    await expect(dialog).toBeVisible();
+    await expect(trigger).toBeVisible();
+    await dialog.getByRole("button", { name: "Close subject details" }).click();
+    await expect(dialog).toHaveCount(0);
+    await trigger.click();
+    await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "More" }).tap();
+    await expect(page.getByRole("heading", { name: "More", exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(trigger).toBeVisible();
+  });
+
   test("closes after selection with reduced motion and can be reused", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     for (const [from, to] of [[70, 90], [90, 80]]) {
