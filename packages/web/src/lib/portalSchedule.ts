@@ -1,5 +1,5 @@
 import { features } from "@juet/core";
-import { isSubjectDetailComplete, overviewCounts, pct, percentagePrecision, subjectDetailMatchesOverview } from "./attendanceCalc.ts";
+import { isLabRow, isSubjectDetailComplete, overviewCounts, pct, percentagePrecision, subjectDetailMatchesOverview } from "./attendanceCalc.ts";
 export { isSubjectDetailComplete };
 
 /**
@@ -191,10 +191,10 @@ function isValidComponentId(id: unknown): boolean {
 function checksumFields(row: Record<string, unknown>, raw: unknown, type?: string) {
   const [total, present] = overviewCounts(row, type);
   const value = pct(raw);
+  if (value === null || (total !== null && present !== null)) return [total, present, value];
   const precision = percentagePrecision(raw);
-  const keepPrecision = precision > 1 && (total === null || present === null) &&
-    (type !== undefined || !hasSubjectCountCoverage(row));
-  return [total, present, keepPrecision ? value?.toFixed(precision) : value];
+  const keepPrecision = precision > 1 && (type !== undefined || !hasSubjectCountCoverage(row));
+  return [total, present, keepPrecision ? value.toFixed(precision) : value];
 }
 
 export function computeSubjectComponentChecksum(row: Record<string, unknown>, type: string): string {
@@ -216,42 +216,44 @@ export function hasSubjectCountCoverage(row: Record<string, unknown>): boolean {
   return types.every(covered);
 }
 
-function subjectRowChecksum(
-  row: Record<string, unknown>,
-  component: (row: Record<string, unknown>, prefix: string) => string,
-  componentMode: "canonical" | "previous" | "legacy" | "raw" = "canonical",
-): string {
-  const subId = pick(row, "subjectid", "individualsubjectcode", "subjectcode");
-  const has = (type: string) => componentMode === "canonical" || componentMode === "previous"
-    ? features.getAttendanceComponentIds(row[`${type}subjectcomponentid`]).length > 0
-    : componentMode === "legacy" ? isValidComponentId(row[`${type}subjectcomponentid`]) : Boolean(row[`${type}subjectcomponentid`]);
-  const isLab = Boolean((has("P") || row.Ppercentage) && !has("L") && !has("T"));
-  const overall = isLab
-    ? pick(row, "Ppercentage", "LTpercantage", "LTpercentage", "overallattendance", "percentage", "attendance")
-    : pick(row, "LTpercantage", "LTpercentage", "overallattendance", "percentage", "attendance");
-  if (componentMode === "canonical") {
-    return [subId, ...checksumFields(row, overall), ...["L", "T", "P"].map(type => component(row, type))].join("|");
-  }
-  const tot = pick(row, "totalclass", "totalclasses", "Totalclass");
-  const pres = componentMode === "previous"
-    ? pick(row, "totalpresent", "totalpresents", "Totalpresent") : pick(row, "totalpresent", "Totalpresent");
-  return `${subId}|${tot}|${pres}|${overall}|${component(row, "L")}|${component(row, "T")}|${component(row, "P")}`;
+function overallPercentage(row: Record<string, unknown>, lab: boolean) {
+  const overall = pick(row, "LTpercantage", "LTpercentage", "overallattendance", "percentage", "attendance");
+  return lab ? pick(row, "Ppercentage") || overall : overall;
 }
 
-/**
- * Legacy row checksum prior to component ID inclusion (e.g. before commit bf74c24).
- * Retained for backward compatibility so existing user caches do not trigger full background refetches.
- */
-export function computeLegacySubjectRowChecksum(row: Record<string, unknown>): string {
-  return subjectRowChecksum(row, pickLegacyComponent, "legacy");
-}
-
-/**
- * Fast composite row checksum to determine if attendance breakdown has changed.
- * Captures all component counts, totals, and percentages.
- */
 export function computeSubjectRowChecksum(row: Record<string, unknown>): string {
-  return subjectRowChecksum(row, computeSubjectComponentChecksum);
+  const id = pick(row, "subjectid", "individualsubjectcode", "subjectcode");
+  const overall = overallPercentage(row, isLabRow(row));
+  const components = ["L", "T", "P"].map(type => computeSubjectComponentChecksum(row, type));
+  return [id, ...checksumFields(row, overall), ...components].join("|");
+}
+
+// Read-only compatibility with existing caches. Older releases differed in
+// how they recognized placeholder IDs and which count aliases they accepted.
+function legacyRowChecksum(
+  row: Record<string, unknown>,
+  format: "raw" | "legacy" | "sortedIds" | "canonicalIds",
+): string {
+  const id = pick(row, "subjectid", "individualsubjectcode", "subjectcode");
+  const valid = format === "raw" ? Boolean : isValidComponentId;
+  const lab = format === "canonicalIds" ? isLabRow(row) :
+    (valid(row.Psubjectcomponentid) || Boolean(row.Ppercentage)) &&
+    !valid(row.Lsubjectcomponentid) && !valid(row.Tsubjectcomponentid);
+  const total = pick(row, "totalclass", "totalclasses", "Totalclass");
+  const present = format === "canonicalIds"
+    ? pick(row, "totalpresent", "totalpresents", "Totalpresent") : pick(row, "totalpresent", "Totalpresent");
+  const components = ["L", "T", "P"].map(type => {
+    const counts = pickLegacyComponent(row, type);
+    const ids = row[`${type}subjectcomponentid`];
+    if (format === "canonicalIds") return `${counts}:${features.getAttendanceComponentIds(ids).join(",")}`;
+    if (format === "sortedIds") return `${counts}:${String(ids ?? "").split(",").filter(Boolean).sort().join(",")}`;
+    return counts;
+  });
+  return [id, total, present, overallPercentage(row, lab), ...components].join("|");
+}
+
+export function computeLegacySubjectRowChecksum(row: Record<string, unknown>): string {
+  return legacyRowChecksum(row, "legacy");
 }
 
 function getComponentTotal(comp: unknown): number {
@@ -261,21 +263,6 @@ function getComponentTotal(comp: unknown): number {
   const list = rec.student_attdsummarylist ?? rec.attdsummarylist ?? rec.rows;
   if (Array.isArray(list)) return list.length;
   return Number(rec.totalclass ?? rec.totalclasses ?? rec.Totalclass ?? 0);
-}
-
-
-function computeRawLegacySubjectRowChecksum(row: Record<string, unknown>): string {
-  return subjectRowChecksum(row, pickLegacyComponent, "raw");
-}
-
-// Last release normalized component IDs but kept the portal's raw numbers.
-function rawNumberChecksum(row: Record<string, unknown>): string {
-  return subjectRowChecksum(row, (r, type) =>
-    `${pickLegacyComponent(r, type)}:${features.getAttendanceComponentIds(r[`${type}subjectcomponentid`]).join(",")}`, "previous");
-}
-
-function computePreviousSubjectRowChecksum(row: Record<string, unknown>): string {
-  return subjectRowChecksum(row, (r, type) => `${pickLegacyComponent(r, type)}:${pick(r, `${type}subjectcomponentid`).split(",").filter(Boolean).sort().join(",")}`, "legacy");
 }
 
 export function doesSubjectNeedDeepFetch(
@@ -295,10 +282,10 @@ export function doesSubjectNeedDeepFetch(
 
   if (cachedChecksum) {
     return cachedChecksum !== computeSubjectRowChecksum(row) &&
-      cachedChecksum !== rawNumberChecksum(row) &&
-      cachedChecksum !== computePreviousSubjectRowChecksum(row) &&
+      cachedChecksum !== legacyRowChecksum(row, "canonicalIds") &&
+      cachedChecksum !== legacyRowChecksum(row, "sortedIds") &&
       cachedChecksum !== computeLegacySubjectRowChecksum(row) &&
-      cachedChecksum !== computeRawLegacySubjectRowChecksum(row);
+      cachedChecksum !== legacyRowChecksum(row, "raw");
   }
   // Backward compatibility when checksum was not yet stored in cache
   const rowTotal = Number(pick(row, "totalclass", "totalclasses", "Totalclass") || 0);

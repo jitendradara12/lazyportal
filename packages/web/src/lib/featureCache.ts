@@ -1,22 +1,17 @@
-// ponytail: in-flight request deduplication across concurrent hooks sharing a cacheKey
+// Shared requests are keyed by account, institute and feature.
 const inFlight = new Map<string, { promise: Promise<{ data: unknown; updatedAt: number }>; version?: string; controller: AbortController }>();
 // In-memory read-through cache to eliminate redundant localStorage + JSON.parse on mobile renders
 const memoryCache = new Map<string, { raw: string; volatile?: boolean; parsed: { data: unknown; updatedAt: number | null; checksum?: string | null } & Record<string, unknown> }>();
 let storageListenerBound = false;
 let cacheGeneration = 0;
 
-// Requests can outlive the sheet that started them. Observe the same map
-// that deduplicates reads so joining a request never creates another owner.
-const requestListeners = new Map<string, Set<() => void>>();
+// A sheet can close before its request settles. The request map owns the
+// state, and each subscriber observes only its own key.
+const requestEvents = new EventTarget();
 
 export function subscribeFeatureRequest(key: string, notify: () => void) {
-  const listeners = requestListeners.get(key) ?? new Set<() => void>();
-  requestListeners.set(key, listeners);
-  listeners.add(notify);
-  return () => {
-    listeners.delete(notify);
-    if (!listeners.size) requestListeners.delete(key);
-  };
+  requestEvents.addEventListener(key, notify);
+  return () => requestEvents.removeEventListener(key, notify);
 }
 
 export function isFeaturePending(key: string) {
@@ -24,7 +19,7 @@ export function isFeaturePending(key: string) {
 }
 
 function notifyRequest(key: string) {
-  requestListeners.get(key)?.forEach(notify => notify());
+  requestEvents.dispatchEvent(new Event(key));
 }
 
 function ensureStorageListener(): void {
