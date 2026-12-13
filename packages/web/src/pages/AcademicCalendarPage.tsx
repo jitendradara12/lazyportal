@@ -136,7 +136,7 @@ export function AcademicCalendarPage() {
           {filter !== "all" && <button type="button" onClick={() => { selectFilter("all"); searchInput.current?.focus(); }}>{query ? "Search all categories" : "Show all categories"}</button>}
         </div>
       </div>}
-      <AcademicSchedule key={`${yearId}:${filter}:${activeDay}:${query}`} year={year} groups={visible} now={now} activeDay={activeDay} query={query} />
+      <AcademicSchedule key={`${yearId}:${filter}:${activeDay}`} year={year} groups={visible} now={now} activeDay={activeDay} query={query} />
       <footer className="academic-contribute">
         <span>Something wrong in data?</span>
         <a href="https://github.com/jitendradara12/lazyportal/blob/master/packages/web/src/data/academic-calendars/README.md" target="_blank" rel="noopener noreferrer">
@@ -164,7 +164,7 @@ const AcademicSchedule = memo(function AcademicSchedule({ year, groups, now, act
     const bounds = academicBounds(event)!;
     const state = bounds.end !== null && bounds.end <= now ? "past" : bounds.start <= now ? "current" : event === next ? "next" : "later";
     return <TimelineStop key={academicEventKey(event)} state={state}>
-      <AcademicEventCard year={year} event={event} holidays={holidays} featured={state === "next" || state === "current"} state={state} now={now} />
+      <AcademicEventCard year={year} event={event} holidays={holidays.length ? holidays : undefined} featured={state === "next" || state === "current"} state={state} now={now} />
     </TimelineStop>;
   }
 
@@ -178,7 +178,7 @@ const AcademicSchedule = memo(function AcademicSchedule({ year, groups, now, act
   return <>
     {(upcoming.length > 0 || past.length > 0) && <Timeline label="Academic schedule" className="academic-timeline">
       {schedule(upcoming)}
-      {past.length > 0 && <TimelineGroup label="Past events" count={past.length} defaultOpen={Boolean(query || activeDay)}>{schedule(past, true)}</TimelineGroup>}
+      {past.length > 0 && <TimelineGroup resetKey={query} label="Past events" count={past.length} defaultOpen={Boolean(query || activeDay)}>{schedule(past, true)}</TimelineGroup>}
     </Timeline>}
     {shownGuidance.length > 0 && <section className="academic-guidance" aria-labelledby="academic-guidance">
       <h2 className="page-subhead" id="academic-guidance">Date guidance</h2>
@@ -187,7 +187,7 @@ const AcademicSchedule = memo(function AcademicSchedule({ year, groups, now, act
   </>;
 });
 
-function AcademicEventCard({ year, event, holidays = [], featured = false, state, now }: { year: AcademicYear; event: AcademicEvent; holidays?: AcademicEvent[]; featured?: boolean; state?: string; now?: number }) {
+const AcademicEventCard = memo(function AcademicEventCard({ year, event, holidays = [], featured = false, state, now }: { year: AcademicYear; event: AcademicEvent; holidays?: AcademicEvent[]; featured?: boolean; state?: string; now?: number }) {
   const startDateObj = event.startDate ? new Date(`${event.startDate}T00:00:00+05:30`) : null;
   const day = event.startDate?.slice(8);
   const month = event.startDate ? monthShort(new Date(`${event.startDate}T00:00:00Z`)) : "TBA";
@@ -244,4 +244,4 @@ function AcademicEventCard({ year, event, holidays = [], featured = false, state
       </li>)}</ul>
     </div>}
   </article>;
-}
+});

@@ -174,7 +174,7 @@ function MarksPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactN
     return combineMarks(saved, preview.rows);
   }, [preview, semId, saved, showDefault, lov.data]);
   const rawRows = pending?.rows ?? saved?.rows ?? [];
-  const updatedKeys = pending?.updatedKeys ?? saved?.updatedKeys ?? [];
+  const updatedKeys = pending?.updatedKeys ?? saved?.updatedKeys;
   const updatedSet = useMemo(() => new Set(updatedKeys), [updatedKeys]);
   const code =
     String(sem?.registrationcode ?? "").trim() ||

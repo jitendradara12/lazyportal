@@ -69,7 +69,6 @@ export interface CombinedAttResult {
   pctNum: number | null;
   isShort: boolean;
   colorClass: AttColorClass;
-  margin: BunkMargin;
   totalClasses: number;
   totalPresent: number;
   hasHeldClasses: boolean;
@@ -392,12 +391,11 @@ function hasExplicitOverviewPercentage(r: Record<string, unknown>): boolean {
 export function combinedAttendance(
   r: Record<string, unknown>,
   detail?: Record<string, Record<string, unknown>> | null,
-  target = 0.70,
   preferOverviewPercentage = false,
 ): CombinedAttResult {
   if (detail && preferOverviewPercentage) {
-    const saved = combinedAttendance({}, detail, target);
-    const overview = combinedAttendance(r, null, target);
+    const saved = combinedAttendance({}, detail);
+    const overview = combinedAttendance(r);
     // A missing percentage may fall back to saved counts. An explicit fresh
     // 0% is rendered as "—" and must not resurrect the saved percentage.
     return overview.pctNum === null && !hasExplicitOverviewPercentage(r) ? saved : {
@@ -463,7 +461,6 @@ export function combinedAttendance(
         pctNum: val,
         isShort: val < 70.0,
         colorClass: getColorClass(val),
-        margin: computeBunkMargin(totalPresent, totalClasses, target),
         totalClasses,
         totalPresent,
         hasHeldClasses: true,
@@ -494,7 +491,6 @@ export function combinedAttendance(
       pctNum: val,
       isShort: val < 70.0,
       colorClass: getColorClass(val),
-      margin: computeBunkMargin(totalPresent, totalClasses, target),
       totalClasses,
       totalPresent,
       hasHeldClasses: true,
@@ -523,7 +519,6 @@ export function combinedAttendance(
       pctNum: isZeroWithoutClasses ? null : val,
       isShort: !isZeroWithoutClasses && val < 70.0,
       colorClass: !isZeroWithoutClasses && val > 0 ? getColorClass(val) : "",
-      margin: { type: "none", count: 0, text: "" },
       totalClasses: 0,
       totalPresent: 0,
       hasHeldClasses: false,
@@ -537,7 +532,6 @@ export function combinedAttendance(
     pctNum: null,
     isShort: false,
     colorClass: "",
-    margin: { type: "none", count: 0, text: "" },
     totalClasses: 0,
     totalPresent: 0,
     hasHeldClasses: false,

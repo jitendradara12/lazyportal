@@ -37,13 +37,20 @@ export function examTimes(row: ExamRow): { start: number; end: number } | null {
   return { start, end: end < start ? end + 86_400_000 : end };
 }
 
-export function groupExams<T extends ExamRow>(rows: T[], now: number) {
+export type TimedExam = ExamRow & { times: ReturnType<typeof examTimes> };
+
+export function timedExam(row: ExamRow): TimedExam {
+  return { ...row, times: examTimes(row) };
+}
+
+export function groupExams<T extends TimedExam>(rows: T[], now: number) {
   const upcoming: T[] = [];
   const past: T[] = [];
   const undated: T[] = [];
-  const timed = rows.map((row) => ({ row, times: examTimes(row) }))
+  const timed = [...rows]
     .sort((a, b) => (a.times?.start ?? Infinity) - (b.times?.start ?? Infinity));
-  for (const { row, times } of timed) {
+  for (const row of timed) {
+    const { times } = row;
     if (!times) undated.push(row);
     else if (times.end <= now) past.push(row);
     else upcoming.push(row);

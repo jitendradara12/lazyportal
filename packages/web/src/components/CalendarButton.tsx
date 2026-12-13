@@ -54,12 +54,14 @@ function CalendarOptions({ id, event, filename, openDown, button, busy, setBusy,
 
   useAppBack(true, dismiss);
   useEffect(() => {
-    const outside = (e: PointerEvent) => { if (!button.current?.parentElement?.contains(e.target as Node)) setPlacement(null); };
+    const outside = (e: Event) => { if (!button.current?.parentElement?.contains(e.target as Node)) setPlacement(null); };
     const escape = (e: KeyboardEvent) => { if (e.key === "Escape") dismiss(); };
     document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
     document.addEventListener("keydown", escape);
     return () => {
       document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
       document.removeEventListener("keydown", escape);
     };
   }, [button, setPlacement]);

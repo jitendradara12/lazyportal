@@ -1,6 +1,6 @@
-import { memo, useState, useEffect, useMemo } from "react";
+import { memo, useCallback, useState, useEffect, useMemo } from "react";
 import type { Session } from "../types";
-import { isSubjectDetailComplete, rowSubId, subjectName, type AttRow } from "../lib/attendanceCalc";
+import { computeBunkMargin, isSubjectDetailComplete, rowSubId, subjectName, type AttRow } from "../lib/attendanceCalc";
 import { useAttendanceTargets } from "../hooks/useAttendanceTargets";
 import { useAttendance } from "../hooks/attendance/useAttendance";
 import { useSubjectHistoryPending, type SubjectState } from "../hooks/attendance/useSubjectSnapshots";
@@ -25,8 +25,16 @@ export function AttendancePage({
   const {
     rows, initial, loading, sem, subjectStates, detailAvailable,
     syncState, syncingHistory, isSyncing, lastSync, notice, error, retry, handleRefresh, throttled,
-  } = useAttendance(session, Boolean(isExpired), shell.isRecovering, defaultTarget);
-  const [selectedSubject, setSelectedSubject] = useState<(AttRow & Record<string, unknown>) | null>(null);
+  } = useAttendance(session, Boolean(isExpired), shell.isRecovering);
+  // A tap during dismissal starts a new sheet, even for the same subject.
+  const [selection, setSelection] = useState<{ row: SubjectState["row"]; key: number } | null>(null);
+  const selectSubject = useCallback((row: SubjectState["row"]) => {
+    setSelection(current => ({ row, key: (current?.key ?? 0) + 1 }));
+  }, []);
+  const closeSubject = useCallback(() => {
+    setSelection(current => current === selection ? null : current);
+  }, [selection]);
+  const selectedSubject = selection?.row;
   const [filter, setFilter] = useState<"all" | "short">("all");
   const activeSelectedSubject = useMemo(() => {
     if (!selectedSubject) return null;
@@ -107,14 +115,15 @@ export function AttendancePage({
 
           {filteredRows.map((row, i) => {
             const id = rowSubId(row);
+            const subject = subjectStates.get(id)!;
             return (
               <SubjectRow
                 key={String(row.subjectid ?? row.individualsubjectcode ?? row.subjectcode ?? i)}
-                row={row}
-                subject={subjectStates.get(id)!}
+                subject={subject}
                 queued={syncingHistory && syncState.pending.has(id)}
-                isSyncing={isSyncing}
-                onSelect={setSelectedSubject}
+                target={defaultTarget}
+                isSyncing={isSyncing && !subject.attendance.totalClasses}
+                onSelect={selectSubject}
               />
             );
           })}
@@ -140,7 +149,7 @@ export function AttendancePage({
       {/* Slide-over sheet for detailed history */}
       {activeSelectedSubject && (
         <SubjectHistory
-          key={rowSubId(activeSelectedSubject)}
+          key={selection?.key}
           Sheet={SubjectDetailSheet}
           row={activeSelectedSubject}
           registrationid={sem?.registrationid}
@@ -148,7 +157,7 @@ export function AttendancePage({
           session={session}
           cachedDetail={subjectStates.get(rowSubId(activeSelectedSubject))?.entry.data ?? undefined}
           onDetailLoaded={detailAvailable}
-          onClose={() => setSelectedSubject(current => current === selectedSubject ? null : current)}
+          onClose={closeSubject}
         />
       )}
 
@@ -156,18 +165,18 @@ export function AttendancePage({
   );
 }
 
-const SubjectRow = memo(function SubjectRow({ row, subject, queued, isSyncing, onSelect }: {
-  row: SubjectState["row"];
+const SubjectRow = memo(function SubjectRow({ subject, queued, target, isSyncing, onSelect }: {
   subject: SubjectState;
   queued: boolean;
+  target: number;
   isSyncing: boolean;
   onSelect: (row: SubjectState["row"]) => void;
 }) {
   const historyPending = useSubjectHistoryPending(subject, queued);
-  const attInfo = subject.attendance;
+  const { row, attendance: attInfo } = subject;
   const { name, badge } = subjectName(row.subjectcode);
   const hasPercentage = attInfo.pctNum !== null;
-  const hasDetail = isSubjectDetailComplete(row, subject.entry.data);
+  const margin = computeBunkMargin(attInfo.totalPresent, attInfo.totalClasses, target / 100);
   return (
     <button
       type="button"
@@ -181,26 +190,24 @@ const SubjectRow = memo(function SubjectRow({ row, subject, queued, isSyncing, o
           {attInfo.totalClasses > 0 ? (
             <>
               <span>{`${subject.saved ? "Saved " : ""}${attInfo.totalPresent}/${attInfo.totalClasses} classes`}</span>
-              {attInfo.margin.text && (
+              {margin.text && (
                 <span className="att-row-margin">
                   <span className="att-proj-sep" aria-hidden="true">·</span>
-                  <span className={attInfo.margin.type === "attend" ? "att-margin-need" : "att-margin-bunk"}>
-                    {attInfo.margin.type === "bunk" && attInfo.margin.count > 0
-                      ? `Can bunk ${attInfo.margin.count}`
-                      : attInfo.margin.text}
+                  <span className={margin.type === "attend" ? "att-margin-need" : "att-margin-bunk"}>
+                    {margin.type === "bunk" && margin.count > 0
+                      ? `Can bunk ${margin.count}`
+                      : margin.text}
                   </span>
                 </span>
               )}
             </>
-          ) : !hasDetail || hasPercentage ? (
+          ) : hasPercentage || !isSubjectDetailComplete(row, subject.entry.data) ? (
             isSyncing ? "Loading classes…" : (badge ? <span className="att-code">{badge}</span> : "Tap for history")
           ) : (
             "No attendance recorded"
           )}
           {historyPending && (
-            <span className="att-count-syncing" role="status" aria-label="Updating class details">
-              <span className="sync-pulse-dot" aria-hidden="true" />
-            </span>
+            <span className="att-count-syncing" role="status" aria-label="Updating class details" />
           )}
         </span>
       </div>

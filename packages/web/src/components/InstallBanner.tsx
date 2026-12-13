@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useInstallPrompt } from "../hooks/useInstallPrompt";
 import { APK_DOWNLOAD_URL } from "../lib/installPrompt";
 
@@ -32,7 +32,6 @@ function InstallCard({ mode, isInstalling, error, install, dismiss }: InstallSta
   const cardRef = useRef<HTMLElement>(null);
   const [height, setHeight] = useState(0);
   const [showSteps, setShowSteps] = useState(false);
-  const [keyboardOpen, setKeyboardOpen] = useState(false);
   const isIOS = mode === "ios-safari" || mode === "ios-other";
 
   useLayoutEffect(() => {
@@ -49,43 +48,19 @@ function InstallCard({ mode, isInstalling, error, install, dismiss }: InstallSta
     const observer = new ResizeObserver(measure);
     observer.observe(card);
     return () => observer.disconnect();
-  }, [showSteps, keyboardOpen, mode, isInstalling, error]);
-
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-    const update = () => {
-      const focused = document.activeElement;
-      const isEditing = focused instanceof HTMLElement
-        && (focused.matches("input, textarea") || focused.isContentEditable);
-      // Modern mobile browsers shrink the visual (not layout) viewport for
-      // the keyboard. Don't cover the captcha/password fields while typing.
-      setKeyboardOpen(Boolean(isEditing && viewport.scale === 1 && window.innerHeight - viewport.height > 150));
-    };
-    update();
-    viewport.addEventListener("resize", update);
-    document.addEventListener("focusin", update);
-    document.addEventListener("focusout", update);
-    return () => {
-      viewport.removeEventListener("resize", update);
-      document.removeEventListener("focusin", update);
-      document.removeEventListener("focusout", update);
-    };
-  }, []);
+  }, [showSteps, mode, isInstalling, error]);
 
   return (
     <>
       <div
         className="install-banner-space"
         style={{ "--install-banner-height": `${height}px` } as CSSProperties}
-        hidden={keyboardOpen}
         aria-hidden="true"
       />
       <aside
         ref={cardRef}
         className="install-banner"
         aria-labelledby={`${id}-title`}
-        hidden={keyboardOpen}
       >
         <div className="install-banner-header">
           <img src="/icon-192.png" alt="" className="install-banner-icon" width="44" height="44" />

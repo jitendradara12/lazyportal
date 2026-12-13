@@ -1,4 +1,4 @@
-import { Fragment, useId, useState } from "react";
+import { Fragment, memo, useId, useState } from "react";
 import { formatEventCode, getScoreBand, markRowKey, type MarkRow, type SubjectMarks } from "../../lib/marks.ts";
 import { titleCase } from "../../components/DataViews";
 import { ChevronRight } from "../../components/icons";
@@ -117,7 +117,7 @@ function CourseCard({
   );
 }
 
-export function ScoreGroup({
+export const ScoreGroup = memo(function ScoreGroup({
   title,
   headingId,
   items,
@@ -149,4 +149,4 @@ export function ScoreGroup({
       {list}
     </div>
   );
-}
+});

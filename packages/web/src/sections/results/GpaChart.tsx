@@ -41,8 +41,10 @@ const SemesterBar = memo(function SemesterBar({
       }}
     >
       <span className="gpa-track">
-        <span className="gpa-bar" style={future ? undefined : { height: `${barPct}%` }}>
-          {future && <span className="gpa-future-plus" aria-hidden="true">+</span>}
+        <span className="gpa-bar-clip">
+          <span className="gpa-bar" style={future ? undefined : { transform: `translateY(${100 - barPct}%)` }}>
+            {future && <span className="gpa-future-plus" aria-hidden="true">+</span>}
+          </span>
         </span>
         {!future && <span className="gpa-bar-value" style={{ bottom }}>{formatGpa(sgpa)}</span>}
       </span>
@@ -51,7 +53,7 @@ const SemesterBar = memo(function SemesterBar({
   );
 });
 
-export function GpaChart({
+export const GpaChart = memo(function GpaChart({
   terms,
   selected,
   onSelect,
@@ -142,4 +144,4 @@ export function GpaChart({
       </figcaption>
     </figure>
   );
-}
+});

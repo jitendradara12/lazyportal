@@ -8,7 +8,7 @@ import { SubjectDetailSheet } from "./fixtures/sheet.js";
 import { load } from "./fixtures/ssr.js";
 
 const { AttendancePage } = await load("/src/pages/AttendancePage.tsx");
-const { CombinedClassLog } = await load("/src/components/attendance/ClassLog.tsx");
+const { CombinedClassLog, buildCombinedClassLog } = await load("/src/components/attendance/ClassLog.tsx");
 const { computeSubjectRowChecksum } = await load("/src/lib/portalSchedule.ts");
 
 test("attendance displays overview percentages before class logs arrive", () => {
@@ -135,17 +135,13 @@ test("SubjectDetailSheet cold loading renders animated status and 4 class skelet
   assert.equal((coldHtml.match(/class="att-log-skeleton-row"/g) ?? []).length, 4);
 
   const updatingHtml = renderToStaticMarkup(createElement(CombinedClassLog, {
-    log: {
-      total: 2,
-      attended: 1,
-      absent: 1,
-      allClasses: [
-        { datetime: "26/11/2026 02:00 PM", isAttended: true, type: "L", index: 0 },
-        { datetime: "24/11/2026 12:00 PM", isAttended: false, type: "L", index: 1 },
-      ],
-    },
+    log: buildCombinedClassLog({ L: { student_attdsummarylist: [
+      { datetime: "26/11/2026 02:00 PM", present: "Y" },
+      { datetime: "24/11/2026 12:00 PM", present: "N" },
+    ] } }),
     isUpdating: true,
   }));
+  assert.match(updatingHtml, /26 Nov, 2:00 PM/);
   assert.equal((updatingHtml.match(/class="att-log-skeleton-row"/g) ?? []).length, 1);
   assert.ok(
     updatingHtml.indexOf('class="att-log-skeleton-row"') < updatingHtml.indexOf('class="att-log-row '),
@@ -153,7 +149,7 @@ test("SubjectDetailSheet cold loading renders animated status and 4 class skelet
   );
 
   const emptyUpdatingHtml = renderToStaticMarkup(createElement(CombinedClassLog, {
-    log: { total: 0, attended: 0, absent: 0, allClasses: [] },
+    log: buildCombinedClassLog(null),
     isUpdating: true,
   }));
   assert.equal((emptyUpdatingHtml.match(/class="att-log-skeleton-row"/g) ?? []).length, 1);

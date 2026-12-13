@@ -1,4 +1,5 @@
-import { Suspense, useState, useEffect, useMemo, useContext, useCallback, useRef, type ComponentType } from "react";
+import { memo, Suspense, useState, useEffect, useMemo, useContext, useCallback, useRef, type ComponentType } from "react";
+import { prefersReducedMotion } from "../lib/motion";
 import type { Session } from "../types";
 import { rowSubId, type AttRow } from "../lib/attendanceCalc";
 import { computeSubjectRowChecksum, doesSubjectNeedDeepFetch } from "../lib/portalSchedule";
@@ -62,7 +63,7 @@ export function useSubjectDetail(
   return { ...detail, data: detail.data ?? (Object.keys(partial).length ? partial : null) };
 }
 
-export function SubjectHistory({
+export const SubjectHistory = memo(function SubjectHistory({
   Sheet,
   row,
   registrationid,
@@ -113,7 +114,7 @@ export function SubjectHistory({
   const handleClose = useCallback(() => {
     if (closeTimer.current !== null) return;
     setIsClosing(true);
-    closeTimer.current = setTimeout(onClose, 220);
+    closeTimer.current = setTimeout(onClose, prefersReducedMotion() ? 0 : 220);
   }, [onClose]);
 
   useAppBack(true, handleClose);
@@ -148,4 +149,4 @@ export function SubjectHistory({
       />
     </Suspense>
   );
-}
+});

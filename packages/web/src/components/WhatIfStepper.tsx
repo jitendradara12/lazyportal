@@ -2,25 +2,7 @@ import { useEffect, useRef, useCallback } from "react";
 import { selectionHaptic } from "../lib/nativeInteractions";
 
 function TickValue({ value }: { value: number }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const prevRef = useRef(value);
-
-  useEffect(() => {
-    if (prevRef.current !== value && ref.current) {
-      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        ref.current.animate(
-          [
-            { transform: "translateY(4px)", opacity: 0.6 },
-            { transform: "none", opacity: 1 },
-          ],
-          { duration: 120, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" },
-        );
-      }
-    }
-    prevRef.current = value;
-  }, [value]);
-
-  return <span ref={ref}>{value}</span>;
+  return <span key={value} className="att-tick">{value}</span>;
 }
 
 interface ConnectedStepperProps {

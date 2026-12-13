@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { prefersReducedMotion } from "../lib/motion";
 import { useAppBack } from "../hooks/useAppBack";
 
 /** Small floating control: shows the attendance target, expands to pick another. */
@@ -18,7 +19,7 @@ export function TargetFab({ targets, target, setTarget }: {
   function close(focusButton = false) {
     clearTimeout(closeDelay.current);
     restoreFocus.current = focusButton;
-    setPhase("closing");
+    setPhase(prefersReducedMotion() ? "closed" : "closing");
   }
 
   useAppBack(open, () => close(true));
@@ -30,33 +31,40 @@ export function TargetFab({ targets, target, setTarget }: {
       return;
     }
     root.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
-    const outside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) close();
+    // Let the tap activate its destination before releasing the Back handler.
+    // A touch scroll cancels the pointer instead of firing a click.
+    const outside = (event: Event) => {
+      if (root.current && !event.composedPath().includes(root.current)) close();
+    };
+    const tab = (event: KeyboardEvent) => {
+      if (event.key === "Tab") outside(event);
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape") { event.preventDefault(); close(true); }
     };
-    document.addEventListener("pointerdown", outside);
+    document.addEventListener("click", outside);
+    document.addEventListener("pointercancel", outside);
+    document.addEventListener("keyup", tab);
     document.addEventListener("keydown", escape);
     return () => {
       clearTimeout(closeDelay.current);
-      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("click", outside);
+      document.removeEventListener("pointercancel", outside);
+      document.removeEventListener("keyup", tab);
       document.removeEventListener("keydown", escape);
     };
   }, [open]);
 
   useEffect(() => {
     if (!closing) return;
-    // Reduced motion disables animationend; closing must also work without it.
     const timer = setTimeout(() => {
       setPhase("closed");
-    }, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 300);
+    }, 160);
     return () => clearTimeout(timer);
   }, [closing]);
 
   return (
-    <div className="target-fab" ref={root} data-open={open ? "" : undefined}
-      onBlur={(event) => { if (open && !event.currentTarget.contains(event.relatedTarget)) close(); }}>
+    <div className="target-fab" ref={root}>
       {open ? (
         <div className={`target-fab-options ${closing ? "is-closing" : ""}`} role="radiogroup" aria-label="Attendance target" style={{ "--i": targets.indexOf(target) } as CSSProperties}>
           <span className="target-fab-thumb" aria-hidden="true" />
@@ -70,7 +78,8 @@ export function TargetFab({ targets, target, setTarget }: {
               onClick={() => {
                 setTarget(t);
                 clearTimeout(closeDelay.current);
-                closeDelay.current = setTimeout(() => close(true), 250);
+                if (prefersReducedMotion()) close(true);
+                else closeDelay.current = setTimeout(() => close(true), 180);
               }}
             >
               {t}%

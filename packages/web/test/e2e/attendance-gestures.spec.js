@@ -27,6 +27,25 @@ test("short pulls and cancelled drags return to position; long pulls dismiss", a
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("grabbing a moving sheet continues from its visible position", async ({ page }) => {
+  const dialog = page.getByRole("dialog");
+  await dialog.evaluate(el => {
+    el.style.translate = "0 100px";
+    const slide = el.getAnimations().find(a => a.transitionProperty === "translate");
+    slide.pause();
+    slide.currentTime = 80;
+  });
+  const handle = page.locator(".att-sheet-handle");
+  const { x, y } = await handle.boundingBox();
+  await page.mouse.move(x + 60, y + 20);
+  await page.mouse.down();
+  expect(Math.abs((await handle.boundingBox()).y - y)).toBeLessThan(1);
+  await page.mouse.move(x + 60, y + 40);
+  expect(Math.abs((await handle.boundingBox()).y - y - 20)).toBeLessThan(1);
+  await page.mouse.up();
+  await expect.poll(() => dialog.evaluate(el => getComputedStyle(el).translate)).toBe("0px");
+});
+
 test("history scrolls without dismissing; the close button still works", async ({ page, browserName }) => {
   const dialog = page.getByRole("dialog");
   if (browserName === "webkit") {
@@ -73,6 +92,17 @@ test("the first tap after a swipe opens a different subject during the exit anim
   await expect(next).toBeVisible({ timeout: 1800 });
   await next.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
   await expect(next).toBeVisible();
+});
+
+test("the first tap during dismissal can reopen the same subject", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Native touch swipes require Chromium's input API");
+  const row = await page.locator(".att-subject-row").boundingBox();
+  await swipeDown(page);
+  await page.touchscreen.tap(row.x + row.width / 2, row.y + row.height / 2);
+  const sheet = page.locator(".att-sheet-card:not(.closing)");
+  await expect(sheet).toBeVisible();
+  await sheet.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  await expect(sheet).toBeVisible();
 });
 
 test("a native touch drag dismisses the mobile sheet", async ({ page, browserName }) => {

@@ -11,7 +11,7 @@
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
   overscroll-behavior: contain;
-  animation: authFadeIn 0.22s var(--motion-standard) backwards;
+  animation: fadeIn 0.22s var(--motion-standard) backwards;
 }
 
 .att-sheet-backdrop.closing { pointer-events: none; animation: authFadeOut 0.22s var(--motion-standard) forwards; }
@@ -34,12 +34,14 @@
   background: var(--surface);
   border-radius: var(--r-xl) var(--r-xl) 0 0;
   box-shadow: var(--shadow-sheet);
-  animation: sheetSlideUp 0.3s var(--motion-standard) backwards;
   translate: 0 0;
-  transition: translate 0.18s var(--motion-standard);
+  transition: translate 220ms var(--motion-standard);
 }
 
-.att-sheet-card.closing { animation: sheetSlideDown 0.22s var(--motion-standard) forwards; }
+@starting-style {
+  .att-sheet-card { translate: 0 100%; }
+}
+.att-sheet-card.closing { translate: 0 100%; }
 .att-sheet-card[data-dragging] { transition: none; }
 
 .att-sheet-top { position: sticky; top: 0; z-index: 2; display: flex; flex-direction: column; gap: 12px; margin: 0 -20px -4px; padding: 10px 20px 8px; background: var(--surface); }
@@ -53,8 +55,8 @@
 
 @media (min-width: 640px) {
   .att-sheet-backdrop { align-items: center; padding: 24px; }
-  .att-sheet-card { max-width: 540px; max-height: 85vh; padding: 0 28px 24px; border-radius: var(--r-xl); box-shadow: var(--shadow-3); animation: modalScaleIn 0.24s var(--motion-standard) backwards; }
-  .att-sheet-card.closing { animation: modalScaleOut 0.2s var(--motion-standard) forwards; }
+  .att-sheet-card { transition: none; max-width: 540px; max-height: 85vh; padding: 0 28px 24px; border-radius: var(--r-xl); box-shadow: var(--shadow-3); animation: modalScaleIn 0.24s var(--motion-standard) backwards; }
+  .att-sheet-card.closing { translate: none; animation: modalScaleOut 0.2s var(--motion-standard) forwards; }
   .att-sheet-top { margin: 0 -28px -8px; padding: 24px 28px 12px; }
   .att-sheet-handle { display: none; }
 }

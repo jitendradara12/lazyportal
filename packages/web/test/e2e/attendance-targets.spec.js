@@ -48,6 +48,37 @@ test.describe("attendance target control", () => {
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
   });
 
+  test("reduced motion hands a single outside tap to the destination", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const trigger = page.getByRole("button", { name: "Attendance target 70%. Change" });
+    const dialog = page.getByRole("dialog");
+    await trigger.click();
+    await page.getByRole("button", { name: /Test Subject, .*attendance/i }).click();
+    await expect(dialog).toBeVisible();
+    await expect(trigger).toBeVisible();
+    await dialog.getByRole("button", { name: "Close subject details" }).click();
+    await expect(dialog).toHaveCount(0);
+    await trigger.click();
+    await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "More" }).tap();
+    await expect(page.getByRole("heading", { name: "More", exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(trigger).toBeVisible();
+  });
+
+  test("Back closes the calendar menu before returning to Attendance after a target picker tap", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2026-10-25T12:00:00+05:30"));
+    await page.getByRole("button", { name: /Attendance target .*Change/ }).click();
+    await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Calendar" }).tap();
+    const add = page.getByRole("button", { name: "Add Deepawali break to calendar" });
+    await add.click();
+    await expect(add).toHaveAttribute("aria-expanded", "true");
+    await page.goBack();
+    await expect(add).toBeFocused();
+    await expect(page).toHaveURL(/#calendar$/);
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: "Attendance", exact: true })).toBeVisible();
+  });
+
   test("closes after selection with reduced motion and can be reused", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     for (const [from, to] of [[70, 90], [90, 80]]) {
@@ -83,8 +114,13 @@ test.describe("attendance target control", () => {
     }, SESSION);
     await expect(page.getByRole("tablist", { name: "Filter subjects" })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Select semester" })).toHaveCount(0);
+    await page.setViewportSize({ width: 393, height: 900 });
+    const list = page.getByRole("region", { name: "Subject list" });
+    const before = await list.boundingBox();
     await page.getByRole("button", { name: "Attendance target 70%. Change", exact: true }).click();
-    for (const width of [320, 393, 1000]) {
+    await expect(page.getByRole("radiogroup", { name: "Attendance target" })).toBeVisible();
+    expect((await list.boundingBox()).y).toBe(before.y);
+    for (const width of [320, 360, 393, 1000]) {
       await page.setViewportSize({ width, height: 900 });
       await expect.poll(() => page.locator(".page-toolbar").evaluate((el) => {
         const choices = el.querySelector(".target-fab-options").getBoundingClientRect();

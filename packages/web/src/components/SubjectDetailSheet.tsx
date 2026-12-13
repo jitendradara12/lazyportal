@@ -1,3 +1,4 @@
+import { useStableHandler } from "../hooks/useStableHandler";
 import { SheetFrame } from "./attendance/SheetFrame";
 import { buildCombinedClassLog, ClassSkeletonRow, CombinedClassLog } from "./attendance/ClassLog";
 import "./subject-sheet.css";
@@ -6,6 +7,7 @@ import { SectionError } from "./DataViews";
 import type { SheetProps } from "./SubjectHistory";
 import {
   combinedAttendance,
+  computeBunkMargin,
   formatSheetMargin,
   isSubjectDetailComplete,
   simulateAttendance,
@@ -32,8 +34,8 @@ export function SubjectDetailSheet({
   const { name, badge } = subjectName(row.subjectcode);
   const rawCode = row.individualsubjectcode ? String(row.individualsubjectcode).trim() : "";
   const sheetCode = badge || (rawCode && rawCode.toLowerCase() !== name.toLowerCase() ? rawCode : "");
-  const attInfo = useMemo(() => combinedAttendance(row, activeDetail, target / 100, savedBreakdown),
-    [row, activeDetail, target, savedBreakdown]);
+  const attInfo = useMemo(() => combinedAttendance(row, activeDetail, savedBreakdown),
+    [row, activeDetail, savedBreakdown]);
   const emptyHistory = !attInfo.hasHeldClasses && attInfo.pctNum === null && isSubjectDetailComplete(row, activeDetail);
 
   const combinedLog = useMemo(() => buildCombinedClassLog(activeDetail), [activeDetail]);
@@ -111,7 +113,7 @@ export function SubjectDetailSheet({
     });
   }, [absentIndices, maxWronglyAbsent]);
 
-  const handleToggleAbsentRow = useCallback((index: number) => {
+  const handleToggleAbsentRow = useStableHandler((index: number) => {
     if (!isCalcOpen) return;
     if (!flippedOrder.includes(index) && flippedOrder.length >= maxWronglyAbsent) return;
     selectionHaptic();
@@ -120,9 +122,9 @@ export function SubjectDetailSheet({
       if (prev.length >= maxWronglyAbsent) return prev;
       return [...prev, index];
     });
-  }, [isCalcOpen, flippedOrder, maxWronglyAbsent]);
+  });
 
-  const activeMargin = isSimulated ? sim.margin : attInfo.margin;
+  const activeMargin = isSimulated ? sim.margin : computeBunkMargin(attInfo.totalPresent, attInfo.totalClasses, target / 100);
   const activeMarginText = formatSheetMargin(activeMargin);
   const displayPresent = isSimulated ? sim.totalPresent : attInfo.totalPresent;
   const displayTotal = isSimulated ? sim.totalClasses : attInfo.totalClasses;

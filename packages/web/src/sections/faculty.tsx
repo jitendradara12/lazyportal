@@ -84,7 +84,7 @@ export function groupCoursesAndFaculty(
   return [...byKey.values()];
 }
 
-function CourseRow({ course }: { course: GroupedCourseFaculty }) {
+const CourseRow = memo(function CourseRow({ course }: { course: GroupedCourseFaculty }) {
   const headline = course.courseName || course.instructors.map((i) => i.name).join(", ") || course.code || "Course";
   const showInstructorsInMeta = Boolean(course.courseName) && course.instructors.length > 0;
   return (
@@ -117,7 +117,7 @@ function CourseRow({ course }: { course: GroupedCourseFaculty }) {
       )}
     </li>
   );
-}
+});
 
 export const FacultySection = memo(function FacultySection({ session, refreshRef }: SectionProps & {
   refreshRef?: Ref<() => Promise<unknown>>;

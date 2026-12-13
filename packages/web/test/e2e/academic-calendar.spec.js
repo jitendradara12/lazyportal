@@ -77,6 +77,26 @@ test("the academic year runs past January without switching, keeps date guidance
   await expect(page.getByRole("heading", { name: "More", exact: true })).toBeVisible();
 });
 
+test("moving focus back to search dismisses a retained event menu", async ({ page }) => {
+  await setup(page, "calendar");
+  await page.getByRole("button", { name: "Search calendar" }).click();
+  const search = page.getByRole("searchbox");
+  await search.fill("deepawal");
+  const add = page.getByRole("button", { name: "Add Deepawali break to calendar" });
+  await add.press("Enter");
+  await expect(add).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("link", { name: "Google Calendar" }).focus();
+  await expect(add).toHaveAttribute("aria-expanded", "true");
+  const original = await add.elementHandle();
+  await search.focus();
+  await expect(add).toHaveAttribute("aria-expanded", "false");
+  await search.fill("deepawali");
+  await expect(page.getByRole("status")).toHaveText("2 results");
+  expect(await original.evaluate(button => button.isConnected)).toBe(true);
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Attendance", exact: true })).toBeVisible();
+});
+
 test("calendar search finds past events and guidance, respects filters and resets on close", async ({ page }, testInfo) => {
   await setup(page, "calendar");
   const toggle = page.getByRole("button", { name: "Search calendar", exact: true });

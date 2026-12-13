@@ -245,6 +245,15 @@ test("a warm native dashboard reads each saved history once and does no storage 
     assert.deepEqual(requests, []);
     assert.deepEqual({ boot, resumed }, { boot: 9, resumed: 0 });
 
+    // Changing advice should only use the already displayed counts.
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("juet:persistent-state", {
+        detail: { key: "attendance.default_target", value: "80" },
+      }));
+    });
+    assert.match(mounted.container.textContent, /Need 10 classes/);
+    assert.equal(count(), boot);
+
     // If another tab removes a history, the next resume should fetch only that one.
     const key = "juet.cache." + keys[4];
     await act(async () => {
