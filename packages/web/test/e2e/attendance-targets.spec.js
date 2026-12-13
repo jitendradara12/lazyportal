@@ -65,6 +65,20 @@ test.describe("attendance target control", () => {
     await expect(trigger).toBeVisible();
   });
 
+  test("Back closes the calendar menu before returning to Attendance after a target picker tap", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2026-10-25T12:00:00+05:30"));
+    await page.getByRole("button", { name: /Attendance target .*Change/ }).click();
+    await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Calendar" }).tap();
+    const add = page.getByRole("button", { name: "Add Deepawali break to calendar" });
+    await add.click();
+    await expect(add).toHaveAttribute("aria-expanded", "true");
+    await page.goBack();
+    await expect(add).toBeFocused();
+    await expect(page).toHaveURL(/#calendar$/);
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: "Attendance", exact: true })).toBeVisible();
+  });
+
   test("closes after selection with reduced motion and can be reused", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     for (const [from, to] of [[70, 90], [90, 80]]) {

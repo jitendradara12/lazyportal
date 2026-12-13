@@ -87,9 +87,12 @@ test("moving focus back to search dismisses a retained event menu", async ({ pag
   await expect(add).toHaveAttribute("aria-expanded", "true");
   await page.getByRole("link", { name: "Google Calendar" }).focus();
   await expect(add).toHaveAttribute("aria-expanded", "true");
+  const original = await add.elementHandle();
   await search.focus();
-  await search.fill("deepawali");
   await expect(add).toHaveAttribute("aria-expanded", "false");
+  await search.fill("deepawali");
+  await expect(page.getByRole("status")).toHaveText("2 results");
+  expect(await original.evaluate(button => button.isConnected)).toBe(true);
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Attendance", exact: true })).toBeVisible();
 });

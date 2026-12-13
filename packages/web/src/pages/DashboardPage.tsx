@@ -99,8 +99,14 @@ export function DashboardPage({
       else goHome();
       return;
     }
-    if (current === HOME && !history.state?.juetOverlay) history.pushState({ juetTab: true }, "", `#${next}`);
-    else history.replaceState(history.state, "", `#${next}`);
+    const hash = `#${next}`;
+    if (current !== HOME) history.replaceState(history.state, "", hash);
+    else if (history.state?.juetOverlay) {
+      // Transfer the open picker's Back entry to the new tab. Its menus
+      // must be able to pop back to that tab before returning home.
+      history.replaceState({ juetTab: true }, "", hash);
+      history.pushState({ juetOverlay: true }, "");
+    } else history.pushState({ juetTab: true }, "", hash);
     visit(next);
   }, [goHome, visit]);
   useAppBack(tab !== HOME, goHome, 0);
