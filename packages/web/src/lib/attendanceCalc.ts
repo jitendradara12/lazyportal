@@ -3,7 +3,7 @@
 import { features } from "@juet/core";
 import type { Semester } from "../types";
 
-export interface AttRow extends Record<string, unknown> {
+export interface AttRow {
   subjectcode?: string;
   subjectid?: string | number;
   individualsubjectcode?: string;
@@ -90,7 +90,12 @@ export function cleanDateTime(dt?: string): string {
     .trim();
 }
 
-export function pct(v: string | number | undefined | null): number | null {
+export function percentagePrecision(value: unknown): number {
+  const decimals = String(value).replace("%", "").trim().split(".")[1]?.length ?? 0;
+  return Math.min(100, Math.max(1, decimals));
+}
+
+export function pct(v: unknown): number | null {
   if (v == null) return null;
   const s = String(v).replace("%", "").trim();
   if (s === "") return null;
@@ -333,14 +338,14 @@ export function subjectDetailMatchesOverview(
       (expectedPresent !== null && present !== expectedPresent)) return false;
     let known = expectedTotal !== null || expectedPresent !== null;
     if (expectedTotal !== null && expectedPresent !== null) return true;
-    const percentage = pct(rawPercentage as string | number | null | undefined);
+    const percentage = pct(rawPercentage);
     if (percentage !== null && percentage >= 0 && percentage <= 100) {
       if (total === 0) {
         if (percentage > 0) return false;
         // A portal 0% can mean either no classes or all classes missed.
       } else {
-        const decimals = Math.max(1, String(rawPercentage).replace("%", "").trim().split(".")[1]?.length ?? 0);
-        if (Number(((present / total) * 100).toFixed(Math.min(100, decimals))) !== percentage) return false;
+        const decimals = percentagePrecision(rawPercentage);
+        if (Number(((present / total) * 100).toFixed(decimals)) !== percentage) return false;
         known = true;
       }
     }

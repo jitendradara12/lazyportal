@@ -549,19 +549,16 @@ test("checksum ignores numeric formatting without hiding corrections or changed 
   }
 });
 
-test("background backoff expires at 02:00 IST and never masks a bad cache", () => {
-  const day = 86400000;
-  const cutoff = Date.UTC(2026, 11, 12, 20, 30);
-  const lastRead = cutoff - 7 * day + 3600000;
-  const since = lastRead - 7 * day;
-  const row = { Lsubjectcomponentid: "l", Lpercentage: 100 };
-  const checksum = computeSubjectRowChecksum(row);
+test("a previous raw-number checksum still matches canonical IDs and plural counts", () => {
+  const row = { subjectid: "x", Lsubjectcomponentid: " l,l,0", totalclasses: "05",
+    totalpresents: "05", Lpercentage: "100.00%" };
   const data = { L: { totalclass: 5, totalpresent: 5 } };
-  const due = (now, detail = data, provisional = false) =>
-    doesSubjectNeedDeepFetch(row, detail, lastRead, checksum, now, provisional, since);
-  assert.equal(due(cutoff - 1), false);
-  assert.equal(due(cutoff), true);
-  assert.equal(due(cutoff - 1, {}), true);
-  assert.equal(due(cutoff - 1, { L: { totalclass: 5, totalpresent: 4 } }), true);
-  assert.equal(due(cutoff - 1, data, true), true);
+  const previous = "x|05|05||::100.00%:l|:::|:::";
+  assert.equal(doesSubjectNeedDeepFetch(row, data, Date.now() - 86400000, previous), false);
+  assert.equal(doesSubjectNeedDeepFetch({ ...row, Lsubjectcomponentid: "new" }, data, Date.now(), previous), true);
+});
+
+test("a count-verified practical ignores percentage formatting in both checksum fields", () => {
+  const row = { Psubjectcomponentid: "lab", Ptotalclass: 5, Ptotalpresent: 4, Ppercentage: 80 };
+  assert.equal(computeSubjectRowChecksum(row), computeSubjectRowChecksum({ ...row, Ppercentage: "80.00%" }));
 });

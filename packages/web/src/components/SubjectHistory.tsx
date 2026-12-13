@@ -5,9 +5,10 @@ import { computeSubjectRowChecksum, doesSubjectNeedDeepFetch } from "../lib/port
 import { TabActive, useAppBack } from "../hooks/useAppBack";
 import { getSessionStatus, onSessionStatus } from "../lib/portal";
 import {
-  subjectDetailLoader,
+  detailMetadata,
   getCachedSubjectDetailEntry,
   getSubjectCacheKey,
+  readSubjectDetail,
   subjectDetailRequest,
   validSubjectComponent,
 } from "../lib/subjectHistory";
@@ -34,6 +35,7 @@ export function useSubjectDetail(
 ) {
   const checksum = computeSubjectRowChecksum(row);
   const { key, snapshot, portalDay, version } = subjectDetailRequest(session, row, base);
+  const validation = { provisional: false };
   const [, updateProgress] = useState(0);
   useEffect(() => {
     const update = (event: Event) => {
@@ -43,7 +45,7 @@ export function useSubjectDetail(
     return () => window.removeEventListener("juet:cache-updated", update);
   }, [key]);
   const detail = useFeature<Record<string, Record<string, unknown>>>({
-    ...subjectDetailLoader(session, row, base),
+    run: (signal) => readSubjectDetail(session, row, base, signal, () => { validation.provisional = true; }),
     deps: [session, base.registrationid, base.registrationcode, rowSubId(row), checksum],
     cacheKey: getSubjectCacheKey(session.username ?? "", base.registrationid, row, session.instituteid),
     requestVersion: version,
@@ -51,6 +53,7 @@ export function useSubjectDetail(
       const entry = getCachedSubjectDetailEntry(session.username ?? "", base.registrationid, row, session.instituteid);
       return !doesSubjectNeedDeepFetch(row, entry.data, entry.updatedAt, entry.checksum, Date.now(), entry.provisional);
     },
+    writeExtra: () => detailMetadata(row, base, validation.provisional),
   });
   const progress = getCached<Record<string, Record<string, unknown>>>(key);
   const partial = useMemo(() => progress.snapshot === snapshot && progress.portalDay === portalDay

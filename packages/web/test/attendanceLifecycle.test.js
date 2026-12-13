@@ -298,38 +298,26 @@ test("6. AttendancePage never renders a semester selector and completes manual r
   }
 });
 
-test("Android leaves quiet counts labelled saved until opening the subject checks for new classes", async t => {
+test("Android detects the first absence after a week of empty 0% logs", async t => {
   transport.usesProxyFor = async () => false;
-  const now = Date.UTC(2026, 11, 13, 6);
-  const day = 86400000;
-  t.mock.method(Date, "now", () => now);
   const session = makeSession();
-  const row = { subjectid: "quiet", subjectcode: "Algorithms(CS201)", Lsubjectcomponentid: "l", Lpercentage: 100 };
-  seedOverview(session, [row]);
-  const key = getSubjectCacheKey(session.username, "sem1", row, session.instituteid);
-  storage.set(`juet.cache.${key}`, JSON.stringify({
-    data: { L: logs(5) }, checksum: computeSubjectRowChecksum(row),
-    updatedAt: now - day, unchangedSince: now - 8 * day,
-  }));
+  const row = { subjectid: "quiet", subjectcode: "Algorithms(CS201)", Lsubjectcomponentid: "l", Lpercentage: 0 };
+  let day = 0;
+  t.mock.method(Date, "now", () => Date.UTC(2026, 10, 1 + day, 6));
   const reads = [];
-  client.post = async (_, payload) => {
-    reads.push(payload.subjectid);
-    return { response: logs(6) };
+  client.post = async () => {
+    reads.push(day);
+    return { response: logs(day === 8 ? 1 : 0, 0) };
   };
-  const mounted = await mount(createElement(AttendancePage, { session }));
-  try {
-    await flush();
-    await act(async () => window.dispatchEvent(new Event("online")));
-    await flush();
-    assert.deepEqual(reads, []);
-    assert.match(mounted.container.textContent, /Saved 5\/5 classes/);
-    const button = mounted.container.findAll(el => el.tagName === "BUTTON" &&
-      el.getAttribute("aria-label")?.includes("Algorithms"))[0];
-    await act(async () => { button.click(); });
-    await flush();
-    assert.deepEqual(reads, ["quiet"]);
-    assert.match(mounted.container.textContent, /6\/6 classes/);
-  } finally {
-    await mounted.unmount();
+  for (day of [0, 7, 8]) {
+    seedOverview(session, [row]);
+    const mounted = await mount(createElement(AttendancePage, { session }));
+    try {
+      await flush();
+      if (day === 8) assert.match(mounted.container.textContent, /0\/1 classes/);
+    } finally {
+      await mounted.unmount();
+    }
   }
+  assert.deepEqual(reads, [0, 7, 8]);
 });

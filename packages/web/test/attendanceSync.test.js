@@ -479,3 +479,49 @@ test("single-component successes write only final entries, with no pending histo
   assert.ok(keys.every(key => key.startsWith("juet.cache.att.subject:")));
   assert.equal(new Set(keys).size, input.rows.length);
 });
+
+test("daily checks reuse verified lectures while detecting new tutorials at the same percentage", async t => {
+  let day = 0;
+  t.mock.method(Date, "now", () => Date.UTC(2026, 10, 1 + day, 6));
+  const input = options("daily-components");
+  const row = { ...input.rows[0], Ltotalclass: 5, Ltotalpresent: 5,
+    Tsubjectcomponentid: "tutorial", Tpercentage: 100 };
+  const reads = [];
+  client.post = async (_, payload) => {
+    const id = payload.cmpidkey[0].subjectcomponentid;
+    reads.push(id);
+    return { response: logs(id === "tutorial" ? (day < 8 ? 1 : 2) : 5) };
+  };
+  for (day = 0; day <= 8; day++) {
+    const result = await syncAttendanceDetails({ ...input, rows: [row] });
+    assert.equal(result.complete, true);
+    assert.equal(result.changed, day === 0 || day === 8);
+  }
+  assert.deepEqual(reads, ["l0", ...Array(9).fill("tutorial")]);
+});
+
+test("a precision correction revalidates provisional history on the same day", async () => {
+  const input = options("precision-correction");
+  const row = { ...input.rows[0], Lpercentage: "66.70%" };
+  const run = () => syncAttendanceDetails({ ...input, rows: [row] });
+  client.post = async () => ({ response: logs(3, 2) });
+  assert.equal((await run()).provisional, true);
+  row.Lpercentage = 66.7;
+  assert.equal((await run()).provisional, false);
+  const entry = getCachedSubjectDetailEntry(input.session.username, input.base.registrationid, row, input.session.instituteid);
+  assert.deepEqual(entry.data.L, logs(3, 2));
+});
+
+test("overlapping reads cannot share validation across different rounding precision", async () => {
+  const { session, rows, base } = options("precision-race");
+  const gate = deferred();
+  let reads = 0;
+  client.post = async () => { reads++; await gate.promise; return { response: logs(3, 2) }; };
+  const first = refreshSubjectDetail(session, { ...rows[0], Lpercentage: 66.7 }, base);
+  await setImmediate();
+  const second = refreshSubjectDetail(session, { ...rows[0], Lpercentage: "66.70%" }, base);
+  gate.resolve();
+  await Promise.all([first, second]);
+  assert.equal(reads, 2);
+  assert.equal(getCachedSubjectDetailEntry(session.username, base.registrationid, rows[0], session.instituteid).provisional, true);
+});
