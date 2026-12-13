@@ -1,4 +1,4 @@
-import { Suspense, useState, useEffect, useMemo, useContext, useCallback, useRef, type ComponentType } from "react";
+import { memo, Suspense, useState, useEffect, useMemo, useContext, useCallback, useRef, type ComponentType } from "react";
 import { prefersReducedMotion } from "../lib/motion";
 import type { Session } from "../types";
 import { rowSubId, type AttRow } from "../lib/attendanceCalc";
@@ -63,7 +63,7 @@ export function useSubjectDetail(
   return { ...detail, data: detail.data ?? (Object.keys(partial).length ? partial : null) };
 }
 
-export function SubjectHistory({
+export const SubjectHistory = memo(function SubjectHistory({
   Sheet,
   row,
   registrationid,
@@ -149,4 +149,4 @@ export function SubjectHistory({
       />
     </Suspense>
   );
-}
+});

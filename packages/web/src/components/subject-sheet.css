@@ -550,6 +550,8 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .att-tick { display: inline-block; animation: attTick 120ms var(--motion-standard); }
+  @keyframes attTick { from { transform: translateY(4px); opacity: 0.6; } }
   .att-status-spinner { animation: spin 0.8s linear infinite; }
   .att-log-skeleton-row::after { opacity: 1; animation: attShimmerSweep 1.75s cubic-bezier(0.4, 0, 0.2, 1) var(--skel-delay, 0ms) infinite; }
   .att-log-skeleton-bone { animation: attBoneBreathe 1.75s ease-in-out var(--skel-delay, 0ms) infinite; }

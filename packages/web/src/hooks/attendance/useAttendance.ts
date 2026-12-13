@@ -44,7 +44,7 @@ function readRouting() {
   return Promise.all([getRefreshThrottleMs("attendance"), canAutoSyncAttendanceDetails()]);
 }
 
-export function useAttendance(session: Session, isExpired: boolean, isRecovering: boolean, defaultTarget: number) {
+export function useAttendance(session: Session, isExpired: boolean, isRecovering: boolean) {
   const lastSync = useLastSync();
   const { key: refreshKey, captureScope, tryStart } = useRefreshAttempt("attendance", session);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -120,7 +120,7 @@ export function useAttendance(session: Session, isExpired: boolean, isRecovering
 
   const loading = att.loading;
 
-  const { subjectStates, detailAvailable, requiresHistory } = useSubjectSnapshots(session, semId, rows, defaultTarget);
+  const { subjectStates, detailAvailable, requiresHistory } = useSubjectSnapshots(session, semId, rows);
 
   useEffect(() => {
     if (isExpired) {

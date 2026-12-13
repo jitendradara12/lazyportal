@@ -8,7 +8,6 @@ import { useCommitEffect } from "../useCommitEffect";
 
 export type SubjectState = {
   row: AttRow & Record<string, unknown>;
-  target: number;
   entry: ReturnType<typeof getCachedSubjectDetailEntry>;
   saved: boolean;
   attendance: ReturnType<typeof combinedAttendance>;
@@ -35,14 +34,14 @@ function needsHistory(states?: Map<string, SubjectState>) {
   return false;
 }
 
-function subjectState(row: SubjectState["row"], entry: SubjectState["entry"], target: number): SubjectState {
+function subjectState(row: SubjectState["row"], entry: SubjectState["entry"]): SubjectState {
   const saved = Boolean(entry.data) && (entry.provisional ||
     doesSubjectNeedDeepFetch(row, entry.data, entry.updatedAt, entry.checksum, Date.now(), entry.provisional));
-  return { row, entry, target, saved, attendance: combinedAttendance(row, entry.data, target / 100, saved) };
+  return { row, entry, saved, attendance: combinedAttendance(row, entry.data, saved) };
 }
 
 /** A completion replaces one row only in the overview that is still displayed. */
-export function useSubjectSnapshots(session: Session, semId: string | null, rows: AttRow[], defaultTarget: number) {
+export function useSubjectSnapshots(session: Session, semId: string | null, rows: AttRow[]) {
   const detailScope = getSubjectCacheKey(session.username ?? "", semId, "", session.instituteid);
   type Snapshot = { base: Map<string, SubjectState>; states: Map<string, SubjectState> };
   const [updates, setUpdates] = useState<Snapshot | null>(null);
@@ -54,16 +53,16 @@ export function useSubjectSnapshots(session: Session, semId: string | null, rows
     if (cached.data && cached.updatedAt && previous?.updatedAt && cached.updatedAt < previous.updatedAt) return previous;
     return cached;
   }, [session.username, session.instituteid, semId, detailScope]);
-  // A new overview, target, or sync restart gets a full snapshot. Each
+  // A new overview or sync restart gets a full snapshot. Each
   // completion after that replaces one row in that exact snapshot only.
   const base = useMemo(() => {
     const states = new Map<string, SubjectState>();
     for (const row of rows) {
       const id = rowSubId(row);
-      states.set(id, subjectState(row, readDetail(id), defaultTarget));
+      states.set(id, subjectState(row, readDetail(id)));
     }
     return states;
-  }, [rows, readDetail, defaultTarget]);
+  }, [rows, readDetail]);
   const subjectStates = updates?.base === base ? updates.states : base;
   useCommitEffect(() => {
     displayed.current = { scope: detailScope, base, states: subjectStates };
@@ -82,7 +81,7 @@ export function useSubjectSnapshots(session: Session, semId: string | null, rows
       if (entry.updatedAt && old.updatedAt && entry.updatedAt < old.updatedAt) return current;
       if (entry.data === old.data && entry.updatedAt === old.updatedAt &&
           entry.provisional === old.provisional && entry.checksum === old.checksum) return current;
-      const next = subjectState(previous.row, entry, previous.target);
+      const next = subjectState(previous.row, entry);
       return { base: visible.base, states: new Map(states).set(id, next) };
     });
   }, [readDetail, detailScope]);

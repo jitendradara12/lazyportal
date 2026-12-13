@@ -879,8 +879,8 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
   animation: installBannerEnter 0.24s var(--motion-standard) backwards;
 }
 
-.install-banner[hidden],
-.install-banner-space[hidden],
+:root[data-keyboard-open] .install-banner,
+:root[data-keyboard-open] .install-banner-space,
 .install-banner-guide[hidden] {
   display: none;
 }
@@ -1086,8 +1086,8 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
 .page-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .page-toolbar > .sem-picker:only-child { margin-left: auto; }
 .att-page .page-toolbar { flex-wrap: wrap; }
-.att-filter { flex: 0 1 240px; }
-.att-filter .segmented-pill { min-height: 40px; font-size: var(--fs-s); }
+.att-filter { flex: 1 1 max-content; max-width: 240px; }
+.att-filter .segmented-pill { white-space: nowrap; min-height: 40px; font-size: var(--fs-s); }
 
 .chip-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; min-width: 0; padding: 4px 0; }
 .chip-row::-webkit-scrollbar { display: none; }
@@ -1351,12 +1351,12 @@ body:has(.nav-bar) .install-banner { bottom: calc(var(--nav-h) + env(safe-area-i
   .alerts-prompt { flex-wrap: wrap; }
   .alerts-prompt-actions { margin-left: auto; }
 }
-.target-fab { position: relative; z-index: 0; flex: none; width: 112px; height: 40px; --spring: var(--motion-spring, cubic-bezier(0.34, 1.56, 0.64, 1)); }
-.target-fab[data-open] { width: 176px; }
+/* Reserve the expanded width so opening the target never reflows the subject list. */
+.target-fab { position: relative; z-index: 0; flex: none; width: 176px; height: 40px; --spring: var(--motion-spring, cubic-bezier(0.34, 1.56, 0.64, 1)); }
 .target-fab-btn, .target-fab-options { position: absolute; left: 0; top: 0; height: 40px; background: var(--surfaceContainer); color: var(--onSurfaceVariant); border-radius: 24px; }
 .target-fab-btn { border: 0; width: 112px; font: inherit; font-size: var(--fs-s); font-weight: 500; cursor: pointer; transition: transform 0.35s var(--spring), border-radius 0.35s var(--spring); }
 .target-fab-btn:active { transform: scale(0.94); border-radius: 14px; }
-.target-fab-options { z-index: 5; display: grid; grid-template-columns: repeat(3, 56px); padding: 4px; height: 48px; top: -4px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); background: var(--surfaceContainerHigh); transform-origin: left center; animation: target-fab-in 240ms var(--spring); }
+.target-fab-options { z-index: 5; display: grid; grid-template-columns: repeat(3, 56px); padding: 4px; height: 48px; top: -4px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); background: var(--surfaceContainerHigh); transform-origin: left center; animation: target-fab-in 200ms var(--motion-standard); }
 .target-fab-thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: 56px; border-radius: 20px; background: var(--primary); transform: translateX(calc(var(--i) * 56px)); transition: transform 180ms var(--motion-standard); }
 .target-fab-opt { position: relative; border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--fs-s); font-weight: 500; border-radius: 20px; cursor: pointer; transition: color 0.2s, transform 0.3s var(--spring); }
 .target-fab-opt:active { transform: scale(0.88); }

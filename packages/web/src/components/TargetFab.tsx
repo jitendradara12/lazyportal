@@ -55,7 +55,7 @@ export function TargetFab({ targets, target, setTarget }: {
   }, [closing]);
 
   return (
-    <div className="target-fab" ref={root} data-open={open ? "" : undefined}
+    <div className="target-fab" ref={root}
       onBlur={(event) => { if (open && !event.currentTarget.contains(event.relatedTarget)) close(); }}>
       {open ? (
         <div className={`target-fab-options ${closing ? "is-closing" : ""}`} role="radiogroup" aria-label="Attendance target" style={{ "--i": targets.indexOf(target) } as CSSProperties}>

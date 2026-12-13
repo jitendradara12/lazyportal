@@ -83,8 +83,13 @@ test.describe("attendance target control", () => {
     }, SESSION);
     await expect(page.getByRole("tablist", { name: "Filter subjects" })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Select semester" })).toHaveCount(0);
+    await page.setViewportSize({ width: 393, height: 900 });
+    const list = page.getByRole("region", { name: "Subject list" });
+    const before = await list.boundingBox();
     await page.getByRole("button", { name: "Attendance target 70%. Change", exact: true }).click();
-    for (const width of [320, 393, 1000]) {
+    await expect(page.getByRole("radiogroup", { name: "Attendance target" })).toBeVisible();
+    expect((await list.boundingBox()).y).toBe(before.y);
+    for (const width of [320, 360, 393, 1000]) {
       await page.setViewportSize({ width, height: 900 });
       await expect.poll(() => page.locator(".page-toolbar").evaluate((el) => {
         const choices = el.querySelector(".target-fab-options").getBoundingClientRect();
