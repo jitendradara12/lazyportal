@@ -20,7 +20,7 @@ function eventLabel(event: ExamEvent) {
 
 // The portal and the offline cache both store one schedule per event. Read
 // missing events independently so one failed request can't hide the others.
-export function useExamSchedules(session: Session, semester: string | null, events: ExamEvent[] | null) {
+export function useExamSchedules(session: Session, semester: string | null, events: ExamEvent[] | null, active: boolean) {
   const sources = useMemo(() => {
     const labels = new Map<string, string>();
     for (const event of events ?? []) {
@@ -45,13 +45,14 @@ export function useExamSchedules(session: Session, semester: string | null, even
   }, [session, semester]);
 
   useEffect(() => {
+    if (!active) return;
+    const now = Date.now();
     for (const source of sources) {
       const { data, updatedAt } = getCached<ExamRow[]>(source.key);
-      const now = Date.now();
       const stale = !updatedAt || now - updatedAt >= FEATURE_TTL.exams;
       if (!data || (stale && hasPendingExams(data, now))) void read(source);
     }
-  }, [sources, read]);
+  }, [active, sources, read]);
 
   const schedules = sources.map(source => {
     const { data, updatedAt } = getCached<ExamRow[]>(source.key);

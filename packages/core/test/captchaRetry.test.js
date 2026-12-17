@@ -85,7 +85,7 @@ test("login stops before sending a password for OTP or incomplete instructions",
 
 test("expired passwords and incomplete sessions are not persisted", async () => {
   const valid = { token: "fixture", institutelist: [{ value: "i" }] };
-  for (const regdata of [{ ...valid, expiredpassword: "Y" }, { ...valid, token: " " }, { ...valid, institutelist: [] }]) {
+  for (const regdata of [{ ...valid, expiredpassword: "Y" }, { ...valid, token: " " }, { ...valid, institutelist: [] }, { ...valid, institutelist: [{ value: {} }] }]) {
     const client = { post: async () => ({ response: { random: "nonce", otppwd: "PWD", regdata } }) };
     await assert.rejects(login(client, params), { code: regdata.expiredpassword ? "PORTAL_SIGN_IN" : "INVALID_RESPONSE" });
   }

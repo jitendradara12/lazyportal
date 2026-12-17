@@ -87,9 +87,9 @@ export function toTerms(rows: Row[] | null | undefined): Term[] {
 const CODE_KEYS = ["subjectcode", "subjectno"];
 const NAME_KEYS = ["subjectdesc", "subjectname", "subject"];
 const GRADE_KEYS = ["grade", "gradeawarded", "gradecode"];
-const CREDIT_KEYS = ["course_credits", "coursecreditpoint", "coursecredit", "coursecreditpoints", "credits", "credit", "earned_credit", "earnedcredit"];
+const CREDIT_KEYS = ["course_credits", "coursecreditpoint", "coursecredit", "coursecreditpoints", "credits", "credit"];
 const GP_KEYS = ["gradepoint", "gradepoints"];
-const POINT_KEYS = ["sgpapoints", "sgpapoint", "pointssecured", "points"];
+const POINT_KEYS = ["sgpapoint", "sgpapoints", "pointssecured", "points"];
 
 /** Normalise grade-card / semester-detail subject rows. */
 export function toCourses(rows: Row[] | null | undefined): CourseGrade[] {
@@ -97,10 +97,13 @@ export function toCourses(rows: Row[] | null | undefined): CourseGrade[] {
     .filter((r) => r && typeof r === "object")
     .map((r) => {
       const grade = String(pick(r, GRADE_KEYS) ?? "—").trim();
-      const credits = toNumber(pick(r, CREDIT_KEYS));
+      const failFlag = String(pick(r, ["fail", "failflag", "isfail"]) ?? "").toUpperCase();
+      const fail = failFlag === "Y" || /^(F|FAIL|FAILED)$/i.test(String(r.passfail ?? "").trim()) || isFail(grade);
+      const earned = toNumber(pick(r, ["earned_credit", "earnedcredit"]));
+      // A failed paper with no earned credit is not necessarily a zero-credit course.
+      const credits = toNumber(pick(r, CREDIT_KEYS)) ?? (fail && earned === 0 ? null : earned);
       const gradePoint = toNumber(pick(r, GP_KEYS));
       const points = toNumber(pick(r, POINT_KEYS)) ?? (gradePoint != null && credits != null ? gradePoint * credits : null);
-      const failFlag = String(pick(r, ["fail", "failflag", "isfail"]) ?? "").toUpperCase();
       return {
         code: String(pick(r, CODE_KEYS) ?? ""),
         name: String(pick(r, NAME_KEYS) ?? ""),
@@ -110,7 +113,7 @@ export function toCourses(rows: Row[] | null | undefined): CourseGrade[] {
         points,
         maxPoints: credits != null ? credits * 10 : null,
         minor: String(r.minorsubject ?? "").toUpperCase() === "Y",
-        fail: failFlag === "Y" || /^(F|FAIL|FAILED)$/i.test(String(r.passfail ?? "").trim()) || isFail(grade),
+        fail,
       };
     })
     .filter((c) => c.code || c.name);

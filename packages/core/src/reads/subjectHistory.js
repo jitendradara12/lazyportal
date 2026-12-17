@@ -111,6 +111,45 @@ export function hasSubjectAttendanceRequests(row, which = "current") {
   );
 }
 
+// Current/Previous describe the reporting period, never an absence.
+export function classPresence(item) {
+  const value = String(item.present ?? item.attendance ?? item.status ?? item.attendancestatus ?? "").trim();
+  if (/^(y|yes|present|p|1|true)$/i.test(value)) return true;
+  if (/^(n|no|absent|a|ab|0|false)$/i.test(value)) return false;
+  return null;
+}
+
+// JUET accepts combined component IDs. Only use the combined response if
+// every class can be attributed and verified against exact overview counts.
+function combinedIds(row, types) {
+  if (types.length < 2) return null;
+  const ids = [];
+  for (const type of types) {
+    const components = getAttendanceComponentIds(row[`${type}subjectcomponentid`]);
+    const total = findComponentProp(row, type, "totalclass");
+    const present = findComponentProp(row, type, "totalpresent");
+    if (!components.length || !/^[1-9]\d*$/.test(total) || !/^\d+$/.test(present) || Number(present) > Number(total)) return null;
+    ids.push(...components);
+  }
+  return new Set(ids).size === ids.length ? ids.join(",") : null;
+}
+
+function splitHistory(response, types, row) {
+  const list = response?.studentAttdsummarylist;
+  if (!Array.isArray(list)) return null;
+  const groups = Object.fromEntries(types.map(type => [type, []]));
+  for (const item of list) {
+    const label = String(item?.classtype ?? "").trim().toUpperCase();
+    if (!/^(L|LECTURE|T|TUTORIAL|P|PRACTICAL)$/.test(label) || !groups[label[0]] || classPresence(item) === null) return null;
+    groups[label[0]].push(item);
+  }
+  for (const type of types) {
+    if (groups[type].length !== Number(findComponentProp(row, type, "totalclass")) ||
+        groups[type].filter(classPresence).length !== Number(findComponentProp(row, type, "totalpresent"))) return null;
+  }
+  return groups;
+}
+
 /** L/T/P detail in parallel. The caller may retain successful components for
  * retries of one exact overview snapshot; completed results stay caller-owned.
  * onUnavailable reports the first outage immediately while siblings finish. */
@@ -137,10 +176,23 @@ export async function getSubjectAttendanceAll(client, session, row, { registrati
     subjectcode: row.individualsubjectcode ?? row.subjectcode,
     registrationcode,
   });
+  const types = ["L", "T", "P"].filter(t => row[`${t}subjectcomponentid`]);
+  const combined = which === "current" && !signal?.aborted && !completed?.size && combinedIds(row, types);
+  if (combined) {
+    const response = await fetchSubjectAttendance(client, session, which, read(combined), { signal }).catch(error => {
+      if (isNoAttendance(error)) return null;
+      if (isAttendanceUnavailable(error)) onUnavailable?.(error);
+      throw error;
+    });
+    const groups = splitHistory(response, types, row);
+    if (groups) {
+      for (const type of types) publish(type, { studentAttdsummarylist: groups[type] });
+      return out;
+    }
+  }
   await Promise.all(
-    ["L", "T", "P"].map(async (t) => {
+    types.map(async (t) => {
       const csv = row[`${t}subjectcomponentid`];
-      if (!csv) return;
       if (signal?.aborted) { fail(signal.reason ?? new DOMException("The operation was aborted", "AbortError")); return; }
       if (completed?.has(t)) {
         out[t] = completed.get(t);

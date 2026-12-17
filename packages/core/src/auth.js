@@ -38,6 +38,8 @@ export async function refreshSession(client, session, { signal } = {}) {
   return { ok: true, token };
 }
 
+const hasValue = value => Number.isFinite(value) || (typeof value === "string" && value.trim() !== "");
+
 /**
  * Full login. First manual login solves the image captcha;
  * afterwards the returned session is persisted by session store.
@@ -67,7 +69,7 @@ export async function login(
   if (String(otppwd).toUpperCase() === "OTP") {
     throw new PortalError("Complete OTP sign-in on the official JUET portal.", { code: "PORTAL_SIGN_IN" });
   }
-  if (otppwd !== "PWD" || random == null || random === "") {
+  if (otppwd !== "PWD" || !hasValue(random)) {
     throw new PortalError("The portal returned incomplete sign-in instructions. Please retry.", { code: "INVALID_RESPONSE" });
   }
 
@@ -87,7 +89,8 @@ export async function login(
     throw new PortalError("Your password expired. Change it on the official JUET portal before reconnecting.", { code: "PORTAL_SIGN_IN" });
   }
   const institute = Array.isArray(r.institutelist) && r.institutelist[0];
-  if (typeof r.token !== "string" || !r.token.trim() || !String(institute?.value ?? "").trim()) {
+  const id = institute?.value;
+  if (typeof r.token !== "string" || !r.token.trim() || !hasValue(id)) {
     throw new PortalError("The portal returned an incomplete session. Please retry.", { code: "INVALID_RESPONSE" });
   }
   const candidate = [
@@ -97,7 +100,7 @@ export async function login(
     r.token_date,
     r.issuedate,
     r.issuedAt,
-  ].find((v) => (typeof v === "string" && v.trim().length > 0) || (typeof v === "number" && !Number.isNaN(v)));
+  ].find(hasValue);
   const tokendate = candidate !== undefined ? String(candidate).trim() : new Date().toString();
   return {
     token: r.token,
@@ -107,9 +110,9 @@ export async function login(
     name: r.name,
     membertype: r.membertype,
     enrollmentno: r.enrollmentno,
-    instituteid: institute?.value ?? null,
-    institutename: institute?.label ?? null,
-    institutelist: r.institutelist ?? [],
+    instituteid: id,
+    institutename: institute.label ?? null,
+    institutelist: r.institutelist,
     username: userField,
     tokendate,
     bypassValue: r.bypass ?? null,

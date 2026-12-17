@@ -453,6 +453,7 @@ test("published SGPA and CGPA contributions stay distinct in a forecast", () => 
   ]);
   assert.equal(failed.fail, true);
   assert.equal(failed.credits, 4);
+  assert.equal(toCourses([{ subjectcode: "F", earned_credit: 0, passfail: "Fail" }])[0].credits, null);
   assert.equal(audit.credits, 0);
   assert.equal(fractional.credits, 1.5);
   assert.equal(totals([failed, audit, fractional]).max, 55);

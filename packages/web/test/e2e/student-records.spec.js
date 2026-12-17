@@ -25,7 +25,7 @@ test("degree progress and student records are on demand and use the selected ter
   expect(reads).toEqual([]);
   await page.getByText("Degree credits").click();
   await expect(page.getByText("46 left if you pass all registered courses")).toBeVisible();
-  await page.goto("/#more");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "More", exact: true }).click();
   await page.getByText("Registration & documents").click();
   expect(reads).toEqual(["getCreadits"]);
   await page.getByLabel("Check status").selectOption("registration");

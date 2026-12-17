@@ -218,16 +218,18 @@ test("a changed lecture reuses its unchanged tutorial instead of refetching both
   const row = { ...input.rows[0], Ltotalclass: 2, Ltotalpresent: 2,
     Tsubjectcomponentid: "tutorial", Tpercentage: 100, Ttotalclass: 1, Ttotalpresent: 1 };
   const reads = [];
+  const tutorial = { present: "Y", classtype: "T" };
   client.post = async (_endpoint, payload) => {
-    const type = payload.cmpidkey[0].subjectcomponentid === "tutorial" ? "T" : "L";
-    reads.push(type);
-    return { response: logs(type === "L" ? row.Ltotalclass : 1) };
+    reads.push(payload.cmpidkey.map(item => item.subjectcomponentid));
+    if (payload.cmpidkey.length === 1) return { response: logs(row.Ltotalclass) };
+    const lecture = { present: "Y", classtype: "L" };
+    return { response: { studentAttdsummarylist: [lecture, tutorial, lecture] } };
   };
   await refreshSubjectDetail(input.session, row, input.base);
   row.Ltotalclass = row.Ltotalpresent = 3;
   const refreshed = await refreshSubjectDetail(input.session, row, input.base);
-  assert.deepEqual(reads, ["L", "T", "L"]);
-  assert.deepEqual(refreshed.data.T, logs(1));
+  assert.deepEqual(reads, [["l0", "tutorial"], ["l0"]]);
+  assert.deepEqual(refreshed.data.T, { studentAttdsummarylist: [tutorial] });
 });
 
 test("a contradictory partial checkpoint rechecks reused components before becoming provisional", async () => {

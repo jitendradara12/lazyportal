@@ -348,3 +348,56 @@ describe("attendanceComponents", () => {
     ]);
   });
 });
+
+describe("verified combined attendance", () => {
+  const row = {
+    Lsubjectcomponentid: "l", Ltotalclass: "2", Ltotalpresent: "1",
+    Tsubjectcomponentid: "t", Ttotalclass: 1, Ttotalpresent: 1,
+    Psubjectcomponentid: "p", Ptotalclass: 1, Ptotalpresent: 0,
+  };
+  const list = [
+    { classtype: "Lecture", present: "Y" }, { classtype: "Tutorial", present: "Present" },
+    { classtype: "L", present: "N" }, { classtype: "P", present: "Absent" },
+  ];
+
+  it("reconstructs three independently reusable histories from one verified response", async () => {
+    const calls = [];
+    const completed = new Map();
+    const client = { async post(path, payload) {
+      calls.push(payload.cmpidkey.map(c => c.subjectcomponentid));
+      return { response: { studentAttdsummarylist: list } };
+    } };
+    const data = await getSubjectAttendanceAll(client, {}, row, {}, "current", { completed });
+    assert.deepEqual(calls, [["l", "p", "t"]]);
+    assert.deepEqual(data.L.studentAttdsummarylist, [list[0], list[2]]);
+    assert.deepEqual(data.T.studentAttdsummarylist, [list[1]]);
+    assert.deepEqual(data.P.studentAttdsummarylist, [list[3]]);
+    assert.deepEqual(Object.fromEntries(completed), data);
+  });
+
+  it("falls back to single reads before publishing an ambiguous or inconsistent split", async () => {
+    for (const change of [{ classtype: "?" }, { present: "N" }, { present: null, attendancestatus: "Current" }]) {
+      const calls = [];
+      const client = { async post(path, { cmpidkey }) {
+        calls.push(cmpidkey.length);
+        const logs = cmpidkey.length > 1 ? [{ ...list[0], ...change }, ...list.slice(1)] : [];
+        return { response: { studentAttdsummarylist: logs } };
+      } };
+      const data = await getSubjectAttendanceAll(client, {}, row, {});
+      assert.deepEqual(calls, [3, 1, 1, 1]);
+      assert.deepEqual(data.L.studentAttdsummarylist, []);
+    }
+  });
+
+  it("never fans out on an outage or rate limit", async () => {
+    for (const status of [401, 429, 503]) {
+      let reads = 0, outages = 0;
+      const client = { post: async () => { reads++; throw Object.assign(new Error("Unavailable"), { status }); } };
+      await assert.rejects(getSubjectAttendanceAll(client, {}, row, {}, "current", {
+        onUnavailable: () => outages++,
+      }), { status });
+      assert.equal(reads, 1);
+      assert.equal(outages, 1);
+    }
+  });
+});

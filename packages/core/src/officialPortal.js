@@ -89,6 +89,7 @@ export const officialPortalPolicy = Object.freeze({
 // Documents open on the university site. Never transfer the app session in a URL.
 const portalRoot = officialPortalPolicy.upstream + officialPortalPolicy.pagePrefix;
 export const studentLinks = Object.freeze({
+  home: portalRoot,
   slip: portalRoot + "#/student/registrationslip",
   receipts: portalRoot + "#/student/studentfeeledger",
   feedback: portalRoot + "#/student/FeedBackFormComponent",

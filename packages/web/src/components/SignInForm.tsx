@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { auth } from "@juet/core";
+import { auth, officialPortal } from "@juet/core";
 import { client, savedCredentials } from "../lib/portal";
 import { MAX_AUTOSOLVE_ATTEMPTS } from "../lib/captchaSolve";
 import { useCaptcha } from "../hooks/useCaptcha";
@@ -22,7 +22,7 @@ export function useSignInForm({ account, saved, onMissing, onDone, reconnect = f
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ReactNode>(null);
   const [attempt, setAttempt] = useState(1);
   const passRef = useRef<HTMLInputElement>(null);
   const captchaInputRef = useRef<HTMLInputElement>(null);
@@ -84,7 +84,10 @@ export function useSignInForm({ account, saved, onMissing, onDone, reconnect = f
       if (!signal.aborted) onDone(session);
     } catch (err) {
       if (signal.aborted) return;
-      if ((err as { code?: string })?.code === "CAPTCHA_INVALID") {
+      const code = (err as { code?: string })?.code;
+      if (code === "PORTAL_SIGN_IN") {
+        setError(<>{message(err)} <a href={officialPortal.studentLinks.home} target="_blank" rel="noopener noreferrer">Open JUET ↗</a></>);
+      } else if (code === "CAPTCHA_INVALID") {
         setError("Couldn't verify the captcha. Enter the characters from the new image.");
         void load(true);
       } else setError(message(err));
@@ -120,7 +123,7 @@ export function useSignInForm({ account, saved, onMissing, onDone, reconnect = f
 
 type Form = ReturnType<typeof useSignInForm>;
 
-export function SignInError({ error }: { error: string | null }) {
+export function SignInError({ error }: { error: ReactNode }) {
   if (!error) return null;
   return (
     <div role="alert" className="auth-banner auth-banner-error">

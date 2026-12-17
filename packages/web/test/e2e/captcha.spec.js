@@ -43,6 +43,19 @@ test("one click retries an automatic rejection with a fresh challenge", async ({
   expect(state.fetches()).toBe(2);
 });
 
+test("an OTP prompt directs the student to JUET before password submission", async ({ page }) => {
+  await setup(page);
+  await page.route("**/api/token/pretoken-check", route => route.fulfill({ json: {
+    status: { responseStatus: "Success" }, response: { otppwd: "otp" },
+  } }));
+  await openLogin(page);
+  await page.getByRole("button", { name: "Enter portal", exact: true }).click();
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("OTP");
+  await expect(alert.getByRole("link", { name: /Open JUET/ })).toHaveAttribute("href", /studentportal\/$/);
+  expect(await page.evaluate(() => localStorage.getItem("juet.portal.session.v1"))).toBeNull();
+});
+
 test("a password error preserves the image and answer without retrying", async ({ page }) => {
   const state = await setup(page, { passwordError: true });
   await openLogin(page);

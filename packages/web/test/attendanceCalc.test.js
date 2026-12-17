@@ -560,3 +560,12 @@ test("mixed overview rows and logs resolve exact and ambiguous totals alike", ()
   }
   assert.equal(subjectDetailMatchesOverview({ ...row, totalclass: 15, totalpresent: 12 }, detail), true);
 });
+
+test("missing component counts do not turn unknown attendance into absences", () => {
+  const row = { Lsubjectcomponentid: "l", Psubjectcomponentid: "p", Ltotalclass: 10, Ltotalpresent: 8,
+    Ptotalclass: 2, LTpercantage: 75 };
+  const result = combinedAttendance(row);
+  assert.equal(result.hasHeldClasses, false);
+  assert.equal(result.pct, "75.0%");
+  assert.equal(combinedAttendance({ ...row, totalclass: 12, totalpresent: 9 }).totalPresent, 9);
+});

@@ -13,6 +13,13 @@ The official portal forgets you on every visit and forces you to type your passw
 - **Better UI:** It's just better. believe me.
 - **Native Android support:** Ships as a lightweight Capacitor build.
 
+## Student records
+
+- **Attendance** uses JUET’s totals to determine whether practicals count with theory. When the figures are ambiguous, check the individual logs before deciding to miss a class. Manual refresh also checks for a new semester.
+- **Results → CGPA → Degree credits** shows earned and registered credits separately. The remaining figure assumes you pass the registered courses.
+- **Exams** checks pending and upcoming schedules on the next visit after six hours. You can still refresh manually.
+- **More → Registration & documents** checks registration, add/drop, MOOC and feedback on demand. Open JUET in your browser to download a slip or fee receipt. You may need to sign in there.
+
 ## Download
 
 - **Android**: [Download latest APK](https://github.com/jitendradara12/lazyportal/releases/latest/download/app-release.apk)
@@ -28,6 +35,8 @@ npm test                          # mocked core + web + proxy/infra tests
 npm --workspace @juet/web run dev # local Vite proxy /api -> portal (http://localhost:5173)
 npm run android:apk               # build web, sync Capacitor policies, compile debug APK
 ```
+
+The daily portal check compares the public client with the configured HTTP methods, endpoints, routes and field names. To check a downloaded bundle locally, run `node scripts/check-studentportal.mjs main.HASH.js`. The checker reads the file as text. A missing reference needs review, since code splitting or minification can change the match. A pass cannot verify authenticated responses.
 
 ## Notes & Disclaimer
 

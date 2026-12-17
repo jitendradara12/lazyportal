@@ -31,6 +31,7 @@ async function setup(page) {
       getfaculties: { registrations: [] },
       getsemestercodelist: { registrationcodelist: semesters },
       getsubjectpreference: { subjectpreferencegrid: [] },
+      getstudentInforegistrationforattendence: { headerlist: [{ stynumber: "1" }], semlist: semesters },
       getstudentattendancedetail: { studentattendancelist: [] },
     };
     await route.fulfill({ json: { status: { responseStatus: "Success" }, response: responses[path] ?? {} } });
@@ -59,6 +60,7 @@ async function setup(page) {
   return calls;
 }
 
+const examReads = ["getsemestercode-withstudentexamevents", "getstudent-examschedule", "getstudentexamevents"].sort();
 const paths = (calls) => calls.map((c) => c.path).sort();
 const navigate = (page, name) => page.getByRole("navigation", { name: "Main" }).getByRole("button", { name, exact: true }).click();
 
@@ -99,9 +101,15 @@ async function refresh(page, label) {
   await expect(button).toBeEnabled({ timeout: 10000 });
 }
 
-test("old caches survive navigation, focus, day rollover and reload without other-page reads", async ({ page }) => {
+test("old caches survive navigation and reload while pending exams refresh once", async ({ page }) => {
   const calls = await setup(page);
-  for (const name of ["Results", "Exams", "More", "Attendance", "Results"]) await navigate(page, name);
+  await navigate(page, "Results");
+  expect(calls).toEqual([]);
+  await navigate(page, "Exams");
+  await expect.poll(() => paths(calls)).toEqual(examReads);
+  await expect(page.getByRole("button", { name: "Refresh exams" })).toBeEnabled();
+  calls.length = 0;
+  for (const name of ["More", "Exams", "Attendance", "Results"]) await navigate(page, name);
   await expect(page.getByText("Cached Subject", { exact: true })).toBeVisible();
   await page.evaluate(() => {
     window.dispatchEvent(new Event("focus"));
@@ -141,9 +149,9 @@ test("Faculty fetches on first expansion, then remembers the card across navigat
 
 test("refresh is per page, cooldowns are independent, and More refreshes Faculty unconditionally", async ({ page }) => {
   const calls = await setup(page);
-  for (const name of ["Results", "Exams", "More", "Attendance"]) await navigate(page, name);
+  for (const name of ["Results", "More", "Attendance"]) await navigate(page, name);
   await refresh(page, "Refresh attendance");
-  expect(paths(calls)).toEqual(["getstudentattendancedetail"]);
+  expect(paths(calls)).toEqual(["getstudentInforegistrationforattendence", "getstudentattendancedetail"].sort());
   calls.length = 0;
   await navigate(page, "Results");
   await refresh(page, "Refresh marks");
@@ -153,8 +161,11 @@ test("refresh is per page, cooldowns are independent, and More refreshes Faculty
   await refresh(page, "Refresh marks");
   expect(calls).toEqual([]);
   await navigate(page, "Exams");
+  await expect.poll(() => paths(calls)).toEqual(examReads);
+  await expect(page.getByRole("button", { name: "Refresh exams" })).toBeEnabled();
+  calls.length = 0;
   await refresh(page, "Refresh exams");
-  expect(paths(calls)).toEqual(["getsemestercode-withstudentexamevents", "getstudent-examschedule", "getstudentexamevents"].sort());
+  expect(paths(calls)).toEqual(examReads);
   calls.length = 0;
   await navigate(page, "More");
   await refresh(page, "Refresh");

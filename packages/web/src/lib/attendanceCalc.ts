@@ -202,16 +202,8 @@ export function computeBunkMargin(present: number, total: number, target = 0.70)
   };
 }
 
-// Current/Previous describe the reporting period, never an absence.
-function presence(item: Record<string, unknown>): boolean | null {
-  const value = String(item.present ?? item.attendance ?? item.status ?? item.attendancestatus ?? "").trim();
-  if (/^(y|yes|present|p|1|true)$/i.test(value)) return true;
-  if (/^(n|no|absent|a|ab|0|false)$/i.test(value)) return false;
-  return null;
-}
-
 function isClassRecordList(value: unknown): value is Record<string, unknown>[] {
-  return Array.isArray(value) && value.every((item) => item !== null && typeof item === "object" && !Array.isArray(item) && presence(item) !== null);
+  return Array.isArray(value) && value.every((item) => item !== null && typeof item === "object" && !Array.isArray(item) && features.classPresence(item) !== null);
 }
 
 export function isSubjectDetailComplete(
@@ -276,9 +268,7 @@ export function parseClassLogs(raw: unknown, type?: string, withClasses = true):
     const total = Number(obj.totalclass ?? obj.totalclasses ?? obj.Totalclass);
     const present = Number(obj.totalpresent ?? obj.present ?? obj.Totalpresent);
     if (Number.isInteger(total) && total > 0 && Number.isInteger(present) && present >= 0 && present <= total) {
-      const p = present;
-      const a = Math.max(0, total - p);
-      return { total, attended: p, absent: a, pct: ((p / total) * 100).toFixed(1), classes: [] };
+      return { total, attended: present, absent: total - present, pct: ((present / total) * 100).toFixed(1), classes: [] };
     }
     return null;
   }
@@ -289,7 +279,7 @@ export function parseClassLogs(raw: unknown, type?: string, withClasses = true):
 
   for (const item of list) {
     if (!item || typeof item !== "object") return null;
-    const isAttended = presence(item);
+    const isAttended = features.classPresence(item);
     if (isAttended === null) return null;
     if (isAttended) attended++;
 
@@ -345,11 +335,11 @@ function countedClasses(row: Record<string, unknown>, { L, T, P }: CombinedAttRe
   const total = lt + (P?.total ?? 0);
   const present = attended + (P?.present ?? 0);
   if (!lt || !P?.total) return { total, present };
-  const [classes, visits] = overviewCounts(row);
+  const [expectedTotal, expectedPresent] = overviewCounts(row);
   const raw = row.LTpercantage ?? row.LTpercentage;
   const matches = (n: number, p: number) => {
-    if (classes !== null && n !== classes || visits !== null && p !== visits) return false;
-    if (classes !== null && visits !== null) return true;
+    if ((expectedTotal !== null && n !== expectedTotal) || (expectedPresent !== null && p !== expectedPresent)) return false;
+    if (expectedTotal !== null && expectedPresent !== null) return true;
     return pct(raw) === null || Number((p * 100 / n).toFixed(percentagePrecision(raw))) === pct(raw);
   };
   const separate = matches(lt, attended);
@@ -437,17 +427,20 @@ export function combinedAttendance(
   const overview: CombinedAttResult["components"] = {};
   const history: CombinedAttResult["components"] = {};
   const complete = isSubjectDetailComplete(r, detail);
+  let missingCounts = false;
   for (const type of types) {
     const [total, present] = overviewCounts(r, type);
     const percentage = r[`${type}percentage`] as string | number | null;
-    if (total || percentage != null) {
-      overview[type] = { total: total ?? 0, present: present ?? 0, pct: percentage };
+    if (total != null && present != null && present <= total) {
+      overview[type] = { total, present, pct: percentage };
+    } else if (total || present || features.getAttendanceComponentIds(r[`${type}subjectcomponentid`]).length) {
+      missingCounts = true;
     }
     const stats = complete && parseClassLogs(detail?.[type], type, false);
     if (stats) history[type] = { total: stats.total, present: stats.attended, pct: stats.pct };
   }
   const [topTotal, topPresent] = overviewCounts(r);
-  const row = countedClasses(r, overview);
+  const row = countedClasses(r, missingCounts ? {} : overview);
   const logs = countedClasses(r, history);
   const useLogs = logs.total > 0 && logs.total >= Math.max(topTotal ?? 0, row.total);
   const components = useLogs ? history : overview;
@@ -487,7 +480,7 @@ export function combinedAttendance(
       : presentPcts.reduce((sum, v) => sum + v, 0) / presentPcts.length;
     const isExact = officialPct !== null || presentPcts.every((x) => x === presentPcts[0]);
     // When no classes have been held (e.g. project/internship), 0% should display as '—'
-    const isZeroWithoutClasses = val === 0 && totalClasses === 0;
+    const isZeroWithoutClasses = val === 0;
     return {
       pct: isZeroWithoutClasses ? "—" : (isExact ? `${val.toFixed(1)}%` : `~${val.toFixed(1)}%`),
       pctNum: isZeroWithoutClasses ? null : val,

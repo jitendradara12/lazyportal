@@ -3,10 +3,13 @@ import { PortalError } from "../errors.js";
 // Only an explicit empty list means there are no records. A changed response
 // must reject before requestFeature can replace a working offline snapshot.
 export function records(value, label, requiredKey) {
-  if (!Array.isArray(value) || value.some(row =>
-    !row || typeof row !== "object" || Array.isArray(row) ||
-    (requiredKey && !String(row[requiredKey] ?? "").trim())
-  )) {
+  const valid = row => {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+    if (!requiredKey) return Object.keys(row).length > 0;
+    const id = row[requiredKey];
+    return Number.isFinite(id) || (typeof id === "string" && id.trim() !== "");
+  };
+  if (!Array.isArray(value) || !value.every(valid)) {
     throw new PortalError(`The portal returned incomplete ${label}. Please retry.`, { code: "INVALID_RESPONSE" });
   }
   return value;

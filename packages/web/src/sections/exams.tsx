@@ -1,7 +1,8 @@
 import { Timeline, TimelineStop, TimelineGroup } from "../components/Timeline";
 import { useNow } from "../hooks/useNow";
 import { usePageRefresh } from "../hooks/usePageRefresh";
-import { useState } from "react";
+import { useState, useContext } from "react";
+import { TabActive } from "../hooks/useAppBack";
 import { features } from "@juet/core";
 import { client } from "../lib/portal";
 import { useFeature, sessionCacheKey } from "../hooks/useFeature";
@@ -24,10 +25,11 @@ const checkedDate = dateFormatter("en-IN", { day: "numeric", month: "short", hou
 type ScheduledExam = TimedExam & { key: string; eventLabel?: string; calendarEvent: ReturnType<typeof examCalendarEvent> };
 
 export function ExamsSection({ session }: SectionProps) {
+  const active = useContext(TabActive);
   const examSems = useFeature<Semester[]>({
     run: () => features.getExamSemesters(client, session),
     deps: [session],
-    enabled: true,
+    enabled: active,
     cacheKey: sessionCacheKey("exams.sems", session),
     staleTimeMs: FEATURE_TTL.exams,
   });
@@ -35,11 +37,11 @@ export function ExamsSection({ session }: SectionProps) {
   const examEvents = useFeature<ExamEvent[]>({
     run: () => features.getExamEvents(client, session, { registrationid: examSemId }),
     deps: [session, examSemId],
-    enabled: examSem !== null,
+    enabled: active && examSem !== null,
     cacheKey: examSem ? sessionCacheKey("exams.events", session, examSemId) : undefined,
     staleTimeMs: FEATURE_TTL.exams,
   });
-  const { schedules, refreshing, refresh, retry: retrySchedules } = useExamSchedules(session, examSemId, examEvents.data);
+  const { schedules, refreshing, refresh, retry: retrySchedules } = useExamSchedules(session, examSemId, examEvents.data, active);
   const [filter, setFilter] = useState<string | null>(null);
   const multiple = schedules.length > 1;
   const selected = multiple ? schedules.find(s => s.key === filter) : undefined;
