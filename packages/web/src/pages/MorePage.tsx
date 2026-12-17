@@ -1,6 +1,7 @@
 import "./more.css";
 import { useRef } from "react";
 import { Capacitor } from "@capacitor/core";
+import { sessionCacheKey } from "../hooks/useFeature";
 import { usePageRefresh } from "../hooks/usePageRefresh";
 import { TargetPreference } from "../components/attendance/TargetPreference";
 import { THEME_OPTIONS, useThemePreference } from "../hooks/useThemePreference";
@@ -92,7 +93,7 @@ export function MorePage({
         </section>
 
         <OfficialPortalEntry />
-        <StudentRecords key={String(session.instituteid)} session={session} />
+        <StudentRecords key={sessionCacheKey("records", session)} session={session} />
 
         <div className="m3-stacked-sections" role="list">
           <FacultySection key={String(session.instituteid ?? "")} session={session} refreshRef={refreshFaculty} />

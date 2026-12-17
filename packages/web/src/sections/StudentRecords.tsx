@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { features, officialPortal } from "@juet/core";
 import { SelectPill } from "../components/AppBar";
-import { SectionError } from "../components/DataViews";
+import { SectionError, formatSemester } from "../components/DataViews";
 import { useFeature } from "../hooks/useFeature";
 import { client } from "../lib/portal";
 import type { Semester, Session } from "../types";
@@ -35,8 +35,8 @@ export function StudentRecords({ session }: { session: Session }) {
           : kind && <TermRecords key={kind} session={session} kind={kind as Kind} />}
         <small>Download from JUET in your browser. You may need to sign in.</small>
         <div className="student-documents">
-          <a href={studentLinks.slip} target="_blank" rel="noopener noreferrer">Registration slip ↗</a>
-          <a href={studentLinks.receipts} target="_blank" rel="noopener noreferrer">Fee receipts ↗</a>
+          <a href={studentLinks.slip} target="_blank" rel="noopener noreferrer">Registration slip</a>
+          <a href={studentLinks.receipts} target="_blank" rel="noopener noreferrer">Fee receipts</a>
         </div>
       </div>
     </details>
@@ -48,7 +48,7 @@ function Feedback({ session }: { session: Session }) {
   if (result.error) return <SectionError label="Feedback" error={result.error} retry={result.retry} />;
   if (result.data == null) return <span role="status">Checking feedback…</span>;
   return result.data
-    ? <a href={studentLinks.feedback} target="_blank" rel="noopener noreferrer">Complete pending feedback on JUET ↗</a>
+    ? <a href={studentLinks.feedback} target="_blank" rel="noopener noreferrer">Complete pending feedback on JUET</a>
     : <span>No feedback pending.</span>;
 }
 
@@ -63,7 +63,7 @@ function TermRecords({ session, kind }: { session: Session; kind: Kind }) {
     <>
       <SelectPill aria-label="Registration semester" value={id} onChange={event => setSelected(event.target.value)}>
         {terms.data.map(term => <option key={term.registrationid} value={term.registrationid}>
-          {term.registrationcode ?? term.registrationdesc ?? term.registrationid}
+          {formatSemester(term.registrationcode ?? term.registrationdesc ?? term.registrationid)}
         </option>)}
       </SelectPill>
       <TermStatus key={id} session={session} kind={kind} id={id} />

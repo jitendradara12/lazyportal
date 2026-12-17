@@ -30,7 +30,9 @@ test("degree progress and student records are on demand and use the selected ter
   expect(reads).toEqual(["getCreadits"]);
   await page.getByLabel("Check status").selectOption("registration");
   await expect(page.getByText("Registration not yet confirmed.")).toBeVisible();
-  await page.getByLabel("Registration semester").selectOption("past");
+  const semester = page.getByLabel("Registration semester");
+  await expect(semester.locator("option:checked")).toHaveText("Odd 2026");
+  await semester.selectOption("past");
   await expect(page.getByText(/Registration confirmed/)).toBeVisible();
   await page.getByLabel("Check status").selectOption("feedback");
   await expect(page.getByRole("link", { name: /pending feedback/ })).toBeVisible();

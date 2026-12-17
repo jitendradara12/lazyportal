@@ -86,7 +86,7 @@ export function useSignInForm({ account, saved, onMissing, onDone, reconnect = f
       if (signal.aborted) return;
       const code = (err as { code?: string })?.code;
       if (code === "PORTAL_SIGN_IN") {
-        setError(<>{message(err)} <a href={officialPortal.studentLinks.home} target="_blank" rel="noopener noreferrer">Open JUET ↗</a></>);
+        setError(<>{message(err)} <a href={officialPortal.studentLinks.home} target="_blank" rel="noopener noreferrer">Open JUET</a></>);
       } else if (code === "CAPTCHA_INVALID") {
         setError("Couldn't verify the captcha. Enter the characters from the new image.");
         void load(true);
