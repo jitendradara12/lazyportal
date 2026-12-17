@@ -141,7 +141,7 @@ export const SubjectHistory = memo(function SubjectHistory({
       </button>
     }>
       <Sheet
-          showPrevious={showPrevious}
+        showPrevious={showPrevious}
         row={row}
         activeDetail={activeDetail}
         savedBreakdown={savedBreakdown}

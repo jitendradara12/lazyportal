@@ -86,6 +86,14 @@ export const officialPortalPolicy = Object.freeze({
   ],
 });
 
+// Documents open on the university site. Never transfer the app session in a URL.
+const portalRoot = officialPortalPolicy.upstream + officialPortalPolicy.pagePrefix;
+export const studentLinks = Object.freeze({
+  slip: portalRoot + "#/student/registrationslip",
+  receipts: portalRoot + "#/student/studentfeeledger",
+  feedback: portalRoot + "#/student/FeedBackFormComponent",
+});
+
 /** Prepare only the official app's known storage keys. Never hand off passwords,
  * remembered credentials, or the rest of Lazyportal's localStorage. */
 export async function prepareOfficialPortal(session, { now = new Date(), allowUserDetailsFallback = false } = {}) {

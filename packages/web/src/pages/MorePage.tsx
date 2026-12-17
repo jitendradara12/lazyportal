@@ -4,6 +4,7 @@ import { Capacitor } from "@capacitor/core";
 import { usePageRefresh } from "../hooks/usePageRefresh";
 import { TargetPreference } from "../components/attendance/TargetPreference";
 import { THEME_OPTIONS, useThemePreference } from "../hooks/useThemePreference";
+import { StudentRecords } from "../sections/StudentRecords";
 import { FacultySection } from "../sections/faculty";
 import { SelectPill, TopBar } from "../components/AppBar";
 import { titleCase } from "../components/DataViews";
@@ -91,6 +92,7 @@ export function MorePage({
         </section>
 
         <OfficialPortalEntry />
+        <StudentRecords key={String(session.instituteid)} session={session} />
 
         <div className="m3-stacked-sections" role="list">
           <FacultySection key={String(session.instituteid ?? "")} session={session} refreshRef={refreshFaculty} />

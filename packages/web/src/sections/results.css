@@ -393,3 +393,13 @@ button.gpa-col.is-future:hover .gpa-bar { opacity: 0.95; border-color: var(--pri
 [data-discreet] .gpa-dot.is-forecast.is-active { background: var(--surface); border-color: var(--onSurface); box-shadow: 0 0 0 2.5px var(--surface), 0 0 0 4.5px var(--onSurface); }
 [data-discreet] .gpa-key.is-forecast::before { border-color: var(--onSurfaceVariant); }
 [data-discreet] .cgpa-slider { accent-color: var(--onSurfaceVariant); }
+
+.degree-progress {
+  padding: 0 16px 12px;
+  background: var(--surfaceContainerLow);
+  border-radius: var(--r-lg);
+}
+.degree-progress summary { padding: 14px 0; cursor: pointer; font-weight: 600; }
+.degree-progress:not([open]) { padding-bottom: 0; }
+.degree-progress progress { width: 100%; accent-color: var(--accent); }
+.degree-progress p { margin: 6px 0; }

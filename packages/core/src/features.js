@@ -7,3 +7,4 @@ export * from "./reads/results.js";
 export * from "./reads/sgpa.js";
 export * from "./reads/exams.js";
 export * from "./reads/faculty.js";
+export * from "./reads/student.js";

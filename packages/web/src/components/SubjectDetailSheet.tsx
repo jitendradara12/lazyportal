@@ -41,7 +41,7 @@ export function SubjectDetailSheet({
 
   const separate = attInfo.scope === "separate";
   const uncertain = attInfo.scope === "uncertain";
-  const canCalculate = attInfo.hasHeldClasses && !uncertain && !attInfo.savedMismatch;
+  const canCalculate = attInfo.hasHeldClasses && !uncertain;
   const combinedLog = useMemo(() => buildCombinedClassLog(separate
     ? { L: activeDetail?.L, T: activeDetail?.T } : activeDetail), [activeDetail, separate]);
   const practicalLog = useMemo(() => separate && buildCombinedClassLog({ P: activeDetail?.P }),
@@ -136,7 +136,7 @@ export function SubjectDetailSheet({
   });
 
   const activeMargin = isSimulated ? sim.margin : computeBunkMargin(attInfo.totalPresent, attInfo.totalClasses, target / 100);
-  const activeMarginText = formatSheetMargin(activeMargin);
+  const activeMarginText = attInfo.savedMismatch ? "" : formatSheetMargin(activeMargin);
   const displayPresent = isSimulated ? sim.totalPresent : attInfo.totalPresent;
   const displayTotal = isSimulated ? sim.totalClasses : attInfo.totalClasses;
   const displayPct = isSimulated ? sim.pct : attInfo.pct;
@@ -197,8 +197,10 @@ export function SubjectDetailSheet({
           </div>
 
           {previous.length > 0 && <small className="muted">Previous · {previous.join(" · ")}</small>}
-          {(uncertain || attInfo.savedMismatch) && (
+          {uncertain ? (
             <p className="muted">JUET’s totals don’t confirm which classes count. Calculator paused.</p>
+          ) : attInfo.savedMismatch && (
+            <p className="muted">What-if uses saved classes. JUET’s latest percentage differs.</p>
           )}
           {/* Interactive Target Selector & Actionable Advice in Same Compact Row */}
           {canCalculate && (

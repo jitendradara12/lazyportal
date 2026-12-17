@@ -96,8 +96,9 @@ test("a changed percentage retains saved counts but pauses stale advice", () => 
     session, row, ...semester, onClose() {}, onLogout() {},
   }));
   assert.match(html, /<strong>8<\/strong> \/ 8/);
-  assert.doesNotMatch(html, /What-if calculator|Can bunk/);
-  assert.match(html, /Calculator paused/);
+  assert.doesNotMatch(html, /Can bunk/);
+  assert.match(html, /What-if uses saved classes/);
+  assert.match(html, /What-if calculator/);
 });
 
 test("attendance rows show bunk/attend margin and move the subject code into SubjectDetailSheet", () => {

@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { features } from "@juet/core";
 import { client } from "../lib/portal";
 import { useFeature, sessionCacheKey } from "../hooks/useFeature";
@@ -34,6 +34,13 @@ interface GradesLatest {
 
 export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactNode }) {
   const stale = FEATURE_TTL.marks;
+  const [showCredits, setShowCredits] = useState(false);
+  const credits = useFeature<{ required: number; earned: number; registered: number; remaining: number }>({
+    run: signal => features.getDegreeProgress(client, session, { signal }),
+    deps: [session],
+    enabled: showCredits && !!session.enrollmentno,
+    cacheKey: sessionCacheKey("marks.credits", session),
+  });
   const lov = useFeature<SgpaLatest>({
     run: () => features.getSgpaLatest(client, session),
     deps: [session],
@@ -104,10 +111,11 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
 
   const loadingLov = lov.data == null && !lov.error;
   const loadingCard = useCard && card.data == null && !card.error;
-  const reads = [lov, detail, card, cardDetail];
+  const reads = [lov, detail, card, cardDetail, credits];
   const busy = reads.some(read => read.loading || read.refreshing);
   const refreshAll = () => Promise.allSettled([
     lov.refresh(),
+    ...(showCredits && session.enrollmentno ? [credits.refresh()] : []),
     ...(readDetail ? [detail.refresh()] : []),
     ...(useCard ? [card.refresh()] : []),
     ...(readCardDetail ? [cardDetail.refresh()] : []),
@@ -133,6 +141,21 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
           )}
         </div>
         <AlertsPromptBanner />
+        {session.enrollmentno && (
+          <details className="degree-progress" onToggle={event => setShowCredits(event.currentTarget.open)}>
+            <summary>Degree credits</summary>
+            {credits.loading && <p role="status">Checking credits…</p>}
+            {credits.error && <SectionError label="Credits" error={credits.error} retry={credits.retry} />}
+            {credits.data && (credits.data.required > 0 ? (
+              <>
+                <progress aria-label="Credits earned" max={credits.data.required} value={credits.data.earned} />
+                <p>{formatCredits(credits.data.earned)} of {formatCredits(credits.data.required)} earned
+                  {" · "}{formatCredits(credits.data.registered)} registered</p>
+                <small className="muted">{formatCredits(credits.data.remaining)} left if you pass all registered courses</small>
+              </>
+            ) : <p>JUET hasn’t published a credit requirement.</p>)}
+          </details>
+        )}
 
         {lov.error && <SectionError label="CGPA" error={lov.error} retry={lov.retry} />}
         {(loadingLov || loadingCard) && <ListSkeleton rows={3} label="Loading…" />}

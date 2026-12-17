@@ -139,7 +139,7 @@ test("a partially supported attendance batch uses proxy unchanged cooldown even 
   await expect(button).toBeEnabled();
   await page.clock.fastForward(2_001);
   await button.click();
-  await expect(page.getByRole("status")).toHaveText("Up to date with portal");
+  await expect(page.getByRole("status")).toHaveText("Already checked within the last hour");
   expect(await reads()).toBe(1);
   await page.clock.fastForward(3_600_001);
   await button.click();

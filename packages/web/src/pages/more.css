@@ -200,3 +200,15 @@
 .more-action.is-danger { color: var(--error); }
 .more-action.is-danger .more-action-icon { background: color-mix(in srgb, var(--errorContainer) 55%, var(--surfaceContainerLow)); color: var(--onErrorContainer); }
 .more-tagline { margin: 8px 0 0; text-align: center; font-size: var(--fs-xs); color: var(--onSurfaceVariant); opacity: 0.6; }
+
+.student-records {
+  background: var(--surfaceContainerLow);
+  border-radius: var(--r-lg);
+  padding: 0 20px;
+}
+.student-records summary { padding: 16px 0; font-weight: 600; cursor: pointer; }
+.student-records-body { display: grid; justify-items: start; gap: 12px; padding-bottom: 12px; }
+.student-records-body small { color: var(--onSurfaceVariant); }
+.student-records-body ul { margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
+.student-documents { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.student-records a { display: inline-flex; align-items: center; min-height: var(--tap); color: var(--accent); }
