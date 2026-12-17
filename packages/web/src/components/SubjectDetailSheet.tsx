@@ -38,10 +38,11 @@ export function SubjectDetailSheet({
     [row, activeDetail, savedBreakdown]);
   const emptyHistory = !attInfo.hasHeldClasses && attInfo.pctNum === null && isSubjectDetailComplete(row, activeDetail);
 
-  const combinedLog = useMemo(() => buildCombinedClassLog(activeDetail), [activeDetail]);
+  const combinedLog = useMemo(() => buildCombinedClassLog(activeDetail, attInfo.includesPractical),
+    [activeDetail, attInfo.includesPractical]);
 
   const absentIndices = useMemo(
-    () => combinedLog.allClasses.filter((c) => !c.isAttended).map((c) => c.index),
+    () => combinedLog.allClasses.filter((c) => c.counted && !c.isAttended).map((c) => c.index),
     [combinedLog],
   );
   const actualAbsents = Math.max(0, attInfo.totalClasses - attInfo.totalPresent);
@@ -76,7 +77,8 @@ export function SubjectDetailSheet({
   const wronglyAbsentCount = absentIndices.length > 0
     ? Math.min(maxWronglyAbsent, flippedOrder.length)
     : Math.min(actualAbsents, unbackedWronglyAbsent);
-  const isSimulated = attendCount > 0 || bunkCount > 0 || wronglyAbsentCount > 0;
+  const canSimulate = attInfo.totalClasses > 0;
+  const isSimulated = canSimulate && (attendCount > 0 || bunkCount > 0 || wronglyAbsentCount > 0);
 
   const baseSim = simulateAttendance(attInfo.totalPresent, attInfo.totalClasses, 0, 0, target / 100, 99, 0);
   const sim = simulateAttendance(
@@ -125,7 +127,7 @@ export function SubjectDetailSheet({
   });
 
   const activeMargin = isSimulated ? sim.margin : computeBunkMargin(attInfo.totalPresent, attInfo.totalClasses, target / 100);
-  const activeMarginText = formatSheetMargin(activeMargin);
+  const activeMarginText = !isSimulated && attInfo.countsMismatch ? "" : formatSheetMargin(activeMargin);
   const displayPresent = isSimulated ? sim.totalPresent : attInfo.totalPresent;
   const displayTotal = isSimulated ? sim.totalClasses : attInfo.totalClasses;
   const displayPct = isSimulated ? sim.pct : attInfo.pct;
@@ -186,7 +188,7 @@ export function SubjectDetailSheet({
           </div>
 
           {/* Interactive Target Selector & Actionable Advice in Same Compact Row */}
-          {attInfo.hasHeldClasses && (
+          {canSimulate && (
             <div className="att-target-row">
               <div className="att-advice-slot">
                 {activeMarginText && (
@@ -227,7 +229,7 @@ export function SubjectDetailSheet({
         </div>
 
         {/* Connected What-If Simulator (M3 Expressive sliced cluster) */}
-        {attInfo.hasHeldClasses && (
+        {canSimulate && (
           <WhatIfStepper
             presentCount={attendCount}
             absentCount={bunkCount}
@@ -271,7 +273,7 @@ export function SubjectDetailSheet({
             <CombinedClassLog
               log={combinedLog}
               flippedIndices={flippedIndices}
-              isCalculatorOpen={isCalcOpen}
+              isCalculatorOpen={canSimulate && isCalcOpen}
               canFlipMore={wronglyAbsentCount < maxWronglyAbsent}
               onToggleAbsent={handleToggleAbsentRow}
               isUpdating={isUpdating}

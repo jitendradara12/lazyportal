@@ -19,7 +19,7 @@ function formatClassDateTime(ms: number, dt?: string): string {
   return `${day} ${month}, ${hours}:${minStr} ${ampm}`;
 }
 
-type IndexedClassRecord = ClassRecord & { index: number; dateLabel: string };
+type IndexedClassRecord = ClassRecord & { index: number; dateLabel: string; counted: boolean };
 
 interface CombinedClassLogData {
   total: number;
@@ -28,7 +28,7 @@ interface CombinedClassLogData {
   allClasses: IndexedClassRecord[];
 }
 
-export function buildCombinedClassLog(data: Record<string, unknown> | null | undefined): CombinedClassLogData {
+export function buildCombinedClassLog(data: Record<string, unknown> | null | undefined, includesPractical = true): CombinedClassLogData {
   if (!data) return { total: 0, attended: 0, absent: 0, allClasses: [] };
   let tot = 0;
   let att = 0;
@@ -50,7 +50,10 @@ export function buildCombinedClassLog(data: Record<string, unknown> | null | und
     total: tot,
     attended: att,
     absent: tot - att,
-    allClasses: classes.map(({ record, ts }, index) => ({ ...record, index, dateLabel: formatClassDateTime(ts, record.datetime) })),
+    allClasses: classes.map(({ record, ts }, index) => ({
+      ...record, index, dateLabel: formatClassDateTime(ts, record.datetime),
+      counted: record.type !== "P" || includesPractical,
+    })),
   };
 }
 
@@ -133,7 +136,7 @@ export const CombinedClassLog = memo(function CombinedClassLog({
             {isUpdating && filter === "all" && <ClassSkeletonRow />}
             {filtered.map((c) => {
               const isFlipped = !c.isAttended && Boolean(flippedIndices?.has(c.index));
-              const canToggle = !c.isAttended && isCalculatorOpen && (isFlipped || canFlipMore);
+              const canToggle = c.counted && !c.isAttended && isCalculatorOpen && (isFlipped || canFlipMore);
 
               return <ClassLogRow key={c.index} record={c} isFlipped={isFlipped} onToggle={canToggle ? onToggleAbsent : undefined} />;
             })}

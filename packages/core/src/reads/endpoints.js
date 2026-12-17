@@ -24,6 +24,8 @@ export const featurePostEndpoints = Object.freeze({
   more: Object.freeze({
     facultyRegistrations: "/reqsubfaculty/getregistrationList",
     faculties: "/reqsubfaculty/getfaculties",
+  }),
+  cgpa: Object.freeze({
     gradeInfo: "/studentgradecard/getstudentinfo",
     gradeRegistrations: "/studentgradecard/getregistrationList",
     grades: "/studentgradecard/showstudentgradecard",

@@ -210,7 +210,7 @@ export function hasSubjectCountCoverage(row: Record<string, unknown>): boolean {
   };
   const types = ["L", "T", "P"].filter(type => features.getAttendanceComponentIds(row[`${type}subjectcomponentid`]).length);
   if (covered()) {
-    // The aggregate excludes P when the subject also has lecture/tutorial attendance.
+    // Mixed subjects can report practicals separately, so verify P independently.
     return !types.includes("P") || !types.some(type => type === "L" || type === "T") || covered("P");
   }
   return types.every(covered);

@@ -494,3 +494,92 @@ test("forecast edits keep sibling courses and semesters across another tab's cha
   await expect(page.locator(".gpa-col.is-forecast")).toHaveCount(0);
   await writer.close();
 });
+
+test("SGPA 500 with no saved terms still shows the grade card without an outage banner", async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("juet.cache.marks.cgpa.")) localStorage.removeItem(key);
+    }
+  });
+  await page.route("**/api/studentsgpacgpa/loadData", route => route.fulfill({ status: 500 }));
+  const responses = {
+    getstudentinfo: { studentinfo: { branchid: "b", programid: "p" } },
+    getregistrationList: { registrations: [
+      { registrationid: "current", registrationcode: "2026ODDSEM" },
+      { registrationid: "past", registrationcode: "2026EVESEM" },
+    ] },
+    showstudentgradecard: { gradecard: [{ subjectcode: "CS101", subjectdesc: "ALGORITHMS", grade: "A", earnedcredit: 4 }] },
+  };
+  const cards = [];
+  await page.route("**/api/studentgradecard/**", route => {
+    const id = route.request().postDataJSON().registrationid;
+    if (id) cards.push(id);
+    return route.fulfill({ json: { response: id === "current"
+      ? { gradecard: [] } : responses[route.request().url().split("/").pop()] } });
+  });
+  await page.getByRole("radio", { name: "CGPA" }).click();
+  await expect(page.locator(".paper-table")).toContainText("Algorithms");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  const picker = page.getByRole("combobox", { name: "Select semester" });
+  await picker.selectOption("current");
+  await expect(page.getByText("No grades published for this semester.")).toBeVisible();
+  cards.length = 0;
+  await page.clock.install();
+  await page.getByRole("button", { name: "Refresh results" }).click();
+  await expect.poll(() => cards).toEqual(["current"]);
+  await expect(page.getByRole("button", { name: "Refresh results" })).toBeEnabled();
+  expect(cards).toEqual(["current"]);
+  await page.clock.fastForward(20_001);
+  await picker.selectOption("past");
+  await expect(page.locator(".paper-table")).toContainText("Algorithms");
+
+  responses.showstudentgradecard.gradecard = [];
+  await page.getByRole("button", { name: "Refresh results" }).click();
+  await expect(page.getByRole("alert")).toContainText("saved results");
+  await expect(page.locator(".paper-table")).toContainText("Algorithms");
+});
+
+test("SGPA 500 and empty details keep saved results and timestamps without requesting a grade card", async ({ page }) => {
+  const requests = await setup(page);
+  const snapshot = () => page.evaluate(() =>
+    Object.entries(localStorage).filter(([key]) => key.startsWith("juet.cache.marks.cgpa.")).sort());
+  const before = await snapshot();
+  await page.route("**/api/studentsgpacgpa/loadData", route => route.fulfill({ status: 500 }));
+  await page.route("**/api/studentsgpacgpa/getallsemesterdatadetail", route =>
+    route.fulfill({ json: { response: { semesterList: [] } } }));
+  await page.getByRole("radio", { name: "CGPA" }).click();
+  const refresh = page.getByRole("button", { name: "Refresh results" });
+  await refresh.click();
+  await expect(page.getByRole("alert")).toContainText("saved results");
+  await expect(refresh).toBeEnabled();
+  expect(requests.filter(url => url.endsWith("/getallsemesterdatadetail"))).toHaveLength(1);
+  await expect(page.locator(".cgpa-hero-value")).toHaveText("7.92");
+  await expect(page.locator(".paper-table")).toContainText("OS Lab");
+  expect(await snapshot()).toEqual(before);
+  expect(requests.filter(url => url.includes("/studentgradecard/"))).toEqual([]);
+});
+
+test("an old empty CGPA fallback retries on the next visit and stays quiet on same-day switches", async ({ page }) => {
+  await setup(page);
+  await page.evaluate(session => {
+    const key = ["marks.cgpa.latest", session.username, session.instituteid].map(encodeURIComponent).join(":");
+    localStorage.setItem("juet.cache." + key, JSON.stringify({
+      data: { student: null, semesters: [] }, updatedAt: Date.now() - 86400000,
+    }));
+  }, SESSION);
+  let reads = 0;
+  await page.route("**/api/studentsgpacgpa/loadData", route => {
+    reads++;
+    return route.fulfill({ status: 500 });
+  });
+  const cgpa = page.getByRole("radio", { name: "CGPA", exact: true });
+  await cgpa.click();
+  await expect.poll(() => reads).toBe(1);
+  await expect(page.getByRole("button", { name: "Refresh results" })).toBeEnabled();
+  await page.getByRole("radio", { name: "Marks", exact: true }).click();
+  await cgpa.click();
+  await expect(page.getByRole("heading", { name: "No published results yet" })).toBeVisible();
+  expect(reads).toBe(1);
+});

@@ -8,6 +8,7 @@ import {
   isCacheGenerationCurrent,
   invalidateCacheGeneration,
   requestFeature,
+  pendingFeature,
   STALE_MS,
 } from "../lib/featureCache.ts";
 
@@ -88,15 +89,9 @@ export function useFeature<T>(options: UseFeatureOptions<T>) {
     });
   }, [cacheKey, enabled]);
 
-  // The hook owns the indicator. The cache owns the shared request, which may
-  // still be needed by another reader after a semester switch or unmount.
-  const refresh = useCallback(async () => {
-    const current = latest.current;
-    if (!current || current.cacheKey !== cacheKey || current.requestVersion !== requestVersion) {
-      throw new DOMException("Request cancelled.", "AbortError");
-    }
+  // A view can leave and rejoin a read without owning its lifetime.
+  const observe = useCallback(async (request: Promise<{ data: T; updatedAt: number }>) => {
     const generation = getCacheGeneration();
-    const request = requestFeature(cacheKey, current.run, current.writeExtra, requestVersion);
     pending.current = request;
     const active = () => pending.current === request && isCacheGenerationCurrent(generation);
     update({ refreshing: true, error: null });
@@ -110,7 +105,15 @@ export function useFeature<T>(options: UseFeatureOptions<T>) {
     } finally {
       if (pending.current === request) pending.current = null;
     }
-  }, [cacheKey, requestVersion, update]);
+  }, [update]);
+
+  const refresh = useCallback(() => {
+    const current = latest.current;
+    if (!current || current.cacheKey !== cacheKey || current.requestVersion !== requestVersion) {
+      return Promise.reject(new DOMException("Request cancelled.", "AbortError"));
+    }
+    return observe(requestFeature(cacheKey, current.run, current.writeExtra, requestVersion));
+  }, [cacheKey, requestVersion, observe]);
 
   // Reconnect may renew the session and request a retry in the same tick.
   // Start the read in the effect with the newly committed institute and key.
@@ -136,7 +139,10 @@ export function useFeature<T>(options: UseFeatureOptions<T>) {
     } else {
       const { data, updatedAt } = getCached<T>(cacheKey);
       const fresh = isFresh ? isFresh(updatedAt) : updatedAt && Date.now() - updatedAt < staleTimeMs;
-      if (!forced && data !== null && updatedAt && fresh) {
+      const pendingRead = pendingFeature<T>(cacheKey, requestVersion);
+      if (pendingRead) {
+        void observe(pendingRead).catch(() => {});
+      } else if (!forced && data !== null && updatedAt && fresh) {
         update({ data, updatedAt, loading: false, refreshing: false, error: null });
       } else {
         void refresh().catch(() => {}); // refresh has already recorded the error

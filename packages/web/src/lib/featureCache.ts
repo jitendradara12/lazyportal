@@ -1,5 +1,5 @@
 // Shared requests are keyed by account, institute and feature.
-const inFlight = new Map<string, { promise: Promise<{ data: unknown; updatedAt: number }>; version?: string; controller: AbortController }>();
+const inFlight = new Map<string, { promise: Promise<{ data: unknown; updatedAt: number }>; version?: string; controller: AbortController; progress?: unknown }>();
 // In-memory read-through cache to eliminate redundant localStorage + JSON.parse on mobile renders
 const memoryCache = new Map<string, { raw: string; volatile?: boolean; parsed: { data: unknown; updatedAt: number | null; checksum?: string | null } & Record<string, unknown> }>();
 let storageListenerBound = false;
@@ -16,6 +16,26 @@ export function subscribeFeatureRequest(key: string, notify: () => void) {
 
 export function isFeaturePending(key: string) {
   return inFlight.has(key);
+}
+
+// Progress belongs to a particular read, never the persistent snapshot.
+// A late callback from an invalidated session cannot publish to a new read.
+export function publishProgress(key: string, signal: AbortSignal, progress: unknown) {
+  const request = inFlight.get(key);
+  if (!request || request.controller.signal !== signal || signal.aborted) return;
+  request.progress = progress;
+  notifyRequest(key);
+}
+
+export function getFeatureProgress<T>(key?: string) {
+  return key ? inFlight.get(key)?.progress as T | undefined : undefined;
+}
+
+export function pendingFeature<T>(key?: string, version?: string) {
+  const request = key ? inFlight.get(key) : undefined;
+  if (request && request.version === version) {
+    return request.promise as Promise<{ data: T; updatedAt: number }>;
+  }
 }
 
 function notifyRequest(key: string) {
@@ -106,7 +126,7 @@ export function setCached<T>(key: string | undefined, data: T, extra?: Record<st
   if (!key || data == null) return now;
   ensureStorageListener();
   try {
-    const entry: Record<string, unknown> = {
+    const entry = {
       data,
       updatedAt: now,
       ...(extra ?? {}),
@@ -114,10 +134,7 @@ export function setCached<T>(key: string | undefined, data: T, extra?: Record<st
     const raw = JSON.stringify(entry);
     let volatile = false;
     try { localStorage.setItem(`juet.cache.${key}`, raw); } catch { volatile = true; }
-    memoryCache.set(key, {
-      raw, volatile,
-      parsed: { ...(extra ?? {}), data, updatedAt: now },
-    });
+    memoryCache.set(key, { raw, volatile, parsed: entry });
     window.dispatchEvent(new CustomEvent("juet:cache-updated", { detail: { key } }));
   } catch {}
   return now;

@@ -154,6 +154,15 @@ test("setCached stores data with timestamp and retrieves accurately", () => {
   assert.equal(cached.updatedAt, time);
 });
 
+test("a migrated score and an incomplete list keep their timestamps before and after a reload", () => {
+  for (const updatedAt of [123, null]) {
+    setCached("marks.migration", { semesters: [] }, { updatedAt });
+    assert.equal(getCached("marks.migration").updatedAt, updatedAt);
+    invalidateCacheGeneration();
+    assert.equal(getCached("marks.migration").updatedAt, updatedAt);
+  }
+});
+
 test("an attendance cache write updates consumers without claiming a full sync", () => {
   dispatchedEvents = [];
   globalThis.localStorage.removeItem("juet.portal.last_sync");
@@ -342,4 +351,31 @@ test("request observers follow the shared owner through logout, replacement and 
   unsubscribe();
   await requestFeature(key, async () => "after unsubscribe");
   assert.deepEqual(transitions, [true, false, true, false]);
+});
+
+test("a remount observes only the pending version, and late progress cannot cross logout", async () => {
+  const { publishProgress, getFeatureProgress, pendingFeature } = await import("../src/lib/featureCache.ts");
+  const key = "marks.detail:owner:campus:semester";
+  let oldSignal, finish;
+  const old = requestFeature(key, signal => {
+    oldSignal = signal;
+    publishProgress(key, signal, "old");
+    return new Promise(resolve => { finish = resolve; });
+  }, undefined, "first");
+  await Promise.resolve();
+  assert.equal(pendingFeature(key, "first"), old);
+  assert.equal(pendingFeature(key, "second"), undefined);
+  assert.equal(getFeatureProgress(key), "old");
+  invalidateCacheGeneration();
+  assert.equal(getFeatureProgress(key), undefined);
+  const current = requestFeature(key, signal => {
+    publishProgress(key, signal, "new");
+    publishProgress(key, oldSignal, "late");
+    assert.equal(getFeatureProgress(key), "new");
+    return "complete";
+  });
+  finish("stale");
+  await Promise.all([old, current]);
+  assert.equal(getFeatureProgress(key), undefined);
+  assert.equal(getCached(key).data, "complete");
 });

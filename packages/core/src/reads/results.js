@@ -6,7 +6,7 @@ import { asArray, isFatalPortalError, isFutureSemester } from "./shared.js";
 // Both marks and grades prefer the first registration. Try at most one
 // previous term, and only replace the primary result if it has rows.
 // A failed PDF backfill belongs to the chosen term and must stay visible.
-async function latestResult(semesters, read, signal) {
+export async function latestResult(semesters, read, signal) {
   const [first, previous] = semesters;
   function result({ registrationid, registrationcode }, detail) {
     return { semesters, registrationid, registrationcode, ...detail };
@@ -34,7 +34,7 @@ async function latestResult(semesters, read, signal) {
 
 /** Grade card student info (branch/program needed for the grade call). Encrypted {instituteid}. */
 export async function getGradeStudentInfo(client, session) {
-  const body = await client.post(featurePostEndpoints.more.gradeInfo, {
+  const body = await client.post(featurePostEndpoints.cgpa.gradeInfo, {
     instituteid: session.instituteid,
   });
   return body.response?.studentinfo ?? null;
@@ -42,7 +42,7 @@ export async function getGradeStudentInfo(client, session) {
 
 /** Grade card semester list. Encrypted {instituteid}. */
 export async function getGradeRegistrations(client, session) {
-  const body = await client.post(featurePostEndpoints.more.gradeRegistrations, {
+  const body = await client.post(featurePostEndpoints.cgpa.gradeRegistrations, {
     instituteid: session.instituteid,
   });
   return asArray(body.response?.registrations);
@@ -50,7 +50,7 @@ export async function getGradeRegistrations(client, session) {
 
 /** Grade rows: subjectcode, subjectdesc, grade, earnedcredit, gradepoint, minorsubject. */
 export async function getGradeCard(client, session, { registrationid, branchid, programid }) {
-  const body = await client.post(featurePostEndpoints.more.grades, {
+  const body = await client.post(featurePostEndpoints.cgpa.grades, {
     instituteid: session.instituteid,
     registrationid,
     branchid,
@@ -99,7 +99,12 @@ export async function getMarks(client, session, { registrationid, registrationco
     companyid: session.companyid,
   }, { signal });
   const detail = {
-    rows: asArray(body.response?.viewmarksbystudent),
+    // A missing list still allows PDF recovery. One malformed entry must
+    // not break the preview or discard other scores, including zero.
+    rows: asArray(body.response?.viewmarksbystudent).filter(row =>
+      (row?.subjectcode == null || typeof row.subjectcode === "string") &&
+      (row?.subjectdesc == null || typeof row.subjectdesc === "string") &&
+      (row?.subjectcode?.trim() || row?.subjectdesc?.trim() || row?.obtainedmarks != null)),
     fullMarksFlag: body.response?.fullMarksFlag,
     passingMarksFlag: body.response?.passingMarksFlag,
     weightageMarksFlag: body.response?.weightageMarksFlag,

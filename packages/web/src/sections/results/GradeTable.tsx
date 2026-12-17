@@ -47,7 +47,7 @@ export function PaperTable({ caption, courses }: { caption: string; courses: Cou
       </thead>
       <tbody>
         {courses.map((c, i) => {
-          const nonCredit = !c.credits;
+          const nonCredit = c.credits === 0;
           const note = [c.minor && "Minor", nonCredit && "Non-credit", c.fail && "Fail"].filter(Boolean).join(" · ");
           return (
             <tr key={`${c.code}:${i}`} className={`${c.fail ? "is-fail" : ""}${nonCredit ? " is-nil" : ""}`}>
@@ -61,7 +61,7 @@ export function PaperTable({ caption, courses }: { caption: string; courses: Cou
           );
         })}
       </tbody>
-      <PointsFooter sum={sum} />
+      {courses.every(c => c.credits === 0 || (c.credits != null && c.points != null)) && <PointsFooter sum={sum} />}
     </table>
   );
 }

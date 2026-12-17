@@ -460,6 +460,9 @@ test("placeholder lecture/tutorial IDs cannot hide a lab's percentage or cached 
     assert.equal(combinedAttendance(row).pctNum, 80);
     assert.equal(combinedAttendance(row, { P }).totalClasses, 5);
     assert.equal(combinedAttendance(row, { P }).totalPresent, 4);
+    const withPlaceholders = combinedAttendance(row, { L: { summary: [] }, T: { summary: [] }, P });
+    assert.equal(withPlaceholders.totalClasses, 5);
+    assert.equal(withPlaceholders.includesPractical, true);
   }
 });
 
@@ -539,4 +542,62 @@ test("simulateAttendance handles wronglyAbsent without changing total classes an
   assert.equal(formatSheetMargin(computeBunkMargin(6, 10, 0.70)), "Attend 4 more");
   assert.equal(formatSheetMargin(computeBunkMargin(7, 10, 0.70)), "Cannot bunk more");
   assert.equal(formatSheetMargin(computeBunkMargin(0, 0, 0.70)), "");
+});
+
+test("overview uses whole count pairs and never turns missing data into absences", () => {
+  const partial = combinedAttendance({ Ltotalclass: 10, LTpercantage: 80 });
+  assert.equal(partial.pctNum, 80);
+  assert.equal(partial.hasHeldClasses, false);
+  const corrected = combinedAttendance({ Ltotalclass: 10, Ltotalpresent: 7, totalclass: 12, totalpresent: 5 });
+  assert.equal(corrected.totalPresent, 5);
+  assert.equal(corrected.totalClasses, 12);
+});
+
+test("mixed subjects use the same denominator for history validation, display and advice", () => {
+  const detail = { L: history(8, 10), P: history(0, 2) };
+  const row = { Lsubjectcomponentid: "l", Psubjectcomponentid: "p", Lpercentage: 80, Ppercentage: 0 };
+  const samePct = { L: history(8, 10), P: history(8, 10) };
+  const tied = { ...row, Ppercentage: 80, LTpercantage: 80 };
+  const uncertain = combinedAttendance(tied, samePct);
+  assert.equal(uncertain.pctNum, 80);
+  assert.equal(uncertain.hasHeldClasses, true);
+  assert.equal(uncertain.totalClasses, 0);
+  assert.equal(computeBunkMargin(uncertain.totalPresent, uncertain.totalClasses).type, "none");
+  const withTotal = { ...tied, totalclass: 20 };
+  assert.equal(subjectDetailMatchesOverview(withTotal, samePct), true);
+  assert.equal(combinedAttendance(withTotal, samePct).totalClasses, 20);
+  for (const [LTpercantage, total, advice] of [[66.7, 12, "Need 2 classes"], [80, 10, "Can bunk 1 class"]]) {
+    const overview = { ...row, LTpercantage };
+    assert.equal(subjectDetailMatchesOverview(overview, detail), true);
+    const counts = { Ltotalclass: 10, Ltotalpresent: 8, Ptotalclass: 2, Ptotalpresent: 0 };
+    for (const att of [combinedAttendance(overview, detail), combinedAttendance({ ...overview, ...counts })]) {
+      assert.equal(att.totalClasses, total);
+      assert.equal(att.includesPractical, total === 12);
+      assert.equal(computeBunkMargin(att.totalPresent, att.totalClasses).text, advice);
+    }
+  }
+});
+
+test("class record periods and invalid summary counts cannot be cached as absences", () => {
+  const row = { Lsubjectcomponentid: "l" };
+  for (const L of [[{ attendancestatus: "Current" }], [{ present: "?" }], [{}],
+    ...[" ", false, 1.5, 11].map(present => ({ totalclass: 10, present }))]) {
+    assert.equal(isSubjectDetailComplete(row, { L }), false);
+    assert.equal(subjectDetailMatchesOverview(row, { L }), false);
+    assert.equal(parseClassLogs(L), null);
+  }
+  assert.equal(parseClassLogs([{ present: "P", attendancestatus: "Previous" }, { present: "A" }]).attended, 1);
+});
+
+test("saved attendance never gives advice from a stale denominator even when percentages tie", () => {
+  const L = history(8, 10);
+  for (const row of [{ totalclass: 20, LTpercantage: 80 }, { Ltotalclass: 20, Lpercentage: 80 }, { totalclass: 0, totalpresent: 0 }]) {
+    const saved = combinedAttendance({ Lsubjectcomponentid: "l", ...row }, { L }, true);
+    assert.equal(saved.countsMismatch, true);
+  }
+  const mixed = combinedAttendance({
+    Lsubjectcomponentid: "l", Psubjectcomponentid: "p", totalclass: 20, totalpresent: 14,
+  }, { L, P: history(8, 10) }, true);
+  assert.equal(mixed.pctNum, 70);
+  assert.equal(mixed.totalClasses, 0);
 });
