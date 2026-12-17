@@ -59,6 +59,7 @@ test("changed overview rows retain labeled saved counts alongside the latest per
   cache("att.initial", { semesters: [semester], rows: [{ ...oldRow, Ppercentage: 80 }] });
   const html = render(AttendancePage);
   assert.match(html, /Saved 8\/8 classes/);
+  assert.doesNotMatch(html, /Can bunk/);
   assert.match(html, /80\.0<span class="att-pct-sign">%<\/span>/);
 });
 
@@ -97,6 +98,7 @@ test("adding a tutorial retains saved lecture counts and the sheet calculator", 
   }));
   assert.match(html, /<strong>8<\/strong> \/ 8/);
   assert.match(html, /What-if calculator/);
+  assert.doesNotMatch(html, /Can bunk/);
 });
 
 test("attendance rows show bunk/attend margin and move the subject code into SubjectDetailSheet", () => {
@@ -154,4 +156,15 @@ test("SubjectDetailSheet cold loading renders animated status and 4 class skelet
   }));
   assert.equal((emptyUpdatingHtml.match(/class="att-log-skeleton-row"/g) ?? []).length, 1);
   assert.doesNotMatch(emptyUpdatingHtml, /No class records available\./);
+});
+
+test("separate practical absences stay visible but cannot change the lecture calculation", () => {
+  const detail = { L: auditLogs(2, 1), P: auditLogs(1, 0) };
+  for (const included of [false, true]) {
+    const html = renderToStaticMarkup(createElement(CombinedClassLog, {
+      log: buildCombinedClassLog(detail, included), isCalculatorOpen: true, onToggleAbsent() {},
+    }));
+    assert.equal(html.match(/class="att-log-row /g).length, 3);
+    assert.equal(html.match(/class="att-log-toggle"/g).length, included ? 2 : 1);
+  }
 });

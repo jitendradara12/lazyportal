@@ -38,10 +38,11 @@ export function SubjectDetailSheet({
     [row, activeDetail, savedBreakdown]);
   const emptyHistory = !attInfo.hasHeldClasses && attInfo.pctNum === null && isSubjectDetailComplete(row, activeDetail);
 
-  const combinedLog = useMemo(() => buildCombinedClassLog(activeDetail), [activeDetail]);
+  const combinedLog = useMemo(() => buildCombinedClassLog(activeDetail, attInfo.includesPractical),
+    [activeDetail, attInfo.includesPractical]);
 
   const absentIndices = useMemo(
-    () => combinedLog.allClasses.filter((c) => !c.isAttended).map((c) => c.index),
+    () => combinedLog.allClasses.filter((c) => c.counted && !c.isAttended).map((c) => c.index),
     [combinedLog],
   );
   const actualAbsents = Math.max(0, attInfo.totalClasses - attInfo.totalPresent);
@@ -125,7 +126,7 @@ export function SubjectDetailSheet({
   });
 
   const activeMargin = isSimulated ? sim.margin : computeBunkMargin(attInfo.totalPresent, attInfo.totalClasses, target / 100);
-  const activeMarginText = formatSheetMargin(activeMargin);
+  const activeMarginText = !isSimulated && attInfo.countsMismatch ? "" : formatSheetMargin(activeMargin);
   const displayPresent = isSimulated ? sim.totalPresent : attInfo.totalPresent;
   const displayTotal = isSimulated ? sim.totalClasses : attInfo.totalClasses;
   const displayPct = isSimulated ? sim.pct : attInfo.pct;

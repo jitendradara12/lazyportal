@@ -190,7 +190,7 @@ const SubjectRow = memo(function SubjectRow({ subject, queued, target, isSyncing
           {attInfo.totalClasses > 0 ? (
             <>
               <span>{`${subject.saved ? "Saved " : ""}${attInfo.totalPresent}/${attInfo.totalClasses} classes`}</span>
-              {margin.text && (
+              {!attInfo.countsMismatch && margin.text && (
                 <span className="att-row-margin">
                   <span className="att-proj-sep" aria-hidden="true">·</span>
                   <span className={margin.type === "attend" ? "att-margin-need" : "att-margin-bunk"}>
