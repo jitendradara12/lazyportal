@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { banner, openApp, waitForLogin, renewSession, emitNativePrompt, DISMISSAL_KEY, RELEASES_URL } from "./helpers.js";
+import { banner, mockPortal, SESSION, openApp, waitForLogin, renewSession, emitNativePrompt, DISMISSAL_KEY, RELEASES_URL } from "./helpers.js";
 
 test("captures the event, preserves it across login, and prompts only on a trusted tap", async ({ page }) => {
   await openApp(page);
@@ -183,14 +183,16 @@ test("tapping Update on Attendance downloads the advertised APK and stays on Att
 test("tapping the update row downloads the release APK in the browser", async ({ page, context }) => {
   await mockApkDownload(context, V104_APK_URL);
   await mockAppVersion(page, "1.0.3");
-  await openApp(page, { dashboard: true });
+  // A preceding navigation tap can suppress the download haptic during its cooldown.
+  await mockPortal(page);
+  await page.addInitScript(session => localStorage.setItem("juet.portal.session.v1", JSON.stringify(session)), SESSION);
   await page.route("https://api.github.com/repos/jitendradara12/lazyportal/releases/latest", (route) => route.fulfill({
     json: {
       tag_name: "v1.0.4",
       assets: [{ name: "app-release.apk", state: "uploaded" }],
     },
   }));
-  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "More", exact: true }).click();
+  await page.goto("/#more");
   const update = page.getByRole("link", { name: "Update 1.0.3 → 1.0.4", exact: true });
   await expect(update).toBeVisible();
   await expect(update).toHaveAccessibleDescription("Download in browser and open the APK to update.");
