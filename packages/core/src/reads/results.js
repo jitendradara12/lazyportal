@@ -99,7 +99,12 @@ export async function getMarks(client, session, { registrationid, registrationco
     companyid: session.companyid,
   }, { signal });
   const detail = {
-    rows: asArray(body.response?.viewmarksbystudent),
+    // A missing list still allows PDF recovery. One malformed entry must
+    // not break the preview or discard other scores, including zero.
+    rows: asArray(body.response?.viewmarksbystudent).filter(row =>
+      (row?.subjectcode == null || typeof row.subjectcode === "string") &&
+      (row?.subjectdesc == null || typeof row.subjectdesc === "string") &&
+      (row?.subjectcode?.trim() || row?.subjectdesc?.trim() || row?.obtainedmarks != null)),
     fullMarksFlag: body.response?.fullMarksFlag,
     passingMarksFlag: body.response?.passingMarksFlag,
     weightageMarksFlag: body.response?.weightageMarksFlag,

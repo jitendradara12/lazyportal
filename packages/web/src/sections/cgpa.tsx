@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { features } from "@juet/core";
 import { client } from "../lib/portal";
-import { useFeature, sessionCacheKey } from "../hooks/useFeature";
+import { getCached, useFeature, sessionCacheKey } from "../hooks/useFeature";
 import { useSemester } from "../hooks/useSemester";
 import { usePageRefresh } from "../hooks/usePageRefresh";
 import { FEATURE_TTL } from "../lib/portalSchedule";
@@ -32,13 +32,25 @@ interface GradesLatest {
   rows: Row[];
 }
 
+// An empty SGPA result (including JUET's known 500) enables the grade
+// card on first load. On refresh keep published data and its timestamp.
+function keepPublished<T>(key: string | undefined, data: T, rows: (value: T) => unknown[]) {
+  if (!rows(data).length) {
+    const saved = getCached<T>(key).data;
+    if (saved && rows(saved).length) throw new Error("JUET returned no records. Showing saved results.");
+  }
+  return data;
+}
+
 export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactNode }) {
   const stale = FEATURE_TTL.marks;
+  const latestKey = sessionCacheKey("marks.cgpa.latest", session);
   const lov = useFeature<SgpaLatest>({
-    run: () => features.getSgpaLatest(client, session),
+    run: async () => keepPublished<SgpaLatest>(latestKey,
+      await features.getSgpaLatest(client, session), data => toTerms(data.semesters)),
     deps: [session],
     enabled: true,
-    cacheKey: sessionCacheKey("marks.cgpa.latest", session),
+    cacheKey: latestKey,
     staleTimeMs: stale,
   });
   const actualTerms = useMemo(() => toTerms(lov.data?.semesters), [lov.data]);
@@ -53,24 +65,26 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
   const detailSty = isActualSelected ? selected : latestActual?.sty ?? null;
 
   const readDetail = hasTerms && detailSty != null && !!studentid;
+  const detailKey = hasTerms && detailSty != null ? sessionCacheKey("marks.cgpa.detail", session, detailSty) : undefined;
   const detail = useFeature<unknown>({
-    run: () => features.getSgpaDetail(client, session, { studentid, stynumber: detailSty }),
+    run: async () => keepPublished(detailKey,
+      await features.getSgpaDetail(client, session, { studentid, stynumber: detailSty }),
+      data => toCourses(detailRows(data))),
     deps: [session, detailSty, studentid],
     enabled: readDetail,
-    cacheKey:
-      hasTerms && detailSty != null
-        ? sessionCacheKey("marks.cgpa.detail", session, detailSty)
-        : undefined,
+    cacheKey: detailKey,
     staleTimeMs: stale,
   });
 
   // Fallback: the grade card endpoint, only when SGPA has nothing.
   const useCard = lov.data != null && !hasTerms && !lov.error;
+  const cardKey = sessionCacheKey("marks.grades.latest", session);
   const card = useFeature<GradesLatest>({
-    run: () => features.getGradesLatest(client, session),
+    run: async () => keepPublished<GradesLatest>(cardKey,
+      await features.getGradesLatest(client, session), data => toCourses(data.rows)),
     deps: [session],
     enabled: useCard,
-    cacheKey: sessionCacheKey("marks.grades.latest", session),
+    cacheKey: cardKey,
     staleTimeMs: stale,
   });
   const defaultRegId = card.data?.registrationid ?? card.data?.semesters?.[0]?.registrationid;
@@ -82,16 +96,17 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
   );
   const isDefaultReg = regId === String(defaultRegId);
   const readCardDetail = useCard && reg !== null && !isDefaultReg && Boolean(card.data?.info);
+  const cardDetailKey = regId ? sessionCacheKey("marks.grades.detail", session, regId) : undefined;
   const cardDetail = useFeature<Row[]>({
-    run: () =>
-      features.getGradeCard(client, session, {
+    run: async () => keepPublished<Row[]>(cardDetailKey,
+      await features.getGradeCard(client, session, {
         registrationid: reg?.registrationid,
         branchid: card.data?.info?.branchid,
         programid: card.data?.info?.programid,
-      }),
+      }), toCourses),
     deps: [session, regId, card.data?.info?.branchid, card.data?.info?.programid],
     enabled: readCardDetail,
-    cacheKey: regId ? sessionCacheKey("marks.grades.detail", session, regId) : undefined,
+    cacheKey: cardDetailKey,
     staleTimeMs: stale,
   });
 

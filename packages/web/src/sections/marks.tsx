@@ -112,7 +112,12 @@ function MarksPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactN
     run: async (signal) => {
       const latest = await features.getMarksLatest(client, session, {
         ...latestRead.start(latestKey, signal),
-        onSemesters: (sems) => setDiscovered({ key: latestKey, semesters: sems }),
+        onSemesters: (sems) => {
+          if (!sems.length && getCached<MarksLatest>(latestKey).data?.semesters.length) {
+            throw new Error("JUET returned no semesters. Showing saved results.");
+          }
+          setDiscovered({ key: latestKey, semesters: sems });
+        },
       });
       const previous = getCached<MarksLatest>(latestKey).data;
       const id = registration(latest);

@@ -270,3 +270,14 @@ test("expanded marks fit narrow screens and desktop in both themes", async ({ pa
     }
   }
 });
+
+test("an empty semester refresh keeps saved marks and the semester picker", async ({ page }) => {
+  await setup(page);
+  await page.route("**/api/studentcommonsontroller/getsemestercode-exammarks", route =>
+    route.fulfill({ json: { response: { semestercode: [] } } }));
+  await page.getByRole("button", { name: "Refresh marks" }).click();
+  await expect(page.getByRole("alert")).toContainText("saved results");
+  await expect(page.locator(".score-card")).toHaveCount(6);
+  await page.getByRole("combobox", { name: "Select semester" }).selectOption("past");
+  await expect(course(page, "CS109").locator(".score-header .score-value")).toHaveText("25/40");
+});

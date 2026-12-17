@@ -45,10 +45,13 @@ export interface CourseGrade {
 }
 
 const STY_KEYS = ["stynumber", "semester", "stynumberdesc"];
-const SGPA_KEYS = ["sgpa", "sgpapoints"];
-const CGPA_KEYS = ["cgpa", "cgpapoints"];
-const TERM_CREDIT_KEYS = ["earnedcredit", "totalearnedcredit", "totalcoursecredit", "registeredcredit"];
-const TERM_POINT_KEYS = ["sgpapoints", "pointssecured", "points"];
+const TERM_CREDIT_KEYS = ["totalcoursecredit", "earnedcredit", "totalearnedcredit", "registeredcredit"];
+
+// Older responses sometimes put the GPA itself in the points field.
+function gpa(value: unknown): number | null {
+  const n = toNumber(value);
+  return n != null && n >= 0 && n <= 10 ? n : null;
+}
 
 function computeTermPoints(sgpa: number | null, credits: number | null): number | null {
   if (sgpa == null || credits == null) return null;
@@ -59,18 +62,15 @@ function computeTermPoints(sgpa: number | null, credits: number | null): number 
 export function toTerms(rows: Row[] | null | undefined): Term[] {
   return (rows ?? [])
     .map((raw) => {
-      const sgpa = toNumber(pick(raw, SGPA_KEYS));
-      const cgpa = toNumber(pick(raw, CGPA_KEYS));
+      const published = gpa(raw?.sgpa);
+      const sgpa = published ?? gpa(raw?.sgpapoints);
+      const cgpa = gpa(raw?.cgpa) ?? gpa(raw?.cgpapoints);
       const credits = toNumber(pick(raw, TERM_CREDIT_KEYS));
-      const hasExplicitSgpa = toNumber(raw?.sgpa) != null;
-      const rawPoints = toNumber(
-        pick(raw, hasExplicitSgpa ? TERM_POINT_KEYS : ["pointssecured", "points"]),
-      );
-      const fallbackSgpaPoints =
-        !hasExplicitSgpa && rawPoints == null ? toNumber(raw?.sgpapoints) : null;
-      const pickedPoints =
-        rawPoints ?? (fallbackSgpaPoints != null && fallbackSgpaPoints > 10 ? fallbackSgpaPoints : null);
-      const points = pickedPoints ?? computeTermPoints(sgpa, credits);
+      const legacyPoints = toNumber(raw?.sgpapoints);
+      const points = toNumber(raw?.totalpointsecuredsgpa) ??
+        (published != null ? legacyPoints : null) ??
+        toNumber(pick(raw, ["pointssecured", "points"])) ??
+        (legacyPoints != null && legacyPoints > 10 ? legacyPoints : computeTermPoints(sgpa, credits));
       return {
         sty: toNumber(pick(raw, STY_KEYS)) ?? NaN,
         sgpa,
@@ -87,9 +87,9 @@ export function toTerms(rows: Row[] | null | undefined): Term[] {
 const CODE_KEYS = ["subjectcode", "subjectno"];
 const NAME_KEYS = ["subjectdesc", "subjectname", "subject"];
 const GRADE_KEYS = ["grade", "gradeawarded", "gradecode"];
-const CREDIT_KEYS = ["coursecreditpoint", "coursecredit", "coursecreditpoints", "credits", "credit", "earnedcredit"];
+const CREDIT_KEYS = ["course_credits", "coursecreditpoint", "coursecredit", "coursecreditpoints", "credits", "credit"];
 const GP_KEYS = ["gradepoint", "gradepoints"];
-const POINT_KEYS = ["sgpapoints", "sgpapoint", "pointssecured", "points"];
+const POINT_KEYS = ["sgpapoint", "sgpapoints", "pointssecured", "points"];
 
 /** Normalise grade-card / semester-detail subject rows. */
 export function toCourses(rows: Row[] | null | undefined): CourseGrade[] {
@@ -97,10 +97,13 @@ export function toCourses(rows: Row[] | null | undefined): CourseGrade[] {
     .filter((r) => r && typeof r === "object")
     .map((r) => {
       const grade = String(pick(r, GRADE_KEYS) ?? "—").trim();
-      const credits = toNumber(pick(r, CREDIT_KEYS));
+      const failFlag = String(pick(r, ["fail", "failflag", "isfail"]) ?? "").toUpperCase();
+      const fail = failFlag === "Y" || /^(F|FAIL|FAILED)$/i.test(String(r.passfail ?? "").trim()) || isFail(grade);
+      const earned = toNumber(pick(r, ["earned_credit", "earnedcredit"]));
+      // A failed paper with no earned credit is not necessarily a zero-credit course.
+      const credits = toNumber(pick(r, CREDIT_KEYS)) ?? (fail && earned === 0 ? null : earned);
       const gradePoint = toNumber(pick(r, GP_KEYS));
       const points = toNumber(pick(r, POINT_KEYS)) ?? (gradePoint != null && credits != null ? gradePoint * credits : null);
-      const failFlag = String(pick(r, ["fail", "failflag", "isfail"]) ?? "").toUpperCase();
       return {
         code: String(pick(r, CODE_KEYS) ?? ""),
         name: String(pick(r, NAME_KEYS) ?? ""),
@@ -110,7 +113,7 @@ export function toCourses(rows: Row[] | null | undefined): CourseGrade[] {
         points,
         maxPoints: credits != null ? credits * 10 : null,
         minor: String(r.minorsubject ?? "").toUpperCase() === "Y",
-        fail: failFlag === "Y" || isFail(grade),
+        fail,
       };
     })
     .filter((c) => c.code || c.name);

@@ -3,6 +3,14 @@ import assert from "node:assert/strict";
 import { getMarksSemesters, getMarks, getMarksLatest, getGradesLatest } from "../src/features.js";
 
 describe("results", () => {
+  it("keeps a zero mark without an event when other entries are malformed", async () => {
+    const valid = { subjectcode: "CS101", obtainedmarks: 0 };
+    const anonymous = { obtainedmarks: 2 };
+    const fake = { post: async () => ({ response: { viewmarksbystudent: [null, {}, { subjectcode: 1 }, valid, anonymous] } }) };
+    const result = await getMarks(fake, {}, { registrationid: "r1" });
+    assert.deepEqual(result.rows, [valid, anonymous]);
+  });
+
   it("getMarksLatest falls back to semesters[1] when upcoming semesters[0] has no rows", async () => {
     const fake = {
       async post(endpoint, payload) {

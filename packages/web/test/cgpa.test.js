@@ -438,3 +438,26 @@ test("pruneForecasts drops S5 forecast once upstream publishes S5", () => {
   assert.equal(projected[4].sgpa, 8.4);
   assert.equal(projected[4].cgpa, 8.01);
 });
+
+test("use course credits and semester points, including failed courses", () => {
+  const terms = toTerms([{ stynumber: 1, totalcoursecredit: 20, totalearnedcredit: 16,
+    sgpa: 7.01, cgpa: 6.5, totalpointsecuredsgpa: 140.25, totalpointsecuredcgpa: 130 }]);
+  assert.equal(terms[0].points, 140.25);
+  assert.equal(terms[0].credits, 20);
+  assert.equal(terms[0].cgpa, 6.5);
+  const [legacy] = toTerms([{ stynumber: 2, sgpapoints: 160, cgpapoints: 290 }]);
+  assert.equal(legacy.sgpa, null);
+  assert.equal(legacy.cgpa, null);
+  assert.equal(legacy.points, 160);
+  const [failed, audit, fractional] = toCourses([
+    { subjectcode: "X", course_credits: 4, earned_credit: 0, passfail: "Fail", sgpapoint: 0 },
+    { subjectcode: "Y", course_credits: 0 },
+    { subjectcode: "Z", earned_credit: 1.5, sgpapoint: 12 },
+  ]);
+  assert.equal(failed.fail, true);
+  assert.equal(failed.credits, 4);
+  assert.equal(toCourses([{ subjectcode: "F", earned_credit: 0, passfail: "Fail" }])[0].credits, null);
+  assert.equal(audit.credits, 0);
+  assert.equal(fractional.credits, 1.5);
+  assert.equal(totals([failed, audit, fractional]).max, 55);
+});

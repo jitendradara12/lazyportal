@@ -3,7 +3,8 @@ import { test, expect } from "@playwright/test";
 import { mockPortal, SESSION } from "./helpers.js";
 import { fileURLToPath } from "node:url";
 
-for (const readerMode of ["normal browser", "no stream async iterator", "no workers", "no offscreen canvas"]) test(`a fresh login recovers T1 from the report when the API only returns T2: ${readerMode}`, async ({ page }) => {
+const readerModes = ["normal browser", "null marks list", "no stream async iterator", "no workers", "no offscreen canvas"];
+for (const readerMode of readerModes) test(`a fresh login recovers missing marks from the report: ${readerMode}`, async ({ page }) => {
   await page.addInitScript((mode) => {
     if (mode === "no stream async iterator") delete ReadableStream.prototype[Symbol.asyncIterator];
     if (mode === "no workers") {
@@ -19,7 +20,7 @@ for (const readerMode of ["normal browser", "no stream async iterator", "no work
     json: { response: { semestercode: semesters } },
   }));
   await page.route("**/api/studentsexamview/getstudent-exammarks", (route) => route.fulfill({
-    json: { response: { viewmarksbystudent: [
+    json: { response: { viewmarksbystudent: readerMode === "null marks list" ? null : [
       { subjectcode: "CS303", subjectdesc: "ARTIFICIAL INTELLIGENCE", eventcode: "TEST-2", obtainedmarks: 13, fullmarks: 25 },
     ] } },
   }));
