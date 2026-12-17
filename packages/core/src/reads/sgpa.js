@@ -13,7 +13,7 @@ async function catchSgpa500(run, fallback) {
 /** SGPA/CGPA student info. Encrypted {instituteid} -> response.studentInfo[0]. */
 export function getSgpaStudentInfo(client, session) {
   return catchSgpa500(async () => {
-    const body = await client.post(featurePostEndpoints.more.sgpaInfo, {
+    const body = await client.post(featurePostEndpoints.cgpa.sgpaInfo, {
       instituteid: session.instituteid,
     });
     return asArray(body.response?.studentInfo)[0] ?? null;
@@ -23,7 +23,7 @@ export function getSgpaStudentInfo(client, session) {
 /** SGPA/CGPA current semester. Encrypted {instituteid, studentid, name, enrollmentno}. */
 export function getSgpaCurrentSem(client, session, { studentid, name, enrollmentno }) {
   return catchSgpa500(async () => {
-    const body = await client.post(featurePostEndpoints.more.sgpaCurrent, {
+    const body = await client.post(featurePostEndpoints.cgpa.sgpaCurrent, {
       instituteid: session.instituteid,
       studentid,
       name,
@@ -46,7 +46,7 @@ function isSgpa500(err) {
 /** SGPA/CGPA semester list (credit-wise rows with sgpa/cgpa). Encrypted {instituteid, studentid, stynumber}. */
 export function getSgpaSemesters(client, session, { studentid, stynumber }) {
   return catchSgpa500(async () => {
-    const body = await client.post(featurePostEndpoints.more.sgpaSemesters, {
+    const body = await client.post(featurePostEndpoints.cgpa.sgpaSemesters, {
       instituteid: session.instituteid,
       studentid,
       stynumber,
@@ -57,7 +57,7 @@ export function getSgpaSemesters(client, session, { studentid, stynumber }) {
 
 /** SGPA/CGPA semester detail (subject rows). Encrypted {instituteid, studentid, stynumber}. Returns response as-is. */
 export async function getSgpaDetail(client, session, { studentid, stynumber }) {
-  const body = await client.post(featurePostEndpoints.more.sgpaDetail, {
+  const body = await client.post(featurePostEndpoints.cgpa.sgpaDetail, {
     instituteid: session.instituteid,
     studentid,
     stynumber,

@@ -4,7 +4,7 @@ import { client } from "../lib/portal";
 import { getCached, useFeature, sessionCacheKey } from "../hooks/useFeature";
 import { useSemester } from "../hooks/useSemester";
 import { usePageRefresh } from "../hooks/usePageRefresh";
-import { FEATURE_TTL } from "../lib/portalSchedule";
+import { FEATURE_TTL, isCurrentPortalDay } from "../lib/portalSchedule";
 import { detailRows, formatCredits, formatGpa, toCourses, toTerms } from "../lib/cgpa";
 import { SectionError, ListSkeleton, formatSemester } from "../components/DataViews";
 import { TopBar, SemesterPicker } from "../components/AppBar";
@@ -51,7 +51,10 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
     deps: [session],
     enabled: true,
     cacheKey: latestKey,
-    staleTimeMs: stale,
+    // Empty includes JUET's temporary SGPA 500 fallback. Recheck on the
+    // next portal day the student opens CGPA, never on a timer.
+    isFresh: updatedAt => isCurrentPortalDay(updatedAt) ||
+      !!toTerms(getCached<SgpaLatest>(latestKey).data?.semesters).length,
   });
   const actualTerms = useMemo(() => toTerms(lov.data?.semesters), [lov.data]);
   const hasTerms = actualTerms.length > 0;
@@ -116,24 +119,27 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
     [isDefaultReg, card.data, cardDetail.data],
   );
   const cardSemesters = card.data?.semesters ?? [];
+  const showCard = !hasTerms && cardCourses.length > 0;
 
   const loadingLov = lov.data == null && !lov.error;
   const loadingCard = useCard && card.data == null && !card.error;
   const reads = [lov, detail, card, cardDetail];
   const busy = reads.some(read => read.loading || read.refreshing);
-  const refreshAll = () => Promise.allSettled([
+  // A release notification concerns the latest grades. Only a manual
+  // refresh should also reread an older semester the student is viewing.
+  const refresh = (manual: boolean) => Promise.allSettled([
     lov.refresh(),
-    ...(readDetail ? [detail.refresh()] : []),
-    ...(useCard ? [card.refresh()] : []),
-    ...(readCardDetail ? [cardDetail.refresh()] : []),
+    ...(readDetail && (manual || detailSty === latestActual?.sty) ? [detail.refresh()] : []),
+    ...(useCard ? [manual && readCardDetail ? cardDetail.refresh() : card.refresh()] : []),
   ]);
-  const pageRefresh = usePageRefresh("marks", session, busy, refreshAll);
-  useTabRefresh("cgpa", () => { void refreshAll(); });
+  const pageRefresh = usePageRefresh("cgpa", session, busy, () => refresh(true));
+  useTabRefresh("cgpa", () => { void refresh(false); });
 
   const isPortalEmpty =
-    useCard && card.data != null && !card.error && !cardDetail.loading && cardCourses.length === 0;
+    useCard && card.data != null && !card.error && !cardDetail.error && !cardDetail.loading &&
+    !card.data.rows.length && cardCourses.length === 0;
 
-  const subtitle = useCard && cardCourses.length > 0 && reg
+  const subtitle = showCard && reg
     ? formatSemester(reg.registrationcode)
     : undefined;
 
@@ -143,7 +149,7 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
       <div className="page-body cgpa-page">
         <div className="page-toolbar">
           {modeToggle}
-          {useCard && cardSemesters.length > 1 && cardCourses.length > 0 && (
+          {!hasTerms && !!card.data?.info && cardSemesters.length > 1 && (
             <SemesterPicker semesters={cardSemesters} value={regId} onChange={setRegId} disabled={cardDetail.loading} format={formatSemester} />
           )}
         </div>
@@ -210,7 +216,7 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
                 </div>
                 {detail.loading && courses.length === 0 && <ListSkeleton rows={3} variant="inline" label="Loading subjects…" />}
                 {courses.length > 0 && <PaperTable caption={`Semester ${selected} grades`} courses={courses} />}
-                {detail.error && courses.length === 0 && (
+                {detail.error && !lov.error && (
                   <SectionError label={`Semester ${selected} subjects`} error={detail.error} retry={detail.retry} />
                 )}
                 {detail.data != null && !detail.loading && !detail.error && courses.length === 0 && (
@@ -235,7 +241,10 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
 
         {useCard && card.error && <SectionError label="Grade card" error={card.error} retry={card.retry} />}
         {useCard && cardDetail.error && <SectionError label="Grade card" error={cardDetail.error} retry={cardDetail.retry} />}
-        {useCard && cardCourses.length > 0 && (
+        {readCardDetail && !!card.data?.rows.length && !cardDetail.loading && !cardDetail.error && !showCard && (
+          <p className="muted page-note">No grades published for this semester.</p>
+        )}
+        {showCard && (
           <section className="cgpa-term">
             <div className="cgpa-term-head">
               <h2>{formatSemester(reg?.registrationcode) || "Grade card"}</h2>

@@ -301,7 +301,7 @@ function matchesPercentage({ total, present }: Counts, value: unknown) {
 // practicals to L/T when the overall counts or percentage distinguish them.
 function combinedCounts(row: Record<string, unknown>, { L, T, P }: Components) {
   const lt = { total: (L?.total ?? 0) + (T?.total ?? 0), present: (L?.present ?? 0) + (T?.present ?? 0) };
-  if (!P?.total) return { ...lt, includesPractical: false };
+  if (!P?.total) return { ...lt, includesPractical: false, ambiguous: false };
   const all = { total: lt.total + P.total, present: lt.present + P.present };
   const [total, present] = overviewCounts(row);
   const percentage = row.LTpercantage ?? row.LTpercentage;
@@ -311,8 +311,13 @@ function combinedCounts(row: Record<string, unknown>, { L, T, P }: Components) {
     }
     return matchesPercentage(counts, percentage);
   };
-  const includesPractical = !lt.total || (matches(all) && !matches(lt));
-  return { ...(includesPractical ? all : lt), includesPractical };
+  const withPractical = matches(all);
+  const withoutPractical = matches(lt);
+  const includesPractical = !lt.total || (withPractical && !withoutPractical);
+  return {
+    ...(includesPractical ? all : lt), includesPractical,
+    ambiguous: lt.total > 0 && withPractical === withoutPractical,
+  };
 }
 
 /** True/false means agreement/disagreement; null means the overview cannot verify the history. */
@@ -401,12 +406,23 @@ export function combinedAttendance(
   // Never splice the numerator of a component into a different summary.
   const parts = combinedCounts(r, overview);
   const summary = total != null && present != null && present <= total
-    ? { total, present, includesPractical: parts.includesPractical }
+    ? { total, present, includesPractical: parts.includesPractical, ambiguous: false }
     : incompleteCounts ? null : parts;
   const logs = combinedCounts(r, history);
   const saved = preferOverviewPercentage && logs.total > 0;
   const useHistory = complete && logs.total > 0 && logs.total >= (summary?.total ?? 0);
   const counts = saved || useHistory ? logs : summary;
+  // 8/10 lectures and 8/10 practicals both give 80%, as does 16/20.
+  // Without a denominator, keep the log and percentage but withhold advice.
+  if (counts?.ambiguous) {
+    const value = total != null && present != null && total > 0 && present <= total
+      ? present / total * 100 : pct(r.LTpercantage ?? r.LTpercentage);
+    return {
+      pct: value === null ? "—" : `${value.toFixed(1)}%`, pctNum: value,
+      isShort: value !== null && value < 70, colorClass: getColorClass(value),
+      totalClasses: 0, totalPresent: 0, hasHeldClasses: true, includesPractical: false,
+    };
+  }
   if (counts && counts.total > 0) {
     const val = (counts.present / counts.total) * 100;
     const result = {
@@ -416,9 +432,13 @@ export function combinedAttendance(
     };
     if (!saved) return result;
     const fresh = combinedAttendance(r);
-    return fresh.pctNum === null && !hasExplicitOverviewPercentage(r) ? result : {
+    const mismatch = subjectDetailMatchesOverview(r, detail) === false;
+    if (fresh.pctNum === null && !hasExplicitOverviewPercentage(r) && total !== 0) {
+      return { ...result, countsMismatch: mismatch };
+    }
+    return {
       ...result, pct: fresh.pct, pctNum: fresh.pctNum, isShort: fresh.isShort, colorClass: fresh.colorClass,
-      countsMismatch: fresh.pct !== result.pct || (fresh.hasHeldClasses && fresh.totalClasses !== result.totalClasses),
+      countsMismatch: mismatch || fresh.pct !== result.pct || (fresh.hasHeldClasses && fresh.totalClasses !== result.totalClasses),
     };
   }
 

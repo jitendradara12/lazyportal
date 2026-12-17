@@ -557,7 +557,13 @@ test("mixed subjects use the same denominator for history validation, display an
   const detail = { L: history(8, 10), P: history(0, 2) };
   const row = { Lsubjectcomponentid: "l", Psubjectcomponentid: "p", Lpercentage: 80, Ppercentage: 0 };
   const samePct = { L: history(8, 10), P: history(8, 10) };
-  const withTotal = { ...row, Ppercentage: 80, LTpercantage: 80, totalclass: 20 };
+  const tied = { ...row, Ppercentage: 80, LTpercantage: 80 };
+  const uncertain = combinedAttendance(tied, samePct);
+  assert.equal(uncertain.pctNum, 80);
+  assert.equal(uncertain.hasHeldClasses, true);
+  assert.equal(uncertain.totalClasses, 0);
+  assert.equal(computeBunkMargin(uncertain.totalPresent, uncertain.totalClasses).type, "none");
+  const withTotal = { ...tied, totalclass: 20 };
   assert.equal(subjectDetailMatchesOverview(withTotal, samePct), true);
   assert.equal(combinedAttendance(withTotal, samePct).totalClasses, 20);
   for (const [LTpercantage, total, advice] of [[66.7, 12, "Need 2 classes"], [80, 10, "Can bunk 1 class"]]) {
@@ -581,4 +587,17 @@ test("class record periods and invalid summary counts cannot be cached as absenc
     assert.equal(parseClassLogs(L), null);
   }
   assert.equal(parseClassLogs([{ present: "P", attendancestatus: "Previous" }, { present: "A" }]).attended, 1);
+});
+
+test("saved attendance never gives advice from a stale denominator even when percentages tie", () => {
+  const L = history(8, 10);
+  for (const row of [{ totalclass: 20, LTpercantage: 80 }, { Ltotalclass: 20, Lpercentage: 80 }, { totalclass: 0, totalpresent: 0 }]) {
+    const saved = combinedAttendance({ Lsubjectcomponentid: "l", ...row }, { L }, true);
+    assert.equal(saved.countsMismatch, true);
+  }
+  const mixed = combinedAttendance({
+    Lsubjectcomponentid: "l", Psubjectcomponentid: "p", totalclass: 20, totalpresent: 14,
+  }, { L, P: history(8, 10) }, true);
+  assert.equal(mixed.pctNum, 70);
+  assert.equal(mixed.totalClasses, 0);
 });

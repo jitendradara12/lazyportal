@@ -77,7 +77,8 @@ export function SubjectDetailSheet({
   const wronglyAbsentCount = absentIndices.length > 0
     ? Math.min(maxWronglyAbsent, flippedOrder.length)
     : Math.min(actualAbsents, unbackedWronglyAbsent);
-  const isSimulated = attendCount > 0 || bunkCount > 0 || wronglyAbsentCount > 0;
+  const canSimulate = attInfo.totalClasses > 0;
+  const isSimulated = canSimulate && (attendCount > 0 || bunkCount > 0 || wronglyAbsentCount > 0);
 
   const baseSim = simulateAttendance(attInfo.totalPresent, attInfo.totalClasses, 0, 0, target / 100, 99, 0);
   const sim = simulateAttendance(
@@ -187,7 +188,7 @@ export function SubjectDetailSheet({
           </div>
 
           {/* Interactive Target Selector & Actionable Advice in Same Compact Row */}
-          {attInfo.hasHeldClasses && (
+          {canSimulate && (
             <div className="att-target-row">
               <div className="att-advice-slot">
                 {activeMarginText && (
@@ -228,7 +229,7 @@ export function SubjectDetailSheet({
         </div>
 
         {/* Connected What-If Simulator (M3 Expressive sliced cluster) */}
-        {attInfo.hasHeldClasses && (
+        {canSimulate && (
           <WhatIfStepper
             presentCount={attendCount}
             absentCount={bunkCount}
@@ -272,7 +273,7 @@ export function SubjectDetailSheet({
             <CombinedClassLog
               log={combinedLog}
               flippedIndices={flippedIndices}
-              isCalculatorOpen={isCalcOpen}
+              isCalculatorOpen={canSimulate && isCalcOpen}
               canFlipMore={wronglyAbsentCount < maxWronglyAbsent}
               onToggleAbsent={handleToggleAbsentRow}
               isUpdating={isUpdating}

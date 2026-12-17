@@ -75,7 +75,11 @@ test("marks appear before either PDF finishes and stay scoped to the selected se
   await reports.get("current").fulfill({
     contentType: "application/pdf", path: fileURLToPath(new URL("../fixtures/marks-history.pdf", import.meta.url)),
   });
-  await expect.poll(cachedMarks).toHaveLength(1);
+  await expect.poll(cachedMarks).toHaveLength(2);
+  const snapshots = await page.evaluate(() => Object.entries(localStorage)
+    .filter(([key]) => key.startsWith("juet.cache.marks.")).map(([, value]) => JSON.parse(value).data));
+  expect(snapshots.find(row => row.semesters)).toEqual({ semesters, registrationid: "current" });
+  expect(snapshots.filter(row => row.rows)).toHaveLength(1);
   await expect(score).toHaveText("9/25");
   await expect(status).toBeVisible();
   await reports.get("past").fulfill({ status: 503, body: "Unavailable" });
@@ -85,4 +89,26 @@ test("marks appear before either PDF finishes and stay scoped to the selected se
   await picker.selectOption("current");
   await expect(course(page, "CS303").locator(".score-header .score-value")).toHaveText("20/40");
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("a cold marks failure after switching views retains the discovered semesters", async ({ page }) => {
+  await mockPortal(page);
+  await page.addInitScript(session => {
+    localStorage.setItem("juet.portal.session.v1", JSON.stringify(session));
+  }, SESSION);
+  const semesters = [
+    { registrationid: "current", registrationcode: "2026ODDSEM" },
+    { registrationid: "past", registrationcode: "2026EVESEM" },
+  ];
+  await page.route("**/api/studentcommonsontroller/getsemestercode-exammarks", route =>
+    route.fulfill({ json: { response: { semestercode: semesters } } }));
+  let delayed;
+  await page.route("**/api/studentsexamview/getstudent-exammarks", route => { delayed = route; });
+  await page.goto("/#marks");
+  await expect.poll(() => !!delayed).toBe(true);
+  await page.getByRole("radio", { name: "CGPA", exact: true }).click();
+  await page.getByRole("radio", { name: "Marks", exact: true }).click();
+  await delayed.fulfill({ status: 503 });
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("combobox").locator("option")).toHaveCount(2);
 });

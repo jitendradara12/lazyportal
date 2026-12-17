@@ -6,7 +6,7 @@ const semesters = [
   { registrationid: "current", registrationcode: "2026ODDSEM" },
   { registrationid: "past", registrationcode: "2026EVESEM" },
 ];
-const marksRow = { subjectdesc: "Cached subject", obtainedmarks: 8, fullmarks: 10 };
+const marksRow = { subjectcode: "CS101", eventcode: "T1", subjectdesc: "Cached subject", obtainedmarks: 8, fullmarks: 10 };
 
 async function setup(page) {
   await mockPortal(page);
@@ -444,4 +444,138 @@ test("first tap requests class history before the sheet arrives, and cancel keep
   await subject.click();
   await expect(page.getByRole("dialog").getByText("All (1)", { exact: true })).toBeVisible();
   expect(reads).toEqual(["cs"]);
+});
+
+test("Marks and CGPA refresh independently and a switch rejoins the pending PDF", async ({ page }) => {
+  const calls = await setup(page);
+  await navigate(page, "Results");
+  await page.evaluate(session => {
+    const key = ["marks.cgpa.latest", session.username, session.instituteid].map(encodeURIComponent).join(":");
+    const data = { student: null, semesters: [{ stynumber: 1, sgpa: 8, cgpa: 8 }] };
+    localStorage.setItem("juet.cache." + key, JSON.stringify({ data, updatedAt: Date.now() }));
+  }, SESSION);
+  const marks = page.getByRole("radio", { name: "Marks", exact: true });
+  const cgpa = page.getByRole("radio", { name: "CGPA", exact: true });
+  const refreshMarks = page.getByRole("button", { name: "Refresh marks" });
+  const refreshGrades = page.getByRole("button", { name: "Refresh results" });
+  let report, grades, gradeReads = 0, reports = 0;
+  await page.route("**/api/studentsexamview/printstudent-exammarks/**", route => {
+    reports++;
+    report = route;
+  });
+  await page.route("**/api/studentsgpacgpa/loadData", route => {
+    gradeReads++;
+    grades = route;
+  });
+  await refreshMarks.click();
+  await expect.poll(() => reports).toBe(1);
+  await cgpa.click();
+  await refreshGrades.click();
+  await expect.poll(() => gradeReads).toBe(1);
+  await marks.click();
+  await expect(refreshMarks).toBeDisabled();
+  await expect(page.getByText("Updated Subject", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Checking full report/)).toBeVisible();
+  await cgpa.click();
+  await expect(refreshGrades).toBeDisabled();
+  await report.fallback();
+  await expect.poll(() => paths(calls).includes("marks-report")).toBe(true);
+  await expect(refreshGrades).toBeDisabled();
+  await grades.fulfill({ status: 503 });
+  await expect(refreshGrades).toBeEnabled();
+  await refreshGrades.click();
+  await marks.click();
+  await expect(refreshMarks).toBeEnabled();
+  await expect(page.getByText("Updated Subject", { exact: true })).toBeVisible();
+  expect(reports).toBe(1);
+  expect(gradeReads).toBe(1);
+  expect(paths(calls)).toEqual(["getsemestercode-exammarks", "getstudent-exammarks", "marks-report"]);
+});
+
+test("a marks alert refreshes the latest report without rereading the past semester", async ({ page }) => {
+  const calls = await setup(page);
+  await navigate(page, "Results");
+  const picker = page.getByRole("combobox", { name: "Select semester" });
+  await picker.selectOption("past");
+  await expect(page.getByText("Past Subject", { exact: true })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("juet:refresh-tab", { detail: { key: "marks" } })));
+  await expect.poll(() => paths(calls)).toContain("marks-report");
+  await expect(page.getByRole("button", { name: "Refresh marks" })).toBeEnabled();
+  expect(paths(calls)).toEqual(["getsemestercode-exammarks", "getstudent-exammarks", "marks-report"]);
+  await expect(picker).toHaveValue("past");
+  await picker.selectOption("current");
+  await expect(page.getByText("Updated Subject", { exact: true })).toBeVisible();
+});
+
+test("new attendance registration discovers semesters without a report or reverting newer saved marks", async ({ page }) => {
+  const calls = await setup(page);
+  const next = { registrationid: "new", registrationcode: "2027EVESEM" };
+  await page.evaluate(({ session, next }) => {
+    const key = feature => "juet.cache." + [feature, session.username, session.instituteid].map(encodeURIComponent).join(":");
+    const attendance = JSON.parse(localStorage.getItem(key("att.initial")));
+    attendance.data.registrationid = next.registrationid;
+    attendance.data.semesters.unshift(next);
+    localStorage.setItem(key("att.initial"), JSON.stringify(attendance));
+    const latest = JSON.parse(localStorage.getItem(key("marks.latest")));
+    const data = { historyRecovered: true, rows: [{ ...latest.data.rows[0], obtainedmarks: 10 }] };
+    localStorage.setItem(key("marks.detail") + ":current", JSON.stringify({ data, updatedAt: Date.now() - 1000 }));
+  }, { session: SESSION, next });
+  let listReads = 0;
+  await page.route("**/api/studentcommonsontroller/getsemestercode-exammarks", route => {
+    listReads++;
+    return route.fulfill({ json: { response: { semestercode: [next, ...semesters] } } });
+  });
+  await navigate(page, "Results");
+  await expect(page.getByRole("combobox").locator("option")).toHaveCount(3);
+  await expect(page.locator(".score-header .score-value")).toHaveText("10/10");
+  await page.reload();
+  await expect(page.locator(".score-header .score-value")).toHaveText("10/10");
+  expect(listReads).toBe(1);
+  expect(calls).toEqual([]);
+});
+
+test("failed scores keep an expanded semester list, saved rows and a retry on return", async ({ page }) => {
+  const calls = await setup(page);
+  await page.evaluate(session => {
+    const key = "juet.cache." + ["marks.latest", session.username, session.instituteid].map(encodeURIComponent).join(":");
+    const old = JSON.parse(localStorage.getItem(key));
+    old.data.semesters = old.data.semesters.slice(1);
+    localStorage.setItem(key, JSON.stringify(old));
+  }, SESSION);
+  await page.route("**/api/studentsexamview/getstudent-exammarks", route => route.fulfill({ status: 503 }), { times: 1 });
+  await navigate(page, "Results");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("combobox").locator("option")).toHaveCount(2);
+  await expect(page.getByRole("combobox")).toHaveValue("past");
+  await expect(page.locator(".score-header .score-value")).toHaveText("8/10");
+  await page.getByRole("radio", { name: "CGPA", exact: true }).click();
+  await page.getByRole("radio", { name: "Marks", exact: true }).click();
+  await expect.poll(() => paths(calls)).toContain("marks-report");
+  await expect(page.getByRole("button", { name: "Refresh marks" })).toBeEnabled();
+  await page.getByRole("combobox").selectOption("current");
+  await expect(page.getByText("Updated Subject", { exact: true })).toBeVisible();
+  expect(paths(calls).filter(path => path === "getsemestercode-exammarks")).toHaveLength(2);
+});
+
+for (const initial of ["current", "past"]) test(`an empty future semester is rechecked at term start from ${initial}`, async ({ page }) => {
+  const calls = await setup(page);
+  await page.clock.setFixedTime(new Date("2026-07-10T08:00:00Z"));
+  await page.evaluate(({ session, initial }) => {
+    const key = feature => "juet.cache." + [feature, session.username, session.instituteid].map(encodeURIComponent).join(":");
+    const index = JSON.parse(localStorage.getItem(key("marks.latest")));
+    index.data.registrationid = initial;
+    delete index.data.rows;
+    localStorage.setItem(key("marks.latest"), JSON.stringify(index));
+    localStorage.setItem(key("marks.detail") + ":current", JSON.stringify({
+      data: { rows: [], historyRecovered: true }, updatedAt: Date.parse("2026-06-15T08:00:00Z"),
+    }));
+  }, { session: SESSION, initial });
+  await navigate(page, "Results");
+  const picker = page.getByRole("combobox");
+  await expect(picker).toHaveValue(initial);
+  if (initial === "past") await picker.selectOption("current");
+  await expect(page.getByText("Updated Subject", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refresh marks" })).toBeEnabled();
+  const list = initial === "current" ? ["getsemestercode-exammarks"] : [];
+  expect(paths(calls)).toEqual([...list, "getstudent-exammarks", "marks-report"]);
 });

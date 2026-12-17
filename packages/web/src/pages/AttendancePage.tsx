@@ -201,7 +201,7 @@ const SubjectRow = memo(function SubjectRow({ subject, queued, target, isSyncing
                 </span>
               )}
             </>
-          ) : hasPercentage || !isSubjectDetailComplete(row, subject.entry.data) ? (
+          ) : hasPercentage || attInfo.hasHeldClasses || !isSubjectDetailComplete(row, subject.entry.data) ? (
             isSyncing ? "Loading classes…" : (badge ? <span className="att-code">{badge}</span> : "Tap for history")
           ) : (
             "No attendance recorded"
