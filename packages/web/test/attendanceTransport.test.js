@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   act, createElement, AttendancePage, useSession,
-  client, store, transport, deferred,
+  client, store, transport, deferred, sessionCacheKey, setCached,
   makeSession, seedOverview, logs, mount, flush,
   browser,
 } from "./fixtures/attendanceApp.js";
@@ -93,8 +93,13 @@ test("7. Proxy mode skips background detail sync on mount, resume, and manual re
     { subjectid: "s0", subjectcode: "Algorithms(CS401)", Lsubjectcomponentid: "l0", Lpercentage: 90 },
     { subjectid: "s1", subjectcode: "Compilers(CS402)", Lsubjectcomponentid: "l1", Lpercentage: 85 },
   ];
-  seedOverview(session, rows);
-
+  const semesters = seedOverview(session, rows);
+  setCached(sessionCacheKey("att.lov", session), { semesters });
+  let registrationCalls = 0;
+  client.postRaw = async () => {
+    registrationCalls++;
+    return { response: { semlist: semesters } };
+  };
   let overviewCalls = 0;
   const detailCalls = [];
   client.post = async (endpoint, payload) => {
@@ -133,6 +138,7 @@ test("7. Proxy mode skips background detail sync on mount, resume, and manual re
       refreshBtn.click();
     });
     await flush();
+    assert.equal(registrationCalls, 0, "reuse the warm registration list");
     assert.equal(overviewCalls, 1, "manual refresh should refresh the overview once");
     assert.deepEqual(detailCalls, [], "manual refresh in proxy mode must not fan out subject detail reads");
 

@@ -392,15 +392,18 @@ export function createClient({
       return new Uint8Array(await res.arrayBuffer());
     }
     const text = await res.text();
-    if (!text) {
-      // Official backend returns 200+empty when LocalName missing/decrypt fails.
-      throw toPortalError(null, res.status);
-    }
     let body;
     try {
       body = JSON.parse(text);
     } catch {
-      throw toPortalError(null, res.status);
+      // Keep the HTTP error mapping below for non-JSON error pages.
+    }
+    if (body == null) {
+      if (!res.ok) throw toPortalError(null, res.status);
+      // Retrying other registrations cannot repair an unreadable response.
+      throw new PortalError(`Invalid portal response (HTTP ${res.status}). Please retry.`, {
+        code: "INVALID_RESPONSE", status: res.status,
+      });
     }
     if (body?.status?.responseStatus === "Failure") {
       const error = toPortalError(body, res.status);

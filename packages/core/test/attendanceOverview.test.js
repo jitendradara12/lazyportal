@@ -1,8 +1,25 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { createClient } from "../src/client.js";
 import { getAttendance, isFutureSemester } from "../src/features.js";
 
 describe("attendanceOverview", () => {
+  it("a malformed HTTP 200 stops after one overview request, even with two cached terms", async () => {
+    const lov = { semesters: [{ registrationid: "current" }, { registrationid: "previous" }] };
+    for (const body of ["", "<html>Maintenance</html>", "null"]) {
+      let calls = 0;
+      const client = createClient({
+        baseUrl: "https://example.test",
+        fetchImpl: async () => {
+          calls++;
+          return new Response(calls === 2 ? JSON.stringify({ response: { semlist: lov.semesters } }) : body);
+        },
+      });
+      await assert.rejects(getAttendance(client, {}, lov), { code: "INVALID_RESPONSE", status: 200 });
+      assert.equal(calls, 1);
+    }
+  });
+
   it("getAttendance chains LOV default semester into detail", async () => {
     const calls = [];
     const fake = {
