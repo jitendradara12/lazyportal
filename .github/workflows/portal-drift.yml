@@ -1,8 +1,7 @@
 name: Portal drift probe
 on:
   schedule:
-    # Daily tripwire: JUET redeploys silently and our crypto/endpoints assume
-    # exact bundle contents. Any marker vanishing means "they rotated" — go red.
+    # Review missing references after JUET redeploys or splits its bundle.
     - cron: "17 2 * * *"
   workflow_dispatch:
 
@@ -19,16 +18,14 @@ jobs:
         run: |
           set -euo pipefail
           CA_BUNDLE=$(mktemp)
-          trap 'rm -f "$CA_BUNDLE"' EXIT
+          JS=$(mktemp)
+          trap 'rm -f "$CA_BUNDLE" "$JS"' EXIT
           cat /etc/ssl/certs/ca-certificates.crt shared/portal-intermediate.pem > "$CA_BUNDLE"
           HTML=$(curl -fsSL --cacert "$CA_BUNDLE" --max-time 30 https://studentportal.juet.ac.in/studentportal/)
           MAIN=$(printf '%s' "$HTML" | grep -oE 'main\.[A-Za-z0-9]+\.js' | head -n 1)
           test -n "$MAIN"
           echo "bundle: $MAIN"
-          JS=$(curl -fsSL --cacert "$CA_BUNDLE" --max-time 60 "https://studentportal.juet.ac.in/studentportal/$MAIN")
-          for marker in generatewebtoken pretoken-check dcek9wb8frty1pnm StudentPortalAPI GetNavigation; do
-            printf '%s' "$JS" | grep -q "$marker" || { echo "missing marker: $marker"; exit 1; }
-          done
-          echo "markers ok"
+          curl -fsSL --cacert "$CA_BUNDLE" --max-time 60 "https://studentportal.juet.ac.in/studentportal/$MAIN" -o "$JS"
+          node scripts/check-studentportal.mjs "$JS"
           curl -fsSL --cacert "$CA_BUNDLE" --max-time 30 https://studentportal.juet.ac.in/StudentPortalAPI/token/getcaptcha \
             | python3 -c "import json,sys; c=json.load(sys.stdin)['response']['captcha']; assert c['hidden'] and c['image']; print('captcha shape ok')"
