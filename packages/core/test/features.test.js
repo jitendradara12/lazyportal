@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { getMarksSemesters, getMarks, getExamSemesters, getExamEvents, getExamSchedule, getGradeRegistrations, getGradeCard, getFacultyRegistrations, getFaculties } from "../src/features.js";
 
 describe("features", () => {
-  it("getExamSemesters posts encrypted clientid+instituteid", async () => {
+  it("getExamSemesters posts clientid+instituteid", async () => {
     let seen;
     const fake = {
       async post(endpoint, payload) {
@@ -66,7 +66,7 @@ describe("features", () => {
     const fake = {
       async post(endpoint, payload) {
         calls.push(endpoint);
-        return { response: { studentattendancelist: [] } };
+        return { response: { studentattendancelist: [], studentinfo: {}, registrations: [], gradecard: [] } };
       },
       async postRaw(endpoint) {
         calls.push(endpoint);
@@ -94,7 +94,7 @@ describe("features", () => {
     ]) assert.ok(calls.includes(e), e);
   });
 
-  it("normalizes unexpected non-array shapes to arrays across exam, marks, grades, and faculty reads", async () => {
+  it("rejects incomplete results before caching across exam, marks, grades, and faculty reads", async () => {
     const fake = {
       async post() {
         return {
@@ -111,16 +111,10 @@ describe("features", () => {
       },
     };
     const session = { clientid: "c1", instituteid: "i1", companyid: "co1" };
-    assert.deepEqual(await getExamSemesters(fake, session), []);
-    assert.deepEqual(await getExamEvents(fake, session, { registrationid: "r1" }), []);
-    assert.deepEqual(await getExamSchedule(fake, session, { registrationid: "r1", exameventid: "e1" }), []);
-    assert.deepEqual(await getMarksSemesters(fake, session), []);
-    assert.deepEqual((await getMarks(fake, session, { registrationid: "r1", registrationcode: "c1" })).rows, []);
-    assert.deepEqual(await getGradeRegistrations(fake, session), []);
-    assert.deepEqual(await getGradeCard(fake, session, { registrationid: "r", branchid: "b", programid: "p" }), []);
-    assert.deepEqual(await getFacultyRegistrations(fake, session), []);
-    const facultyRes = await getFaculties(fake, session, { registrationid: "r" });
-    assert.deepEqual(facultyRes.rows, []);
+    for (const read of [getExamSemesters, getExamEvents, getExamSchedule, getMarksSemesters,
+      getMarks, getGradeRegistrations, getGradeCard, getFacultyRegistrations, getFaculties]) {
+      await assert.rejects(read(fake, session, { registrationid: "r1" }), { code: "INVALID_RESPONSE" }, read.name);
+    }
 
     const fallbackFake = {
       async post() {

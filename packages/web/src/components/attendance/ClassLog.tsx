@@ -174,7 +174,10 @@ const ClassLogRow = memo(function ClassLogRow({ record: c, isFlipped, onToggle }
 
   const info = (
     <div className="att-log-info">
-      <span className="att-log-date">{c.dateLabel}</span>
+      <span className="att-log-date">
+        {c.dateLabel}
+        {(c.markedBy || c.period) && <small>{[c.markedBy, c.period].filter(Boolean).join(" · ")}</small>}
+      </span>
       {c.type && <span className="att-log-type-tag">{c.type}</span>}
     </div>
   );

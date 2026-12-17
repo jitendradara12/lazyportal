@@ -197,7 +197,7 @@ describe("results", () => {
     assert.match(out.historyError, /could not be recovered/);
   });
 
-  it("getMarksSemesters posts encrypted instituteid and returns list", async () => {
+  it("getMarksSemesters posts instituteid and returns list", async () => {
     let seen;
     const fake = {
       async post(endpoint, payload) {
@@ -210,7 +210,7 @@ describe("results", () => {
     assert.equal(sems.length, 1);
   });
 
-  it("getMarks posts encrypted instituteid/registrationid/companyid and returns rows+flags", async () => {
+  it("getMarks posts instituteid/registrationid/companyid and returns rows+flags", async () => {
     let seen;
     const fake = {
       async post(endpoint, payload) {

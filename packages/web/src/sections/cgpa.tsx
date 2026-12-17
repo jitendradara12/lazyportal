@@ -65,7 +65,7 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
   });
 
   // Fallback: the grade card endpoint, only when SGPA has nothing.
-  const useCard = lov.data != null && !hasTerms && !lov.error;
+  const useCard = !hasTerms && (lov.data != null || features.isSgpaUnavailable(lov.cause));
   const card = useFeature<GradesLatest>({
     run: () => features.getGradesLatest(client, session),
     deps: [session],
@@ -116,7 +116,7 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
   useTabRefresh("cgpa", () => { void refreshAll(); });
 
   const isPortalEmpty =
-    useCard && card.data != null && !card.error && !cardDetail.loading && cardCourses.length === 0;
+    useCard && !lov.error && card.data != null && !card.error && !cardDetail.loading && cardCourses.length === 0;
 
   const subtitle = useCard && cardCourses.length > 0 && reg
     ? formatSemester(reg.registrationcode)
@@ -195,10 +195,10 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
                 </div>
                 {detail.loading && courses.length === 0 && <ListSkeleton rows={3} variant="inline" label="Loading subjects…" />}
                 {courses.length > 0 && <PaperTable caption={`Semester ${selected} grades`} courses={courses} />}
-                {detail.error && courses.length === 0 && (
+                {detail.error && (
                   <SectionError label={`Semester ${selected} subjects`} error={detail.error} retry={detail.retry} />
                 )}
-                {detail.data != null && !detail.loading && !detail.error && courses.length === 0 && (
+                {detail.data != null && !detail.loading && !detail.error && (
                   <p className="muted page-note">JUET hasn't published subject grades for semester {selected}.</p>
                 )}
               </section>

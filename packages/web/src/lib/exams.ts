@@ -37,6 +37,11 @@ export function examTimes(row: ExamRow): { start: number; end: number } | null {
   return { start, end: end < start ? end + 86_400_000 : end };
 }
 
+/** An empty schedule may still be awaiting publication. Finished exams stay offline. */
+export function hasPendingExams(rows: ExamRow[], now: number): boolean {
+  return !rows.length || rows.some(row => (examTimes(row)?.end ?? Infinity) > now);
+}
+
 export type TimedExam = ExamRow & { times: ReturnType<typeof examTimes> };
 
 export function timedExam(row: ExamRow): TimedExam {

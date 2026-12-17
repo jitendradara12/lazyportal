@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loginWithCaptchaRetry } from "../src/auth.js";
+import { login, loginWithCaptchaRetry } from "../src/auth.js";
 import { CaptchaError, PortalError } from "../src/errors.js";
 
 const params = { username: "test", password: "fixture", captcha: { hidden: "first", image: "fixture" }, captchaText: "wrong" };
@@ -17,10 +17,10 @@ function clientFixture({ reject = 1, generateError } = {}) {
       if (path === "/token/pretoken-check") {
         submitted.push(payload.captcha);
         if (submitted.length <= reject) throw new CaptchaError();
-        return { response: { random: "fixture", otppwd: "fixture" } };
+        return { response: { random: "fixture", otppwd: "PWD" } };
       }
       if (generateError) throw generateError;
-      return { response: { regdata: { token: "renewed" } } };
+      return { response: { regdata: { token: "renewed", institutelist: [{ value: "test" }] } } };
     },
   };
 }
@@ -69,4 +69,24 @@ test("cancellation prevents a fresh guess from being submitted", async () => {
     onCaptcha: () => controller.abort(),
   }), { name: "AbortError" });
   assert.equal(client.submitted.length, 1);
+});
+
+test("login stops before sending a password for OTP or incomplete instructions", async () => {
+  for (const mode of ["OTP", undefined, "other"]) {
+    const requests = [];
+    const client = { async post(path) {
+      requests.push(path);
+      return { response: { random: "nonce", otppwd: mode } };
+    } };
+    await assert.rejects(login(client, params), { code: mode === "OTP" ? "PORTAL_SIGN_IN" : "INVALID_RESPONSE" });
+    assert.deepEqual(requests, ["/token/pretoken-check"]);
+  }
+});
+
+test("expired passwords and incomplete sessions are not persisted", async () => {
+  const valid = { token: "fixture", institutelist: [{ value: "i" }] };
+  for (const regdata of [{ ...valid, expiredpassword: "Y" }, { ...valid, token: " " }, { ...valid, institutelist: [] }]) {
+    const client = { post: async () => ({ response: { random: "nonce", otppwd: "PWD", regdata } }) };
+    await assert.rejects(login(client, params), { code: regdata.expiredpassword ? "PORTAL_SIGN_IN" : "INVALID_RESPONSE" });
+  }
 });

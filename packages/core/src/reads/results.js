@@ -1,7 +1,7 @@
 import { PortalError } from "../errors.js";
 import { mergeMarkRows, parseMarksReport } from "../marks.js";
 import { featurePostEndpoints, isMarksReportPath, marksReportEndpoints } from "./endpoints.js";
-import { asArray, isFatalPortalError, isFutureSemester } from "./shared.js";
+import { records, isFatalPortalError, isFutureSemester } from "./shared.js";
 
 // Both marks and grades prefer the first registration. Try at most one
 // previous term, and only replace the primary result if it has rows.
@@ -32,20 +32,24 @@ async function latestResult(semesters, read, signal) {
   return result(first, primary);
 }
 
-/** Grade card student info (branch/program needed for the grade call). Encrypted {instituteid}. */
+/** Grade card student info (branch/program needed for the grade call). JSON {instituteid}. */
 export async function getGradeStudentInfo(client, session) {
   const body = await client.post(featurePostEndpoints.more.gradeInfo, {
     instituteid: session.instituteid,
   });
-  return body.response?.studentinfo ?? null;
+  const info = body.response?.studentinfo;
+  if (!info || typeof info !== "object" || Array.isArray(info)) {
+    throw new PortalError("The portal returned incomplete grade information. Please retry.", { code: "INVALID_RESPONSE" });
+  }
+  return info;
 }
 
-/** Grade card semester list. Encrypted {instituteid}. */
+/** Grade card semester list. JSON {instituteid}. */
 export async function getGradeRegistrations(client, session) {
   const body = await client.post(featurePostEndpoints.more.gradeRegistrations, {
     instituteid: session.instituteid,
   });
-  return asArray(body.response?.registrations);
+  return records(body.response?.registrations, "grade registrations", "registrationid");
 }
 
 /** Grade rows: subjectcode, subjectdesc, grade, earnedcredit, gradepoint, minorsubject. */
@@ -56,7 +60,7 @@ export async function getGradeCard(client, session, { registrationid, branchid, 
     branchid,
     programid,
   });
-  return asArray(body.response?.gradecard);
+  return records(body.response?.gradecard, "grades");
 }
 
 /** Grades in one call: info -> latest non-empty registration -> rows. */
@@ -83,15 +87,15 @@ export async function getGradesLatest(client, session) {
   return { info, ...grade };
 }
 
-/** Marks LOV: semester list. Encrypted — official app AES-encrypts {instituteid} here. */
+/** Marks LOV: semester list. JSON {instituteid} here. */
 export async function getMarksSemesters(client, session, { signal } = {}) {
   const body = await client.post(featurePostEndpoints.marks.semesters, {
     instituteid: session.instituteid,
   }, { signal });
-  return asArray(body.response?.semestercode);
+  return records(body.response?.semestercode, "marks semesters", "registrationid");
 }
 
-/** Marks detail rows + display flags. Encrypted {instituteid, registrationid, companyid}. */
+/** Marks detail rows + display flags. JSON {instituteid, registrationid, companyid}. */
 export async function getMarks(client, session, { registrationid, registrationcode, registrationdesc, readPdfText, onRows, signal }) {
   const body = await client.post(featurePostEndpoints.marks.rows, {
     instituteid: session.instituteid,
@@ -99,7 +103,7 @@ export async function getMarks(client, session, { registrationid, registrationco
     companyid: session.companyid,
   }, { signal });
   const detail = {
-    rows: asArray(body.response?.viewmarksbystudent),
+    rows: records(body.response?.viewmarksbystudent, "marks"),
     fullMarksFlag: body.response?.fullMarksFlag,
     passingMarksFlag: body.response?.passingMarksFlag,
     weightageMarksFlag: body.response?.weightageMarksFlag,

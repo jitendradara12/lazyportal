@@ -1,5 +1,5 @@
 import { solveCaptcha } from "./captcha.js";
-import { CaptchaError } from "./errors.js";
+import { CaptchaError, PortalError } from "./errors.js";
 export { solveCaptcha };
 
 const PRETOKEN = "/token/pretoken-check";
@@ -63,8 +63,13 @@ export async function login(
     },
     noRefresh
   );
-  const random = pre.response.random;
-  const otppwd = pre.response.otppwd;
+  const { random, otppwd } = pre.response ?? {};
+  if (String(otppwd).toUpperCase() === "OTP") {
+    throw new PortalError("Complete OTP sign-in on the official JUET portal.", { code: "PORTAL_SIGN_IN" });
+  }
+  if (otppwd !== "PWD" || random == null || random === "") {
+    throw new PortalError("The portal returned incomplete sign-in instructions. Please retry.", { code: "INVALID_RESPONSE" });
+  }
 
   const gen = await client.post(
     GENTOKEN,
@@ -78,7 +83,13 @@ export async function login(
     noRefresh
   );
   const r = gen.response?.regdata ?? {};
-  const institute = r.institutelist?.[0];
+  if (r.expiredpassword === "Y") {
+    throw new PortalError("Your password expired. Change it on the official JUET portal before reconnecting.", { code: "PORTAL_SIGN_IN" });
+  }
+  const institute = Array.isArray(r.institutelist) && r.institutelist[0];
+  if (typeof r.token !== "string" || !r.token.trim() || !String(institute?.value ?? "").trim()) {
+    throw new PortalError("The portal returned an incomplete session. Please retry.", { code: "INVALID_RESPONSE" });
+  }
   const candidate = [
     r.tokendate,
     r.TokenDate,

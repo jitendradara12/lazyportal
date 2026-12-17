@@ -21,6 +21,7 @@ export interface SheetProps {
   row: AttRow & Record<string, unknown>;
   activeDetail: Record<string, Record<string, unknown>> | null;
   savedBreakdown: boolean;
+  showPrevious?: boolean;
   detail: ReturnType<typeof useSubjectDetail>;
   recovering: boolean;
   slow: boolean;
@@ -65,6 +66,7 @@ export function useSubjectDetail(
 
 export const SubjectHistory = memo(function SubjectHistory({
   Sheet,
+  showPrevious,
   row,
   registrationid,
   registrationcode,
@@ -81,6 +83,7 @@ export const SubjectHistory = memo(function SubjectHistory({
   onDetailLoaded?: (subId: string, data: Record<string, Record<string, unknown>>, updatedAt?: number | null) => void;
   onClose: () => void;
   Sheet: ComponentType<SheetProps>;
+  showPrevious?: boolean;
 }) {
   const [sessionStatus, setSessionStatus] = useState(getSessionStatus);
   useEffect(() => {
@@ -138,6 +141,7 @@ export const SubjectHistory = memo(function SubjectHistory({
       </button>
     }>
       <Sheet
+          showPrevious={showPrevious}
         row={row}
         activeDetail={activeDetail}
         savedBreakdown={savedBreakdown}

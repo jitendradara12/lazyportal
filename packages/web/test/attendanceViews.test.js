@@ -81,7 +81,7 @@ test("a fresh zero overview keeps saved counts without a stale percentage", () =
   assert.match(sheet, /<span class="att-sheet-score ">—<\/span>/);
 });
 
-test("adding a tutorial retains saved lecture counts and the sheet calculator", () => {
+test("a changed percentage retains saved counts but pauses stale advice", () => {
   selectSemester("attendance");
   const oldRow = { subjectid: "added-tutorial", subjectcode: "Test(PC1)",
     Lsubjectcomponentid: "lecture", LTpercentage: 100 };
@@ -96,7 +96,8 @@ test("adding a tutorial retains saved lecture counts and the sheet calculator", 
     session, row, ...semester, onClose() {}, onLogout() {},
   }));
   assert.match(html, /<strong>8<\/strong> \/ 8/);
-  assert.match(html, /What-if calculator/);
+  assert.doesNotMatch(html, /What-if calculator|Can bunk/);
+  assert.match(html, /Calculator paused/);
 });
 
 test("attendance rows show bunk/attend margin and move the subject code into SubjectDetailSheet", () => {
@@ -154,4 +155,30 @@ test("SubjectDetailSheet cold loading renders animated status and 4 class skelet
   }));
   assert.equal((emptyUpdatingHtml.match(/class="att-log-skeleton-row"/g) ?? []).length, 1);
   assert.doesNotMatch(emptyUpdatingHtml, /No class records available\./);
+});
+
+test("the percentage, advice and editable history use the same mixed-subject denominator", async () => {
+  const { SubjectDetailSheet: Sheet } = await load("/src/components/SubjectDetailSheet.tsx");
+  const history = (present, total) => ({ studentAttdsummarylist: Array.from({ length: total }, (_, i) => ({
+    present: i < present ? "Present" : "Absent", attendanceby: "Instructor", attendancestatus: "Current",
+  })) });
+  const activeDetail = { L: history(8, 10), P: history(0, 2) };
+  const sheet = LTpercantage => renderToStaticMarkup(createElement(Sheet, {
+    row: { Lsubjectcomponentid: "l", Psubjectcomponentid: "p", LTpercantage, Lprepercentage: 75 },
+    activeDetail, detail: {}, savedBreakdown: false, showPrevious: true,
+  }));
+  const all = sheet("66.7%");
+  assert.match(all, /66\.7%/);
+  assert.match(all, /Attend 2 more/);
+  assert.match(all, /All \(12\)/);
+  assert.match(all, /Instructor/);
+  assert.match(all, /Previous · L 75%/);
+  const separate = sheet(80);
+  assert.match(separate, /All \(10\)/);
+  assert.match(separate, /Can bunk 1/);
+  assert.match(separate, /Practical · 0\/2/);
+  for (const percentage of [undefined, 72]) {
+    assert.match(sheet(percentage), /Calculator paused/);
+    assert.doesNotMatch(sheet(percentage), /Can bunk|Attend \d+ more|What-if calculator/);
+  }
 });

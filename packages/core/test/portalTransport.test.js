@@ -122,8 +122,8 @@ test("login, captcha and concurrent session recovery use native networking", asy
   let refreshes = 0;
   const s = setup({ answer: (request) => {
     if (request.path === "/token/getcaptcha") return reply({ response: { captcha: { hidden: "hidden", image: "png" } } });
-    if (request.path === "/token/pretoken-check") return reply({ response: { random: "random", otppwd: "otp" } });
-    if (request.path === "/token/generatewebtoken") return reply({ response: { regdata: { token: "fresh", username: "TEST" } } });
+    if (request.path === "/token/pretoken-check") return reply({ response: { random: "random", otppwd: "PWD" } });
+    if (request.path === "/token/generatewebtoken") return reply({ response: { regdata: { token: "fresh", username: "TEST", institutelist: [{ value: "i" }] } } });
     if (request.path === "/token/refreshTokenRequest") { refreshes++; return reply({ response: { msg: "Success", token: "renewed" } }); }
     return request.headers.authorization === "Bearer expired"
       ? reply({ message: "expired" }, 401) : reply({ response: { ok: true } });
@@ -138,7 +138,7 @@ test("login, captcha and concurrent session recovery use native networking", asy
   const session = await login(client, { username: "test", password: "secret", captchaText: "ABCDE", captcha });
   assert.equal(session.token, "fresh");
   assert.deepEqual(JSON.parse(s.requests[2].body), {
-    otppwd: "otp",
+    otppwd: "PWD",
     username: "TEST",
     passwordotpvalue: "secret",
     Modulename: "STUDENTMODULE",

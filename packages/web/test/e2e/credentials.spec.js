@@ -31,7 +31,7 @@ async function readSaved(page) {
 async function mockLogin(page, { reject = false } = {}) {
   const submitted = [];
   await page.route("**/api/token/pretoken-check", (route) => route.fulfill({
-    json: { status: { responseStatus: "Success" }, response: { random: "fixture", otppwd: "fixture" } },
+    json: { status: { responseStatus: "Success" }, response: { random: "fixture", otppwd: "PWD" } },
   }));
   await page.route("**/api/token/generatewebtoken", async (route) => {
     submitted.push(JSON.parse(route.request().postData()).passwordotpvalue);
@@ -39,7 +39,7 @@ async function mockLogin(page, { reject = false } = {}) {
       json: reject
         ? { status: { responseStatus: "Failure", errors: ["Wrong password"] } }
         : { status: { responseStatus: "Success" }, response: { regdata: {
-          token: "test-token", name: "Test Student", membertype: "S", enrollmentno: "TEST-STUDENT", institutelist: [],
+          token: "test-token", name: "Test Student", membertype: "S", enrollmentno: "TEST-STUDENT", institutelist: [{ value: "test-institute" }],
         } } },
     });
   });

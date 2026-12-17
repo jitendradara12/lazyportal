@@ -540,3 +540,23 @@ test("simulateAttendance handles wronglyAbsent without changing total classes an
   assert.equal(formatSheetMargin(computeBunkMargin(7, 10, 0.70)), "Cannot bunk more");
   assert.equal(formatSheetMargin(computeBunkMargin(0, 0, 0.70)), "");
 });
+
+test("current and previous classify records and cannot manufacture an absence", () => {
+  for (const attendancestatus of ["Current", "Previous"]) {
+    const L = { studentAttdsummarylist: [{ attendancestatus }] };
+    assert.equal(parseClassLogs(L, "L"), null);
+    assert.equal(isSubjectDetailComplete({ Lsubjectcomponentid: "l" }, { L }), false);
+  }
+});
+
+test("mixed overview rows and logs resolve exact and ambiguous totals alike", () => {
+  const row = { Tsubjectcomponentid: "t", Psubjectcomponentid: "p",
+    Ttotalclass: 10, Ttotalpresent: 8, Ptotalclass: 5, Ptotalpresent: 4, LTpercentage: 80 };
+  const detail = { T: history(8, 10), P: history(4, 5) };
+  for (const logs of [null, detail]) {
+    assert.equal(combinedAttendance(row, logs).scope, "uncertain");
+    assert.equal(combinedAttendance({ ...row, totalclass: 10, totalpresent: 8 }, logs).scope, "separate");
+    assert.equal(combinedAttendance({ ...row, totalclass: 15, totalpresent: 12 }, logs).totalClasses, 15);
+  }
+  assert.equal(subjectDetailMatchesOverview({ ...row, totalclass: 15, totalpresent: 12 }, detail), true);
+});

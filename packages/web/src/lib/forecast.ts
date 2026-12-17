@@ -141,7 +141,7 @@ export function projectForecasts(actualTerms: Term[], forecasts: Record<number, 
     const cgpa = t.forecasted || t.cgpa == null ? computedCgpa : t.cgpa;
     return {
       ...t,
-      points: pts,
+      points: t.points ?? pts,
       cgpa,
     };
   });

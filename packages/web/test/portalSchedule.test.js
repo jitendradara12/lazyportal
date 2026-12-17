@@ -210,9 +210,9 @@ test("isCurrentPortalDay defaults to now for single-arg freshness checks", () =>
   assert.equal(isCurrentPortalDay(yesterday), false);
 });
 
-test("FEATURE_TTL keeps non-attendance pages cached until explicit refresh", () => {
+test("only exam schedules expire automatically outside attendance", () => {
   assert.equal(FEATURE_TTL.marks, Number.POSITIVE_INFINITY);
-  assert.equal(FEATURE_TTL.exams, Number.POSITIVE_INFINITY);
+  assert.equal(FEATURE_TTL.exams, 6 * 60 * 60 * 1000);
   assert.equal(FEATURE_TTL.faculty, Number.POSITIVE_INFINITY);
   assert.equal(FEATURE_TTL.pastDetail, 30 * 24 * 60 * 60 * 1000);
 });

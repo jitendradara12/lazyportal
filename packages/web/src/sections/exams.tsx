@@ -19,6 +19,8 @@ import { canExportCalendar, exportCalendar } from "../lib/calendarActions";
 import { dateFormatter } from "../lib/dateFormat";
 import { useExamSchedules, type ExamEvent } from "../hooks/useExamSchedules";
 
+const checkedDate = dateFormatter("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
 type ScheduledExam = TimedExam & { key: string; eventLabel?: string; calendarEvent: ReturnType<typeof examCalendarEvent> };
 
 export function ExamsSection({ session }: SectionProps) {
@@ -42,6 +44,7 @@ export function ExamsSection({ session }: SectionProps) {
   const multiple = schedules.length > 1;
   const selected = multiple ? schedules.find(s => s.key === filter) : undefined;
   const visible = selected ? [selected] : schedules;
+  const checkedAt = visible.length ? Math.min(...visible.map(s => s.updatedAt ?? 0)) : examEvents.updatedAt;
   const rows: ScheduledExam[] = visible.flatMap(schedule =>
     (schedule.data ?? []).map((exam, index) => {
       const row = timedExam(exam);
@@ -121,6 +124,7 @@ export function ExamsSection({ session }: SectionProps) {
             })}
           </div>
         )}
+        {!!checkedAt && <small className="muted">Schedule checked {checkedDate(new Date(checkedAt))}</small>}
         {loading && rows.length === 0 && <ListSkeleton rows={3} label="Loading…" />}
         {hasDated && <Timeline label="Exam schedule">
           {past.length > 0 && (

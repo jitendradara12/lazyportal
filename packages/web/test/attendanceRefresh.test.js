@@ -265,3 +265,14 @@ test("a full browser store does not refetch successful subject history on the ne
   assert.equal((await syncAttendanceDetails({ session, rows: [row], base })).complete, true);
   assert.equal(post.mock.callCount(), 1);
 });
+
+test("a manual overview can discover a new registration while the old one still has rows", async t => {
+  let id = "old";
+  const lov = t.mock.method(client, "postRaw", async () => ({ response: { semlist: [{ registrationid: id }] } }));
+  t.mock.method(client, "post", async () => ({ response: { studentattendancelist: [auditRow("p1")] } }));
+  assert.equal((await readAttendanceOverview(session)).registrationid, "old");
+  id = "new";
+  assert.equal((await readAttendanceOverview(session, undefined, true)).registrationid, "new");
+  assert.equal((await readAttendanceOverview(session)).registrationid, "new");
+  assert.equal(lov.mock.callCount(), 2);
+});

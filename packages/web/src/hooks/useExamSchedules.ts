@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { features, formatEventCode } from "@juet/core";
-import type { ExamRow } from "../lib/exams";
+import { hasPendingExams, type ExamRow } from "../lib/exams";
+import { FEATURE_TTL } from "../lib/portalSchedule";
 import { client } from "../lib/portal";
 import type { Session } from "../types";
 import { getCached, requestFeature, sessionCacheKey } from "./useFeature";
@@ -45,14 +46,17 @@ export function useExamSchedules(session: Session, semester: string | null, even
 
   useEffect(() => {
     for (const source of sources) {
-      if (getCached(source.key).data === null) void read(source);
+      const { data, updatedAt } = getCached<ExamRow[]>(source.key);
+      const now = Date.now();
+      const stale = !updatedAt || now - updatedAt >= FEATURE_TTL.exams;
+      if (!data || (stale && hasPendingExams(data, now))) void read(source);
     }
   }, [sources, read]);
 
   const schedules = sources.map(source => {
-    const { data } = getCached<ExamRow[]>(source.key);
+    const { data, updatedAt } = getCached<ExamRow[]>(source.key);
     const request = requests[source.key];
-    return { ...source, data, error: request?.error, pending: request?.pending || (data === null && !request?.error) };
+    return { ...source, data, updatedAt, error: request?.error, pending: request?.pending || (data === null && !request?.error) };
   });
   return {
     schedules,

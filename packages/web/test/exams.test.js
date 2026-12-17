@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { examTimes, timedExam, groupExams, formatExamRoom, cleanExamSubject } from "../src/lib/exams.ts";
+import { examTimes, hasPendingExams, timedExam, groupExams, formatExamRoom, cleanExamSubject } from "../src/lib/exams.ts";
 
 test("portal time ranges are parsed in IST, including noon and midnight", () => {
   assert.deepEqual(examTimes({ datetime: "18/10/2026", datetimeupto: "12:00 pm to 01:30 pm" }), {
@@ -112,4 +112,13 @@ test("cleanExamSubject strips course codes in parentheses", () => {
   assert.equal(cleanExamSubject(null), "");
   assert.equal(cleanExamSubject(undefined), "");
   assert.equal(cleanExamSubject(""), "");
+});
+
+test("only schedules with pending, future or undated exams need rechecking", () => {
+  const now = Date.parse("2026-12-17T10:00:00+05:30");
+  const past = { datetime: "16/12/2026" };
+  assert.equal(hasPendingExams([past], now), false);
+  for (const rows of [[], [past, {}], [past, { datetime: "18/12/2026" }]]) {
+    assert.equal(hasPendingExams(rows, now), true);
+  }
 });

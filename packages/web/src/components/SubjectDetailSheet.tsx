@@ -12,6 +12,7 @@ import {
   isSubjectDetailComplete,
   simulateAttendance,
   subjectName,
+  pct,
 } from "../lib/attendanceCalc";
 import { WhatIfStepper } from "./WhatIfStepper";
 import { useAttendanceTargets } from "../hooks/useAttendanceTargets";
@@ -21,7 +22,7 @@ import { SLOW_PORTAL_MESSAGE } from "../hooks/useSlowRequest";
 // Calculator and gesture updates are local. They never need to re-read the
 // persistent cache or validate the portal snapshot that produced this view.
 export function SubjectDetailSheet({
-  row, activeDetail, savedBreakdown, detail, recovering, slow, handleClose, isClosing,
+  row, showPrevious, activeDetail, savedBreakdown, detail, recovering, slow, handleClose, isClosing,
 }: SheetProps) {
   const isUpdating = detail.loading || detail.refreshing;
   const { targets, defaultTarget } = useAttendanceTargets();
@@ -38,7 +39,17 @@ export function SubjectDetailSheet({
     [row, activeDetail, savedBreakdown]);
   const emptyHistory = !attInfo.hasHeldClasses && attInfo.pctNum === null && isSubjectDetailComplete(row, activeDetail);
 
-  const combinedLog = useMemo(() => buildCombinedClassLog(activeDetail), [activeDetail]);
+  const separate = attInfo.scope === "separate";
+  const uncertain = attInfo.scope === "uncertain";
+  const canCalculate = attInfo.hasHeldClasses && !uncertain && !attInfo.savedMismatch;
+  const combinedLog = useMemo(() => buildCombinedClassLog(separate
+    ? { L: activeDetail?.L, T: activeDetail?.T } : activeDetail), [activeDetail, separate]);
+  const practicalLog = useMemo(() => separate && buildCombinedClassLog({ P: activeDetail?.P }),
+    [activeDetail, separate]);
+  const previous = !showPrevious ? [] : ["L", "T", "P"].flatMap(type => {
+    const value = pct(row[`${type}prepercentage`]);
+    return value === null || !row[`${type}subjectcomponentid`] ? [] : [`${type} ${value}%`];
+  });
 
   const absentIndices = useMemo(
     () => combinedLog.allClasses.filter((c) => !c.isAttended).map((c) => c.index),
@@ -76,7 +87,7 @@ export function SubjectDetailSheet({
   const wronglyAbsentCount = absentIndices.length > 0
     ? Math.min(maxWronglyAbsent, flippedOrder.length)
     : Math.min(actualAbsents, unbackedWronglyAbsent);
-  const isSimulated = attendCount > 0 || bunkCount > 0 || wronglyAbsentCount > 0;
+  const isSimulated = canCalculate && (attendCount > 0 || bunkCount > 0 || wronglyAbsentCount > 0);
 
   const baseSim = simulateAttendance(attInfo.totalPresent, attInfo.totalClasses, 0, 0, target / 100, 99, 0);
   const sim = simulateAttendance(
@@ -168,13 +179,13 @@ export function SubjectDetailSheet({
                 </button>
               )}
             </div>
-            {displayTotal > 0 && (
+            {displayTotal > 0 && !uncertain && (
               <div className="att-sheet-ratio-group">
                 <span className="att-sheet-ratio-val">
                   <strong>{displayPresent}</strong> / {displayTotal}
                 </span>
                 <span className="att-sheet-ratio-label">
-                  {!isSimulated && savedBreakdown ? "saved attended" : "attended"}
+                  {separate ? "theory attended" : !isSimulated && savedBreakdown ? "saved attended" : "attended"}
                 </span>
                 {isSimulated && (
                   <span className="att-sheet-score-orig">
@@ -185,8 +196,12 @@ export function SubjectDetailSheet({
             )}
           </div>
 
+          {previous.length > 0 && <small className="muted">Previous · {previous.join(" · ")}</small>}
+          {(uncertain || attInfo.savedMismatch) && (
+            <p className="muted">JUET’s totals don’t confirm which classes count. Calculator paused.</p>
+          )}
           {/* Interactive Target Selector & Actionable Advice in Same Compact Row */}
-          {attInfo.hasHeldClasses && (
+          {canCalculate && (
             <div className="att-target-row">
               <div className="att-advice-slot">
                 {activeMarginText && (
@@ -227,7 +242,7 @@ export function SubjectDetailSheet({
         </div>
 
         {/* Connected What-If Simulator (M3 Expressive sliced cluster) */}
-        {attInfo.hasHeldClasses && (
+        {canCalculate && (
           <WhatIfStepper
             presentCount={attendCount}
             absentCount={bunkCount}
@@ -270,12 +285,18 @@ export function SubjectDetailSheet({
           <div className="att-detail-grid">
             <CombinedClassLog
               log={combinedLog}
-              flippedIndices={flippedIndices}
-              isCalculatorOpen={isCalcOpen}
+              flippedIndices={canCalculate ? flippedIndices : undefined}
+              isCalculatorOpen={canCalculate && isCalcOpen}
               canFlipMore={wronglyAbsentCount < maxWronglyAbsent}
               onToggleAbsent={handleToggleAbsentRow}
               isUpdating={isUpdating}
             />
+            {practicalLog && practicalLog.total > 0 && (
+              <details>
+                <summary>Practical · {practicalLog.attended}/{practicalLog.total} attended separately</summary>
+                <CombinedClassLog log={practicalLog} />
+              </details>
+            )}
           </div>
         )}
       </div>

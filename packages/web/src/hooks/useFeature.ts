@@ -48,7 +48,7 @@ export interface FeatureState<T> {
   cacheKey: string | undefined;
   data: T | null;
   updatedAt: number | null;
-  error: string | null;
+  error: unknown;
   loading: boolean;
   refreshing: boolean;
 }
@@ -105,7 +105,7 @@ export function useFeature<T>(options: UseFeatureOptions<T>) {
       if (active()) update({ ...result, loading: false, refreshing: false, error: null });
       return result.data;
     } catch (error) {
-      if (active()) update({ error: toMessage(error), loading: false, refreshing: false });
+      if (active()) update({ error, loading: false, refreshing: false });
       throw error;
     } finally {
       if (pending.current === request) pending.current = null;
@@ -147,5 +147,5 @@ export function useFeature<T>(options: UseFeatureOptions<T>) {
   }, [refresh, retryCount, ...deps]);
 
   const { data, updatedAt, error, loading, refreshing } = resolveFeatureState(state, cacheKey, enabled);
-  return { data, updatedAt, error, loading, refreshing, retry, refresh };
+  return { data, updatedAt, error: error == null ? null : toMessage(error), cause: error, loading, refreshing, retry, refresh };
 }

@@ -103,9 +103,8 @@ export interface SessionRef {
 
 /** Centralized TTL policies across features to avoid shotgun updates */
 export const FEATURE_TTL = {
-  // Non-attendance pages fetch missing entries, then update only on manual refresh.
   marks: Number.POSITIVE_INFINITY,
-  exams: Number.POSITIVE_INFINITY,
+  exams: 6 * 60 * 60 * 1000, // Recheck pending and upcoming schedules on the next visit.
   faculty: Number.POSITIVE_INFINITY,
   legacySubjectDetail: 7 * 24 * 60 * 60 * 1000, // migrate old attendance entries without checksums
   pastDetail: 30 * 24 * 60 * 60 * 1000, // 30 days (immutable past-semester history)

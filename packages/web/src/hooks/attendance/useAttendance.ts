@@ -83,7 +83,7 @@ export function useAttendance(session: Session, isExpired: boolean, isRecovering
   }, []);
 
   const att = useFeature<AttData>({
-    run: (signal) => readAttendanceOverview(session, signal),
+    run: (signal) => readAttendanceOverview(session, signal, manualController.current !== null),
     deps: [session],
     cacheKey: sessionCacheKey("att.initial", session),
     isFresh: isCurrentPortalDay,
@@ -227,7 +227,7 @@ export function useAttendance(session: Session, isExpired: boolean, isRecovering
       if (!current()) return;
       const usesProxy = cooldownMs >= REFRESH_THROTTLE_MS;
       if (usesProxy && isAttendanceUnchangedCoolingDown(session)) {
-        showNotice("Up to date with portal", 2500);
+        showNotice("Already checked within the last hour", 2500);
         return;
       }
       if (!tryStart(cooldownMs)) {

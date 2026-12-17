@@ -20,11 +20,11 @@ async function setup(page, { reject = 0, passwordError = false } = {}) {
     submitted.push(JSON.parse(route.request().postData()).captcha);
     await route.fulfill({ json: submitted.length <= reject
       ? { status: { responseStatus: "Failure", errors: ["Invalid captcha submitted."] } }
-      : { status: { responseStatus: "Success" }, response: { random: "fixture", otppwd: "fixture" } } });
+      : { status: { responseStatus: "Success" }, response: { random: "fixture", otppwd: "PWD" } } });
   });
   await page.route("**/api/token/generatewebtoken", route => route.fulfill({ json: passwordError
     ? { status: { responseStatus: "Failure", errors: ["Wrong password"] } }
-    : { status: { responseStatus: "Success" }, response: { regdata: { ...SESSION, enrollmentno: SESSION.username } } } }));
+    : { status: { responseStatus: "Success" }, response: { regdata: { ...SESSION, institutelist: [{ value: SESSION.instituteid }], enrollmentno: SESSION.username } } } }));
   return { submitted, fetches: () => fetched };
 }
 async function openLogin(page) {

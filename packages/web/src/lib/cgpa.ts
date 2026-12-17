@@ -47,8 +47,8 @@ export interface CourseGrade {
 const STY_KEYS = ["stynumber", "semester", "stynumberdesc"];
 const SGPA_KEYS = ["sgpa", "sgpapoints"];
 const CGPA_KEYS = ["cgpa", "cgpapoints"];
-const TERM_CREDIT_KEYS = ["earnedcredit", "totalearnedcredit", "totalcoursecredit", "registeredcredit"];
-const TERM_POINT_KEYS = ["sgpapoints", "pointssecured", "points"];
+const TERM_CREDIT_KEYS = ["totalcoursecredit", "registeredcredit", "earnedcredit", "totalearnedcredit"];
+const TERM_POINT_KEYS = ["totalpointsecuredsgpa", "sgpapoints", "pointssecured", "points"];
 
 function computeTermPoints(sgpa: number | null, credits: number | null): number | null {
   if (sgpa == null || credits == null) return null;
@@ -64,7 +64,7 @@ export function toTerms(rows: Row[] | null | undefined): Term[] {
       const credits = toNumber(pick(raw, TERM_CREDIT_KEYS));
       const hasExplicitSgpa = toNumber(raw?.sgpa) != null;
       const rawPoints = toNumber(
-        pick(raw, hasExplicitSgpa ? TERM_POINT_KEYS : ["pointssecured", "points"]),
+        pick(raw, hasExplicitSgpa ? TERM_POINT_KEYS : ["totalpointsecuredsgpa", "pointssecured", "points"]),
       );
       const fallbackSgpaPoints =
         !hasExplicitSgpa && rawPoints == null ? toNumber(raw?.sgpapoints) : null;
@@ -87,7 +87,7 @@ export function toTerms(rows: Row[] | null | undefined): Term[] {
 const CODE_KEYS = ["subjectcode", "subjectno"];
 const NAME_KEYS = ["subjectdesc", "subjectname", "subject"];
 const GRADE_KEYS = ["grade", "gradeawarded", "gradecode"];
-const CREDIT_KEYS = ["coursecreditpoint", "coursecredit", "coursecreditpoints", "credits", "credit", "earnedcredit"];
+const CREDIT_KEYS = ["course_credits", "coursecreditpoint", "coursecredit", "coursecreditpoints", "credits", "credit", "earned_credit", "earnedcredit"];
 const GP_KEYS = ["gradepoint", "gradepoints"];
 const POINT_KEYS = ["sgpapoints", "sgpapoint", "pointssecured", "points"];
 
@@ -110,7 +110,7 @@ export function toCourses(rows: Row[] | null | undefined): CourseGrade[] {
         points,
         maxPoints: credits != null ? credits * 10 : null,
         minor: String(r.minorsubject ?? "").toUpperCase() === "Y",
-        fail: failFlag === "Y" || isFail(grade),
+        fail: failFlag === "Y" || /^(F|FAIL|FAILED)$/i.test(String(r.passfail ?? "").trim()) || isFail(grade),
       };
     })
     .filter((c) => c.code || c.name);
@@ -233,6 +233,9 @@ export interface CumulativeStats {
 }
 
 export function resolveTermPoints(term: Term): number | null {
+  // A repeated paper can contribute different points to CGPA and SGPA.
+  const published = toNumber(term.raw?.totalpointsecuredcgpa);
+  if (published != null) return published;
   if (term.points !== undefined) return term.points;
   return computeTermPoints(term.sgpa, term.credits);
 }

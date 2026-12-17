@@ -1,18 +1,14 @@
-import { PortalError } from "../errors.js";
 import { featurePostEndpoints } from "./endpoints.js";
-import { asArray, isFatalPortalError, isFutureSemester } from "./shared.js";
+import { asArray, records, isFatalPortalError, isFutureSemester } from "./shared.js";
 
 /** Attendance LOV: header (stynumber) + semester list. Plain JSON (unencrypted) — official app stringifies without AES here. */
 export async function getAttendanceRegistrations(client, session, { signal } = {}) {
   const body = await client.postRaw(featurePostEndpoints.attendance.registrations, {
     instituteid: session.instituteid,
   }, { signal });
-  if (!Array.isArray(body.response?.semlist)) {
-    throw new PortalError("Portal returned incomplete attendance registrations. Please retry.", { code: "INVALID_RESPONSE" });
-  }
   return {
     header: asArray(body.response?.headerlist)[0] ?? null,
-    semesters: body.response.semlist,
+    semesters: records(body.response?.semlist, "attendance registrations", "registrationid"),
   };
 }
 
@@ -24,10 +20,7 @@ export async function getAttendanceDetail(client, session, { stynumber, registra
     registrationid,
     registrationcode,
   }, { signal });
-  const rows = body.response?.studentattendancelist;
-  if (!Array.isArray(rows) || rows.some((row) => !row || typeof row !== "object" || Array.isArray(row))) {
-    throw new PortalError("Portal returned incomplete attendance records. Please retry.", { code: "INVALID_RESPONSE" });
-  }
+  const rows = records(body.response?.studentattendancelist, "attendance records");
   return { rows, currentSem: body.response?.currentSem };
 }
 

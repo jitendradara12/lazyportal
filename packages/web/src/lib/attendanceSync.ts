@@ -42,9 +42,9 @@ export function resolveAttendanceSemester(data?: AttData | null): Semester | nul
 }
 
 /** Reuse registrations without extending the lifetime of the last real LOV read. */
-export async function readAttendanceOverview(session: Session, signal?: AbortSignal) {
+export async function readAttendanceOverview(session: Session, signal?: AbortSignal, refreshRegistrations = false) {
   const generation = getCacheGeneration();
-  const lov = getCachedLov(session);
+  const lov = refreshRegistrations ? null : getCachedLov(session);
   const data = await features.getAttendance(client, session, lov ?? undefined, { signal });
   // Core preserves the supplied semester array when no LOV request was made.
   // A fallback/new lookup supplies a new array and deserves a new timestamp.

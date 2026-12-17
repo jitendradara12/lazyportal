@@ -152,6 +152,7 @@ export function AttendancePage({
           key={selection?.key}
           Sheet={SubjectDetailSheet}
           row={activeSelectedSubject}
+          showPrevious={String(initial?.currentSem) === "1"}
           registrationid={sem?.registrationid}
           registrationcode={sem?.registrationcode}
           session={session}
@@ -187,10 +188,10 @@ const SubjectRow = memo(function SubjectRow({ subject, queued, target, isSyncing
       <div className="att-subject-info">
         <span className="att-subject-name">{name}</span>
         <span className="att-subject-supporting">
-          {attInfo.totalClasses > 0 ? (
+          {attInfo.totalClasses > 0 && attInfo.scope !== "uncertain" ? (
             <>
               <span>{`${subject.saved ? "Saved " : ""}${attInfo.totalPresent}/${attInfo.totalClasses} classes`}</span>
-              {margin.text && (
+              {!attInfo.savedMismatch && margin.text && (
                 <span className="att-row-margin">
                   <span className="att-proj-sep" aria-hidden="true">·</span>
                   <span className={margin.type === "attend" ? "att-margin-need" : "att-margin-bunk"}>

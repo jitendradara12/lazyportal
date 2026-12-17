@@ -438,3 +438,22 @@ test("pruneForecasts drops S5 forecast once upstream publishes S5", () => {
   assert.equal(projected[4].sgpa, 8.4);
   assert.equal(projected[4].cgpa, 8.01);
 });
+
+test("published SGPA and CGPA contributions stay distinct in a forecast", () => {
+  const terms = toTerms([{ stynumber: 1, totalcoursecredit: 20, totalearnedcredit: 16,
+    sgpa: 7, cgpa: 6.5, totalpointsecuredsgpa: 140, totalpointsecuredcgpa: 130 }]);
+  assert.equal(terms[0].points, 140);
+  assert.equal(terms[0].credits, 20);
+  assert.equal(cumulativeStats(terms).points, 130);
+  assert.equal(projectForecasts(terms, {}).terms[0].points, 140);
+  const [failed, audit, fractional] = toCourses([
+    { subjectcode: "X", course_credits: 4, earned_credit: 0, passfail: "Fail", sgpapoint: 0 },
+    { subjectcode: "Y", course_credits: 0 },
+    { subjectcode: "Z", earned_credit: 1.5, sgpapoint: 12 },
+  ]);
+  assert.equal(failed.fail, true);
+  assert.equal(failed.credits, 4);
+  assert.equal(audit.credits, 0);
+  assert.equal(fractional.credits, 1.5);
+  assert.equal(totals([failed, audit, fractional]).max, 55);
+});

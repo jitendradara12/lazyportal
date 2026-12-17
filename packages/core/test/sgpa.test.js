@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { getSgpaStudentInfo, getSgpaCurrentSem, getSgpaSemesters, getSgpaDetail, getSgpaLatest } from "../src/features.js";
 
 describe("sgpa", () => {
-  it("getSgpaStudentInfo posts encrypted instituteid and returns studentInfo[0]", async () => {
+  it("getSgpaStudentInfo posts instituteid and returns studentInfo[0]", async () => {
     let seen;
     const fake = {
       async post(endpoint, payload) {
@@ -16,7 +16,7 @@ describe("sgpa", () => {
     assert.equal(student.studentid, "s1");
   });
 
-  it("getSgpaCurrentSem posts encrypted instituteid/studentid/name/enrollmentno", async () => {
+  it("getSgpaCurrentSem posts instituteid/studentid/name/enrollmentno", async () => {
     let seen;
     const fake = {
       async post(endpoint, payload) {
@@ -32,7 +32,7 @@ describe("sgpa", () => {
     assert.equal(sem, "4");
   });
 
-  it("getSgpaSemesters posts encrypted instituteid/studentid/stynumber and returns semesterList", async () => {
+  it("getSgpaSemesters posts instituteid/studentid/stynumber and returns semesterList", async () => {
     let seen;
     const fake = {
       async post(endpoint, payload) {
@@ -48,7 +48,7 @@ describe("sgpa", () => {
     assert.equal(rows.length, 1);
   });
 
-  it("getSgpaDetail posts encrypted instituteid/studentid/stynumber and returns response", async () => {
+  it("getSgpaDetail posts instituteid/studentid/stynumber and returns response", async () => {
     let seen;
     const fake = {
       async post(endpoint, payload) {
@@ -114,71 +114,12 @@ describe("sgpa", () => {
     assert.deepEqual(calls[2][1], { instituteid: "i1", studentid: "s1", stynumber: "3" });
   });
 
-  it("getSgpaSemesters catches HTTP 500 error and returns empty array", async () => {
-    const fake = {
-      async post() {
-        const err = new Error("Internal Server Error");
-        err.status = 500;
-        throw err;
-      },
-    };
-    const rows = await getSgpaSemesters(fake, { instituteid: "i1" }, { studentid: "s1", stynumber: "4" });
-    assert.deepEqual(rows, []);
-  });
-
-  it("getSgpaSemesters catches string status '500' or statusCode 500", async () => {
-    const fake = {
-      async post() {
-        const err = new Error("Internal Server Error");
-        err.status = "500";
-        throw err;
-      },
-    };
-    const rows = await getSgpaSemesters(fake, { instituteid: "i1" }, { studentid: "s1", stynumber: "4" });
-    assert.deepEqual(rows, []);
-  });
-
-  it("getSgpaSemesters catches HTTP 500 pattern in error message", async () => {
-    const fake = {
-      async post() {
-        throw new Error("Request failed (HTTP 500)");
-      },
-    };
-    const rows = await getSgpaSemesters(fake, { instituteid: "i1" }, { studentid: "s1", stynumber: "4" });
-    assert.deepEqual(rows, []);
-  });
-
-  it("getSgpaSemesters catches SQLGrammarException error and returns empty array", async () => {
-    const fake = {
-      async post() {
-        const err = new Error("org.hibernate.exception.SQLGrammarException: could not extract ResultSet");
-        throw err;
-      },
-    };
-    const rows = await getSgpaSemesters(fake, { instituteid: "i1" }, { studentid: "s1", stynumber: "4" });
-    assert.deepEqual(rows, []);
-  });
-
-  it("getSgpaSemesters catches SQLGrammarException when errors is a string or array", async () => {
-    const fake = {
-      async post() {
-        const err = new Error("Database query failed");
-        err.errors = "SQLGrammarException: relation does not exist";
-        throw err;
-      },
-    };
-    const rows = await getSgpaSemesters(fake, { instituteid: "i1" }, { studentid: "s1", stynumber: "4" });
-    assert.deepEqual(rows, []);
-  });
-
-  it("getSgpaSemesters safely handles null or non-array semesterList", async () => {
-    const fake = {
-      async post() {
-        return { response: { semesterList: null } };
-      },
-    };
-    const rows = await getSgpaSemesters(fake, { instituteid: "i1" }, { studentid: "s1", stynumber: "4" });
-    assert.deepEqual(rows, []);
+  it("rejects changed records while accepting explicit empty lists", async () => {
+    for (const semesterList of [null, undefined, {}, [null], [{ other: 2 }]]) {
+      const fake = { post: async () => ({ response: { semesterList } }) };
+      await assert.rejects(getSgpaSemesters(fake, {}, {}), { code: "INVALID_RESPONSE" });
+    }
+    assert.deepEqual(await getSgpaSemesters({ post: async () => ({ response: { semesterList: [] } }) }, {}, {}), []);
   });
 
   it("getSgpaSemesters rethrows AbortError without swallowing it", async () => {
@@ -211,7 +152,7 @@ describe("sgpa", () => {
     );
   });
 
-  it("getSgpaLatest degrades gracefully when getallsemesterdata throws 500", async () => {
+  it("semester list failures reach the view without overwriting saved data", async () => {
     const fake = {
       async post(endpoint) {
         if (endpoint.endsWith("/loadData")) {
@@ -225,10 +166,7 @@ describe("sgpa", () => {
         throw err;
       },
     };
-    const out = await getSgpaLatest(fake, { instituteid: "i1" });
-    assert.equal(out.currentsem, "4");
-    assert.equal(out.student.studentid, "s1");
-    assert.deepEqual(out.semesters, []);
+    await assert.rejects(getSgpaLatest(fake, { instituteid: "i1" }), { status: 500 });
   });
 
   it("getSgpaLatest falls back to stynumber when checkIfstudentmasterexist throws 500", async () => {
@@ -251,20 +189,8 @@ describe("sgpa", () => {
     assert.deepEqual(out.semesters, [{ stynumber: "3", sgpa: "8.5" }]);
   });
 
-  it("getSgpaLatest degrades gracefully when loadData throws 500", async () => {
-    const fake = {
-      async post() {
-        const err = new Error("Portal down");
-        err.status = 500;
-        throw err;
-      },
-    };
-    const out = await getSgpaLatest(fake, { instituteid: "i1" });
-    assert.deepEqual(out, { student: null, currentsem: null, semesters: [] });
-  });
-
-  it("getSgpaLatest rethrows 502/503/504 gateway outages instead of caching empty data", async () => {
-    for (const status of [502, 503, 504]) {
+  it("getSgpaLatest rethrows 500/502/503/504 gateway outages instead of caching empty data", async () => {
+    for (const status of [500, 502, 503, 504]) {
       const fake = {
         async post() {
           const err = new Error("JUET's portal is down (not us).");
