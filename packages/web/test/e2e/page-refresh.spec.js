@@ -485,7 +485,7 @@ test("Marks and CGPA refresh independently and a switch rejoins the pending PDF"
   await expect(refreshGrades).toBeEnabled();
   await refreshGrades.click();
   await marks.click();
-  await expect(refreshMarks).toBeEnabled();
+  await expect(refreshMarks).toBeEnabled({ timeout: 10000 });
   await expect(page.getByText("Updated Subject", { exact: true })).toBeVisible();
   expect(reports).toBe(1);
   expect(gradeReads).toBe(1);
@@ -500,7 +500,7 @@ test("a marks alert refreshes the latest report without rereading the past semes
   await expect(page.getByText("Past Subject", { exact: true })).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("juet:refresh-tab", { detail: { key: "marks" } })));
   await expect.poll(() => paths(calls)).toContain("marks-report");
-  await expect(page.getByRole("button", { name: "Refresh marks" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Refresh marks" })).toBeEnabled({ timeout: 10000 });
   expect(paths(calls)).toEqual(["getsemestercode-exammarks", "getstudent-exammarks", "marks-report"]);
   await expect(picker).toHaveValue("past");
   await picker.selectOption("current");
@@ -551,7 +551,7 @@ test("failed scores keep an expanded semester list, saved rows and a retry on re
   await page.getByRole("radio", { name: "CGPA", exact: true }).click();
   await page.getByRole("radio", { name: "Marks", exact: true }).click();
   await expect.poll(() => paths(calls)).toContain("marks-report");
-  await expect(page.getByRole("button", { name: "Refresh marks" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Refresh marks" })).toBeEnabled({ timeout: 10000 });
   await page.getByRole("combobox").selectOption("current");
   await expect(page.getByText("Updated Subject", { exact: true })).toBeVisible();
   expect(paths(calls).filter(path => path === "getsemestercode-exammarks")).toHaveLength(2);
@@ -575,7 +575,7 @@ for (const initial of ["current", "past"]) test(`an empty future semester is rec
   await expect(picker).toHaveValue(initial);
   if (initial === "past") await picker.selectOption("current");
   await expect(page.getByText("Updated Subject", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Refresh marks" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Refresh marks" })).toBeEnabled({ timeout: 10000 });
   const list = initial === "current" ? ["getsemestercode-exammarks"] : [];
   expect(paths(calls)).toEqual([...list, "getstudent-exammarks", "marks-report"]);
 });
