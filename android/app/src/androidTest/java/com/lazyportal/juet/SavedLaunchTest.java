@@ -30,7 +30,10 @@ public class SavedLaunchTest {
         "function save(key,data){localStorage.setItem('juet.cache.'+key+':savedtest:i',JSON.stringify({updatedAt:Date.now(),data:data}))}" +
         "save('att.initial',{semesters:[],rows:[{subjectid:'s',subjectcode:'NETWORKS(CS101)',Lpercentage:80}]});" +
         "save('marks.latest',{historyRecovered:true,semesters:[{registrationid:'r',registrationcode:'2026ODDSEM'}]," +
-        "rows:[{subjectcode:'PH304',eventcode:'T1',obtainedmarks:12,fullmarks:15}]});window.seeded=true;</script>";
+        "rows:[{subjectcode:'PH304',eventcode:'T1',obtainedmarks:12,fullmarks:15}]});" +
+        // Earlier activities can install the hosted worker. LOAD_NO_CACHE still lets it serve the app.
+        "navigator.serviceWorker.getRegistration('/').then(reg => reg?.unregister())" +
+        ".then(() => window.seeded = true);</script>";
 
     private static WebResourceRequest get(String url, boolean main) {
         return new WebResourceRequest() {
@@ -102,13 +105,14 @@ public class SavedLaunchTest {
                 view.setNetworkAvailable(false);
                 view.loadDataWithBaseURL(activity.getBridge().getAppUrl() + "/", SEED, "text/html", "UTF-8", null);
             });
-            await(scenario, "window.seeded === true");
             try {
+                await(scenario, "window.seeded === true");
                 scenario.onActivity(activity -> {
                     WebView view = activity.getBridge().getWebView();
                     view.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
                     view.loadUrl(activity.getBridge().getAppUrl());
                 });
+                await(scenario, "!!document.querySelector('script[src^=\"/__saved__/assets/\"]')");
                 await(scenario, "document.querySelector('.att-subject-row')?.textContent.toLowerCase().includes('networks')");
                 await(scenario, "!!window.Capacitor && window.Capacitor.isNativePlatform()");
                 evaluate(scenario, "Array.from(document.querySelectorAll('nav button')).find(b=>b.textContent.includes('Results')).click()");
