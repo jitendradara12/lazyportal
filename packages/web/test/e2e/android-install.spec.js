@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { banner, openApp, waitForLogin, renewSession, emitNativePrompt, DISMISSAL_KEY, RELEASES_URL } from "./helpers.js";
+import { banner, mockPortal, openApp, waitForLogin, renewSession, emitNativePrompt, DISMISSAL_KEY, RELEASES_URL, SESSION } from "./helpers.js";
 
 test("captures the event, preserves it across login, and prompts only on a trusted tap", async ({ page }) => {
   await openApp(page);
@@ -183,25 +183,27 @@ test("tapping Update on Attendance downloads the advertised APK and stays on Att
 test("tapping the update row downloads the release APK in the browser", async ({ page, context }) => {
   await mockApkDownload(context, V104_APK_URL);
   await mockAppVersion(page, "1.0.3");
-  await openApp(page, { dashboard: true });
+  await mockPortal(page);
+  await page.addInitScript(session => localStorage.setItem("juet.portal.session.v1", JSON.stringify(session)), SESSION);
   await page.route("https://api.github.com/repos/jitendradara12/lazyportal/releases/latest", (route) => route.fulfill({
     json: {
       tag_name: "v1.0.4",
       assets: [{ name: "app-release.apk", state: "uploaded" }],
     },
   }));
-  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "More", exact: true }).click();
+  // A tap on More would start the haptic cooldown before we tap Update.
+  await page.goto("/#more");
   const update = page.getByRole("link", { name: "Update 1.0.3 → 1.0.4", exact: true });
   await expect(update).toBeVisible();
   await expect(update).toHaveAccessibleDescription("Download in browser and open the APK to update.");
 
-  const hapticsBefore = await page.evaluate(() => window.__haptics);
+  expect(await page.evaluate(() => window.__haptics)).toBe(0);
   const downloading = context.waitForEvent("download");
   await update.click();
   const download = await downloading;
   expect(download.suggestedFilename()).toBe("app-release.apk");
   expect(await download.failure()).toBeNull();
-  expect(await page.evaluate(() => window.__haptics)).toBe(hapticsBefore + 1);
+  expect(await page.evaluate(() => window.__haptics)).toBe(1);
 });
 
 test("legacy Android APKs without getAppVersion see a direct update banner even when GitHub API is offline", async ({ page }) => {
