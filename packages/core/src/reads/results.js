@@ -3,7 +3,7 @@ import { mergeMarkRows, parseMarksReport } from "../marks.js";
 import { featurePostEndpoints, isMarksReportPath, marksReportEndpoints } from "./endpoints.js";
 import { asArray, isFatalPortalError, isFutureSemester } from "./shared.js";
 
-// Both marks and grades prefer the first registration. Try at most one
+// Marks prefer the first registration. Try at most one
 // previous term, and only replace the primary result if it has rows.
 // A failed PDF backfill belongs to the chosen term and must stay visible.
 export async function latestResult(semesters, read, signal) {
@@ -30,57 +30,6 @@ export async function latestResult(semesters, read, signal) {
   }
   if (!primary) throw primaryError;
   return result(first, primary);
-}
-
-/** Grade card student info (branch/program needed for the grade call). Encrypted {instituteid}. */
-export async function getGradeStudentInfo(client, session) {
-  const body = await client.post(featurePostEndpoints.cgpa.gradeInfo, {
-    instituteid: session.instituteid,
-  });
-  return body.response?.studentinfo ?? null;
-}
-
-/** Grade card semester list. Encrypted {instituteid}. */
-export async function getGradeRegistrations(client, session) {
-  const body = await client.post(featurePostEndpoints.cgpa.gradeRegistrations, {
-    instituteid: session.instituteid,
-  });
-  return asArray(body.response?.registrations);
-}
-
-/** Grade rows: subjectcode, subjectdesc, grade, earnedcredit, gradepoint, minorsubject. */
-export async function getGradeCard(client, session, { registrationid, branchid, programid }) {
-  const body = await client.post(featurePostEndpoints.cgpa.grades, {
-    instituteid: session.instituteid,
-    registrationid,
-    branchid,
-    programid,
-  });
-  return asArray(body.response?.gradecard);
-}
-
-/** Grades in one call: info -> latest non-empty registration -> rows. */
-export async function getGradesLatest(client, session) {
-  const [info, semesters] = await Promise.all([
-    getGradeStudentInfo(client, session),
-    getGradeRegistrations(client, session),
-  ]);
-  const sem = semesters[0];
-  if (!sem || !info) {
-    return {
-      info,
-      semesters,
-      registrationid: sem?.registrationid ?? null,
-      registrationcode: sem?.registrationcode ?? null,
-      rows: [],
-    };
-  }
-  const grade = await latestResult(semesters, async ({ registrationid }) => ({
-    rows: await getGradeCard(client, session, {
-      registrationid, branchid: info.branchid, programid: info.programid,
-    }),
-  }));
-  return { info, ...grade };
 }
 
 /** Marks LOV: semester list. Encrypted — official app AES-encrypts {instituteid} here. */

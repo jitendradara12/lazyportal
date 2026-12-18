@@ -1,6 +1,3 @@
-// Pure helpers for the CGPA view. JUET's SGPA/grade-card payloads vary in key
-// names between endpoints, so every read goes through a small alias list.
-
 type Row = Record<string, unknown>;
 
 function pick(row: Row | null | undefined, keys: string[]): unknown {
@@ -13,7 +10,7 @@ function pick(row: Row | null | undefined, keys: string[]): unknown {
 }
 
 export function toNumber(value: unknown): number | null {
-  if (value == null || String(value).trim() === "") return null;
+  if ((typeof value !== "number" && typeof value !== "string") || String(value).trim() === "") return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 }
@@ -23,10 +20,11 @@ export interface Term {
   sgpa: number | null;
   cgpa: number | null;
   credits: number | null;
-  points?: number | null;
+  points: number | null;
+  cumulative: { points: number; credits: number } | null;
+  courses?: CourseGrade[];
+  sum?: ReturnType<typeof totals>;
   forecasted?: boolean;
-  coursePlan?: { grades: CourseGrade[]; sum: ReturnType<typeof totals> };
-  raw: Row;
 }
 
 export interface CourseGrade {
@@ -44,54 +42,13 @@ export interface CourseGrade {
   fail: boolean;
 }
 
-const STY_KEYS = ["stynumber", "semester", "stynumberdesc"];
-const TERM_CREDIT_KEYS = ["totalcoursecredit", "earnedcredit", "totalearnedcredit", "registeredcredit"];
-
-// Older responses sometimes put the GPA itself in the points field.
-function gpa(value: unknown): number | null {
-  const n = toNumber(value);
-  return n != null && n >= 0 && n <= 10 ? n : null;
-}
-
-function computeTermPoints(sgpa: number | null, credits: number | null): number | null {
-  if (sgpa == null || credits == null) return null;
-  return Math.round(sgpa * credits * 2) / 2;
-}
-
-/** Normalise semester rows into ordered terms, keeping only rows with a semester number. */
-export function toTerms(rows: Row[] | null | undefined): Term[] {
-  return (rows ?? [])
-    .map((raw) => {
-      const published = gpa(raw?.sgpa);
-      const sgpa = published ?? gpa(raw?.sgpapoints);
-      const cgpa = gpa(raw?.cgpa) ?? gpa(raw?.cgpapoints);
-      const credits = toNumber(pick(raw, TERM_CREDIT_KEYS));
-      const legacyPoints = toNumber(raw?.sgpapoints);
-      const points = toNumber(raw?.totalpointsecuredsgpa) ??
-        (published != null ? legacyPoints : null) ??
-        toNumber(pick(raw, ["pointssecured", "points"])) ??
-        (legacyPoints != null && legacyPoints > 10 ? legacyPoints : computeTermPoints(sgpa, credits));
-      return {
-        sty: toNumber(pick(raw, STY_KEYS)) ?? NaN,
-        sgpa,
-        cgpa,
-        credits,
-        points,
-        raw,
-      };
-    })
-    .filter((t) => Number.isFinite(t.sty) && t.sty > 0)
-    .sort((a, b) => a.sty - b.sty);
-}
-
 const CODE_KEYS = ["subjectcode", "subjectno"];
 const NAME_KEYS = ["subjectdesc", "subjectname", "subject"];
 const GRADE_KEYS = ["grade", "gradeawarded", "gradecode"];
 const CREDIT_KEYS = ["course_credits", "coursecreditpoint", "coursecredit", "coursecreditpoints", "credits", "credit"];
 const GP_KEYS = ["gradepoint", "gradepoints"];
-const POINT_KEYS = ["sgpapoint", "sgpapoints", "pointssecured", "points"];
 
-/** Normalise grade-card / semester-detail subject rows. */
+/** Normalise grade-card subject rows. */
 export function toCourses(rows: Row[] | null | undefined): CourseGrade[] {
   return (rows ?? [])
     .filter((r) => r && typeof r === "object")
@@ -101,9 +58,12 @@ export function toCourses(rows: Row[] | null | undefined): CourseGrade[] {
       const fail = failFlag === "Y" || /^(F|FAIL|FAILED)$/i.test(String(r.passfail ?? "").trim()) || isFail(grade);
       const earned = toNumber(pick(r, ["earned_credit", "earnedcredit"]));
       // A failed paper with no earned credit is not necessarily a zero-credit course.
-      const credits = toNumber(pick(r, CREDIT_KEYS)) ?? (fail && earned === 0 ? null : earned);
-      const gradePoint = toNumber(pick(r, GP_KEYS));
-      const points = toNumber(pick(r, POINT_KEYS)) ?? (gradePoint != null && credits != null ? gradePoint * credits : null);
+      const credit = pick(r, CREDIT_KEYS);
+      const weight = credit == null ? (fail && earned === 0 ? null : earned) : toNumber(credit);
+      const credits = weight != null && weight >= 0 ? weight : null;
+      const gp = toNumber(pick(r, GP_KEYS));
+      const gradePoint = gp != null && gp >= 0 && gp <= 10 ? gp : null;
+      const points = gradePoint != null && credits != null ? gradePoint * credits : null;
       return {
         code: String(pick(r, CODE_KEYS) ?? ""),
         name: String(pick(r, NAME_KEYS) ?? ""),
@@ -119,16 +79,6 @@ export function toCourses(rows: Row[] | null | undefined): CourseGrade[] {
     .filter((c) => c.code || c.name);
 }
 
-/** Subject rows from a getSgpaDetail response, whichever list key it uses. */
-export function detailRows(response: unknown): Row[] {
-  if (!response || typeof response !== "object") return [];
-  const r = response as Row;
-  for (const key of ["semesterList", "subjectlist", "subjectList", "gradecard", "detail"]) {
-    if (Array.isArray(r[key])) return r[key] as Row[];
-  }
-  return [];
-}
-
 export const isFail = (grade: string) => /^(F|E|I|AB|X)$/i.test(grade.trim());
 
 /** Tight Y-range for the chart so small GPA movements stay legible. */
@@ -139,12 +89,13 @@ export function gpaRange(terms: Term[]): { min: number; max: number } {
   return { min, max: 10 };
 }
 
+const gpaFormat = new Intl.NumberFormat("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export function formatGpa(value: number | null) {
-  return value == null ? "—" : value.toFixed(2);
+  return value == null ? "—" : gpaFormat.format(value);
 }
 
 export function formatCredits(value: number | null) {
-  return value == null ? "—" : Number.isInteger(value) ? String(value) : String(Math.round(value * 10) / 10);
+  return value == null ? "—" : String(Math.round(value * 100) / 100);
 }
 
 /** Courses that count toward SGPA (audit/pass-only subjects carry no credit). */
@@ -226,65 +177,67 @@ export function formatSubjectName(raw: string): string {
     .join(" ");
 }
 
-export interface CumulativeStats {
-  completedTerms: number;
-  credits: number;
-  points: number;
-  maxPoints: number;
-  cgpa: number | null;
-  defaultTermCredits: number;
+export interface GradeCard {
+  registrationid: string | number;
+  registrationcode?: string;
+  registrationdesc?: string;
+  stynumber?: number | string;
+  rows: Row[] | null;
 }
 
-export function resolveTermPoints(term: Term): number | null {
-  if (term.points !== undefined) return term.points;
-  return computeTermPoints(term.sgpa, term.credits);
+// Every plotted point, including forecasts, extends the same unrounded totals.
+// Once a card is missing we can still show later SGPAs, but not a partial CGPA.
+export function appendTerm(terms: Term[], term: Omit<Term, "cgpa" | "cumulative">) {
+  const previous = terms.at(-1);
+  const prior = previous ? previous.cumulative : { points: 0, credits: 0 };
+  const cumulative = prior && term.points != null && term.credits != null
+    ? { points: prior.points + term.points, credits: prior.credits + term.credits }
+    : null;
+  const cgpa = cumulative?.credits ? cumulative.points / cumulative.credits : null;
+  terms.push({ ...term, cumulative, cgpa });
 }
 
-/** Aggregate cumulative credits, grade points, max points, and CGPA across terms (optionally up to `upToSty`). */
-export function cumulativeStats(terms: Term[], upToSty?: number): CumulativeStats {
-  const slice = (upToSty == null ? terms : terms.filter((t) => t.sty <= upToSty))
-    .slice()
-    .sort((a, b) => a.sty - b.sty);
+function period(card: GradeCard) {
+  const code = String(card.registrationcode ?? "").trim() || String(card.registrationdesc ?? "").trim();
+  const match = code.match(/^(\d{4})(ODD|EVE|EVEN)(?:SEM)?$/i);
+  return match ? Number(match[1]) * 2 + Number(match[2].toUpperCase() === "ODD") : null;
+}
 
-  let credits = 0;
-  let points = 0;
-  let creditSumForAvg = 0;
-  let creditTermCount = 0;
+export function gradeCard(rows: GradeCard["rows"]) {
+  const courses = toCourses(rows);
+  const complete = courses.length === rows?.length &&
+    courses.every(c => c.credits === 0 || c.points != null);
+  return { courses, sum: complete ? totals(courses) : undefined };
+}
 
-  for (const term of slice) {
-    const termCredits = term.credits ?? 0;
-    if (termCredits > 0) {
-      creditSumForAvg += termCredits;
-      creditTermCount += 1;
-      const pts = resolveTermPoints(term);
-      if (pts != null) {
-        credits += termCredits;
-        points += pts;
-      }
+export function toTerms(cards: GradeCard[] = []): Term[] {
+  // JUET lists newest first. Prefer explicit semester numbers, then academic
+  // periods. Never infer chronology from opaque registration IDs.
+  const ordered = cards.map(card => ({ card, sty: toNumber(card.stynumber), period: period(card) }));
+  const numbered = ordered.every(t => t.sty != null && Number.isInteger(t.sty) && t.sty > 0);
+  const dated = ordered.every(t => t.period != null);
+  if (numbered) ordered.sort((a, b) => a.sty! - b.sty!);
+  else if (dated) ordered.sort((a, b) => a.period! - b.period!);
+  else ordered.reverse();
+
+  // Empty registrations after the last published result stay forecast slots.
+  while (ordered.length && !ordered.at(-1)?.card.rows?.length) ordered.pop();
+  const terms: Term[] = [];
+  for (const { card, sty, period } of ordered) {
+    const slot = numbered ? sty! : dated ? period! - ordered[0].period! + 1 : terms.length + 1;
+    // Bound placeholders if a malformed semester number looks like a year.
+    while (slot <= 32 && terms.length + 1 < slot) {
+      appendTerm(terms, { sty: terms.length + 1, sgpa: null, points: null, credits: null });
     }
+    const { courses, sum } = gradeCard(card.rows);
+    appendTerm(terms, {
+      sty: terms.length + 1, courses, sum,
+      sgpa: sum?.sgpa ?? null,
+      points: sum?.count ? sum.points : null,
+      credits: sum?.count ? sum.credits : null,
+    });
   }
-
-  let fallbackCgpa: number | null = null;
-  for (let i = slice.length - 1; i >= 0; i--) {
-    if (slice[i].cgpa != null) {
-      fallbackCgpa = slice[i].cgpa;
-      break;
-    }
-  }
-
-  const maxPoints = credits * 10;
-  const cgpa = credits > 0 ? points / credits : fallbackCgpa;
-  const defaultTermCredits =
-    creditTermCount > 0 ? Math.round((creditSumForAvg / creditTermCount) * 2) / 2 : 21;
-
-  return {
-    completedTerms: slice.filter((t) => !t.forecasted).length,
-    credits,
-    points,
-    maxPoints,
-    cgpa,
-    defaultTermCredits,
-  };
+  return terms;
 }
 
 /** Smooth curve through points (Catmull-Rom as cubic Beziers) in a 0-100 box. */

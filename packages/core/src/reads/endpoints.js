@@ -29,9 +29,5 @@ export const featurePostEndpoints = Object.freeze({
     gradeInfo: "/studentgradecard/getstudentinfo",
     gradeRegistrations: "/studentgradecard/getregistrationList",
     grades: "/studentgradecard/showstudentgradecard",
-    sgpaInfo: "/studentsgpacgpa/loadData",
-    sgpaCurrent: "/studentsgpacgpa/checkIfstudentmasterexist",
-    sgpaSemesters: "/studentsgpacgpa/getallsemesterdata",
-    sgpaDetail: "/studentsgpacgpa/getallsemesterdatadetail",
   }),
 });

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { sessionCacheKey } from "./useFeature";
 import { usePersistentState } from "./usePersistentState";
 import { selectionHaptic } from "../lib/nativeInteractions";
-import { cumulativeStats, type Term } from "../lib/cgpa";
+import { formatGpa, type Term } from "../lib/cgpa";
 import type { Session } from "../types";
 import { parseForecasts, pruneForecasts, projectForecasts, type ForecastInput } from "../lib/forecast";
 import { useStableHandler } from "./useStableHandler";
@@ -30,7 +30,7 @@ export function useGradeForecasts(session: Session, actualTerms: Term[]) {
   const preview = draft && draft.key === forecastKey && draft.sty > (latestActualSty ?? 0) && !forecasts[draft.sty]
     ? draft : null;
   if (draft && !preview) setDraft(null);
-  const { terms: projectedTerms, actualStats } = useMemo(
+  const { terms: projectedTerms, defaultCredits } = useMemo(
     () => projectForecasts(actualTerms, preview ? { ...forecasts, [preview.sty]: preview.input } : forecasts),
     [actualTerms, forecasts, preview],
   );
@@ -38,7 +38,7 @@ export function useGradeForecasts(session: Session, actualTerms: Term[]) {
     if (forecasts !== inputs) saveForecasts(forecasts);
   }, [forecasts, inputs, saveForecasts]);
 
-  // Reconcile during render so a newly published term never requests the old detail first.
+  // Follow newly published results when they replace the selected forecast.
   const [choice, choose] = useState<{ picked: number | null; latest: number | null }>({
     picked: null, latest: latestActualSty,
   });
@@ -60,19 +60,17 @@ export function useGradeForecasts(session: Session, actualTerms: Term[]) {
   const isActualSelected = activeTerm != null && !isForecastSelected;
 
   const prevTerm = activeIdx > 0 ? projectedTerms[activeIdx - 1] : null;
-  const delta =
-    activeTerm?.cgpa != null && prevTerm?.cgpa != null ? activeTerm.cgpa - prevTerm.cgpa : null;
-  const cumStats = useMemo(
-    () => (selected != null ? cumulativeStats(projectedTerms, selected) : null),
-    [projectedTerms, selected],
-  );
+  // Compare the two values the chart displays. The underlying totals stay exact.
+  const delta = activeTerm?.cgpa != null && prevTerm?.cgpa != null
+    ? Number(formatGpa(activeTerm.cgpa)) - Number(formatGpa(prevTerm.cgpa)) : null;
+
 
   const handleSelectSlot = useStableHandler((sty: number) => {
     const isActual = actualTerms.some((t) => t.sty === sty);
     if (!isActual && !forecasts[sty]) {
-      const baseCgpa = latestActual?.cgpa ?? actualStats.cgpa;
+      const baseCgpa = latestActual?.cgpa;
       const defaultSgpa = baseCgpa != null ? Math.min(10, Math.max(4, Math.round(baseCgpa * 10) / 10)) : 8.0;
-      setDraft({ key: forecastKey, sty, input: { sgpa: defaultSgpa, credits: actualStats.defaultTermCredits } });
+      setDraft({ key: forecastKey, sty, input: { sgpa: defaultSgpa, credits: defaultCredits } });
     } else {
       setDraft(null);
     }
@@ -102,9 +100,9 @@ export function useGradeForecasts(session: Session, actualTerms: Term[]) {
   };
 
   return {
-    projectedTerms, latestActual, activeTerm, selected, prevTerm, delta, cumStats,
+    projectedTerms, activeTerm, selected, prevTerm, delta,
     isForecastSelected, isActualSelected, activeForecast,
-    defaultCredits: actualStats.defaultTermCredits,
+    defaultCredits,
     handleSelectSlot, resetTermForecast, updateForecast,
     savePreview: preview ? () => {
       selectionHaptic();

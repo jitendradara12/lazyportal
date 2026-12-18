@@ -1,4 +1,4 @@
-import { formatCredits, formatGpa, formatSubjectName, totals, type CourseGrade } from "../../lib/cgpa";
+import { formatCredits, formatGpa, formatSubjectName, type totals, type CourseGrade } from "../../lib/cgpa";
 
 export function PointsCell({ course }: { course: Pick<CourseGrade, "credits" | "points" | "maxPoints"> }) {
   if (!course.credits) return <td className="num paper-points is-nil">—</td>;
@@ -33,8 +33,11 @@ export function PointsFooter({ sum }: { sum: ReturnType<typeof totals> }) {
   );
 }
 
-export function PaperTable({ caption, courses }: { caption: string; courses: CourseGrade[] }) {
-  const sum = totals(courses);
+export function PaperTable({ caption, courses, sum }: {
+  caption: string;
+  courses: CourseGrade[];
+  sum?: ReturnType<typeof totals>;
+}) {
   return (
     <table className="paper-table">
       <caption className="sr-only">{caption}</caption>
@@ -61,7 +64,7 @@ export function PaperTable({ caption, courses }: { caption: string; courses: Cou
           );
         })}
       </tbody>
-      {courses.every(c => c.credits === 0 || (c.credits != null && c.points != null)) && <PointsFooter sum={sum} />}
+      {sum && <PointsFooter sum={sum} />}
     </table>
   );
 }

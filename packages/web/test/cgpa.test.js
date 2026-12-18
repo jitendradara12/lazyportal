@@ -5,14 +5,12 @@ const {
   toNumber,
   toTerms,
   toCourses,
-  detailRows,
   isFail,
   gpaRange,
   formatGpa,
   formatCredits,
   totals,
   formatSubjectName,
-  cumulativeStats,
 } = await import("../src/lib/cgpa.ts");
 const {
   GRADE_SCALE,
@@ -36,37 +34,6 @@ test("toNumber parses numbers and filters out empty or invalid values", () => {
   assert.equal(toNumber(Infinity), null);
   assert.equal(toNumber(-Infinity), null);
   assert.equal(toNumber(NaN), null);
-});
-
-test("toTerms normalizes semester rows, sorts by sty, and ignores invalid rows", () => {
-  assert.deepEqual(toTerms(null), []);
-  assert.deepEqual(toTerms([]), []);
-
-  const rows = [
-    { stynumber: "3", sgpa: "8.50", cgpa: "8.20", earnedcredit: "24" },
-    { semester: 1, sgpapoints: 7.8, cgpapoints: 7.8, totalearnedcredit: 22 },
-    { stynumberdesc: "2", sgpa: 8.0, cgpa: 7.9, totalcoursecredit: 23 },
-    { stynumber: "0", sgpa: 5.0 }, // filtered out because sty <= 0
-    { sgpa: 6.0 }, // filtered out because no sty
-    { stynumber: "invalid" }, // filtered out because NaN
-  ];
-
-  const terms = toTerms(rows);
-  assert.equal(terms.length, 3);
-  assert.equal(terms[0].sty, 1);
-  assert.equal(terms[0].sgpa, 7.8);
-  assert.equal(terms[0].cgpa, 7.8);
-  assert.equal(terms[0].credits, 22);
-
-  assert.equal(terms[1].sty, 2);
-  assert.equal(terms[1].sgpa, 8.0);
-  assert.equal(terms[1].cgpa, 7.9);
-  assert.equal(terms[1].credits, 23);
-
-  assert.equal(terms[2].sty, 3);
-  assert.equal(terms[2].sgpa, 8.5);
-  assert.equal(terms[2].cgpa, 8.2);
-  assert.equal(terms[2].credits, 24);
 });
 
 test("toCourses normalizes course rows, computing points, maxPoints, and fail state", () => {
@@ -166,20 +133,6 @@ test("totals correctly aggregates user's real semester 1 results and skips zero-
   assert.equal(t.sgpa.toFixed(2), "8.03");
 });
 
-test("detailRows finds subject array from various JUET response keys", () => {
-  assert.deepEqual(detailRows(null), []);
-  assert.deepEqual(detailRows(undefined), []);
-  assert.deepEqual(detailRows("not an object"), []);
-  assert.deepEqual(detailRows({}), []);
-
-  const sample = [{ subjectcode: "CS101" }];
-  assert.deepEqual(detailRows({ semesterList: sample }), sample);
-  assert.deepEqual(detailRows({ subjectlist: sample }), sample);
-  assert.deepEqual(detailRows({ subjectList: sample }), sample);
-  assert.deepEqual(detailRows({ gradecard: sample }), sample);
-  assert.deepEqual(detailRows({ detail: sample }), sample);
-});
-
 test("isFail identifies failing and incomplete grades", () => {
   assert.equal(isFail("F"), true);
   assert.equal(isFail("f"), true);
@@ -203,14 +156,14 @@ test("gpaRange determines tight chart y-range", () => {
   assert.deepEqual(gpaRange([]), { min: 0, max: 10 });
 
   const terms = [
-    { sty: 1, sgpa: 7.5, cgpa: 7.5, credits: 20, raw: {} },
-    { sty: 2, sgpa: 8.2, cgpa: 7.85, credits: 20, raw: {} },
+    { sty: 1, sgpa: 7.5, cgpa: 7.5, credits: 20 },
+    { sty: 2, sgpa: 8.2, cgpa: 7.85, credits: 20 },
   ];
   // min value is 7.5 -> Math.floor(7.5) - 1 = 6
   assert.deepEqual(gpaRange(terms), { min: 6, max: 10 });
 
   const lowTerms = [
-    { sty: 1, sgpa: 1.5, cgpa: 1.5, credits: 20, raw: {} },
+    { sty: 1, sgpa: 1.5, cgpa: 1.5, credits: 20 },
   ];
   // min value is 1.5 -> Math.floor(1.5) - 1 = 0 (bounded by 0)
   assert.deepEqual(gpaRange(lowTerms), { min: 0, max: 10 });
@@ -229,30 +182,59 @@ test("formatGpa and formatCredits format numbers gracefully", () => {
   assert.equal(formatCredits(0), "0");
 });
 
-const REAL_S1_TO_S4_ROWS = [
-  { stynumber: 1, sgpa: 8.03, cgpa: 8.03, earnedcredit: 19.5 },
-  { stynumber: 2, sgpa: 8.51, cgpa: 8.29, earnedcredit: 22.5 },
-  { stynumber: 3, sgpa: 8.1, cgpa: 8.23, earnedcredit: 20 },
-  { stynumber: 4, sgpa: 7.0, cgpa: 7.92, earnedcredit: 21 },
+function card(stynumber, weights) {
+  return { registrationid: String(stynumber), stynumber, rows: weights.map(([earnedcredit, gradepoint], index) =>
+    ({ subjectcode: "C" + index, earnedcredit, gradepoint })) };
+}
+
+const history = [
+  card(1, [[19, 8], [0.5, 9]]),
+  card(2, [[11, 8], [11.5, 9]]),
+  card(3, [[18, 8], [2, 9]]),
+  card(4, [[3, 6], [4, 7], [4, 7], [3, 7], [1, 8], [1, 7], [1, 7], [1, 6], [3, 8]]),
 ];
 
-test("toTerms computes points from explicit point keys or rounds sgpa * credits to nearest 0.5", () => {
-  const realTerms = toTerms(REAL_S1_TO_S4_ROWS);
-  assert.deepEqual(
-    realTerms.map((t) => t.points),
-    [156.5, 191.5, 162, 147],
-  );
+test("grade cards give every semester's own SGPA and running credit-weighted CGPA", () => {
+  const terms = toTerms([card(5, []), ...history.slice().reverse()]);
+  assert.deepEqual(terms.map(t => t.points), [156.5, 191.5, 162, 147]);
+  assert.deepEqual(terms.map(t => formatGpa(t.sgpa)), ["8.03", "8.51", "8.10", "7.00"]);
+  assert.deepEqual(terms.map(t => formatGpa(t.cgpa)), ["8.03", "8.29", "8.23", "7.92"]);
+  assert.deepEqual(terms[1].cumulative, { credits: 42, points: 348 });
+  assert.deepEqual(terms[3].cumulative, { credits: 83, points: 657 });
+  assert.equal(terms[3].courses.length, 9);
+  assert.equal(projectForecasts(terms, {}).defaultCredits, 21);
+  assert.equal(projectForecasts([], {}).defaultCredits, 21);
+});
 
-  const explicit = toTerms([
-    { stynumber: 1, sgpa: 8.0, earnedcredit: 20, sgpapoints: 159.5 },
-    { stynumber: 2, sgpa: 8.5, earnedcredit: 20, pointssecured: 170 },
-    { stynumber: 3, sgpa: 9.0, earnedcredit: 20, points: 180 },
-    { stynumber: 4, sgpa: 8.0, earnedcredit: null },
-  ]);
-  assert.deepEqual(
-    explicit.map((t) => t.points),
-    [159.5, 170, 180, null],
-  );
+test("unrounded grade-card weights override any summary fields and feed projections", () => {
+  const first = card(1, [[1.25, 7], [2, 8]]);
+  Object.assign(first.rows[0], { sgpapoints: 10, points: 9 });
+  const terms = toTerms([first, card(2, [[1, 6]])]);
+  assert.equal(terms[0].points, 24.75);
+  assert.equal(formatCredits(terms[0].points), "24.75");
+  assert.equal(terms[1].cgpa, 30.75 / 4.25);
+  assert.equal(projectForecasts(terms, { 3: { sgpa: 9, credits: 2 } }).terms[2].cgpa, 48.75 / 6.25);
+  assert.equal(formatGpa(8.075), "8.08");
+});
+
+test("incomplete semesters prevent partial CGPA and projections, but preserve independent SGPAs", () => {
+  for (const gradepoint of [null, "", false, -1, 11, "abc"]) {
+    const terms = toTerms([card(1, [[1, 8], [2, gradepoint]]), history[1]]);
+    assert.equal(terms[0].sgpa, null);
+    assert.equal(terms[1].sgpa, 191.5 / 22.5);
+    assert.equal(terms[1].cgpa, null);
+    assert.equal(projectForecasts(terms, { 3: { sgpa: 9 } }).terms[2].cgpa, null);
+  }
+  for (const cards of [
+    [history[0], history[2]],
+    [history[0], card(2, []), history[2]],
+    [{ registrationcode: "2025ODDSEM", rows: history[2].rows },
+     { registrationcode: "2024ODDSEM", rows: history[0].rows }],
+  ]) {
+    const terms = toTerms(cards);
+    assert.deepEqual(terms.map(t => formatGpa(t.sgpa)), ["8.03", "—", "8.10"]);
+    assert.equal(terms[2].cgpa, null);
+  }
 });
 
 test("formatSubjectName preserves technical acronyms, Roman numerals, mixed tokens, minor words, and hyphen spacing", () => {
@@ -292,42 +274,6 @@ test("GRADE_SCALE and gradeToPoint map JUET letter grades accurately", () => {
   assert.equal(gradeToPoint(""), null);
 });
 
-test("cumulativeStats verifies S1-S4 real data and supports upToSty slicing and fallbacks", () => {
-  const realTerms = toTerms(REAL_S1_TO_S4_ROWS);
-  const all = cumulativeStats(realTerms);
-  assert.equal(all.completedTerms, 4);
-  assert.equal(all.points, 657);
-  assert.equal(all.credits, 83);
-  assert.equal(all.maxPoints, 830);
-  assert.equal(formatGpa(all.cgpa), "7.92");
-  assert.equal(all.defaultTermCredits, 21);
-
-  const upToS2 = cumulativeStats(realTerms, 2);
-  assert.equal(upToS2.completedTerms, 2);
-  assert.equal(upToS2.points, 348);
-  assert.equal(upToS2.credits, 42);
-  assert.equal(upToS2.maxPoints, 420);
-  assert.equal(formatGpa(upToS2.cgpa), "8.29");
-
-  const empty = cumulativeStats([]);
-  assert.deepEqual(empty, {
-    completedTerms: 0,
-    credits: 0,
-    points: 0,
-    maxPoints: 0,
-    cgpa: null,
-    defaultTermCredits: 21,
-  });
-
-  const noCredits = cumulativeStats([
-    { sty: 1, sgpa: 8.1, cgpa: 8.1, credits: null, points: null, raw: {} },
-    { sty: 2, sgpa: 8.5, cgpa: 8.3, credits: 0, points: null, raw: {} },
-  ]);
-  assert.equal(noCredits.credits, 0);
-  assert.equal(noCredits.cgpa, 8.3);
-  assert.equal(noCredits.defaultTermCredits, 21);
-});
-
 test("forecastCoursesToGrades integrates with totals and handles F and zero-credit courses", () => {
   const courses = [
     { id: "1", name: "DBMS", credits: 4, grade: "O" },
@@ -351,7 +297,7 @@ test("forecastCoursesToGrades integrates with totals and handles F and zero-cred
 });
 
 test("projectForecasts merges slider and course forecasts and computes running CGPA", () => {
-  const realTerms = toTerms(REAL_S1_TO_S4_ROWS);
+  const realTerms = toTerms(history);
   const { terms: projected } = projectForecasts(realTerms, {
     4: { sgpa: 10, credits: 25 }, // ignored because S4 is an actual term
     5: { sgpa: 175 / 21, credits: 21 },
@@ -407,7 +353,7 @@ test("pruneForecasts and projectForecasts reconcile forecasts when portal recove
   assert.equal(pruneForecasts([], savedForecasts), savedForecasts);
 
   // Portal recovers with real S1-S4
-  const realTerms = toTerms(REAL_S1_TO_S4_ROWS);
+  const realTerms = toTerms(history);
   const pruned = pruneForecasts(realTerms, savedForecasts);
   assert.deepEqual(Object.keys(savedForecasts), ["1", "5"]);
   assert.equal(pruneForecasts(realTerms, pruned), pruned);
@@ -416,7 +362,7 @@ test("pruneForecasts and projectForecasts reconcile forecasts when portal recove
   const { terms: projected } = projectForecasts(realTerms, savedForecasts);
   assert.equal(projected.length, 5);
   assert.equal(projected[0].forecasted, undefined);
-  assert.equal(projected[0].sgpa, 8.03);
+  assert.equal(formatGpa(projected[0].sgpa), "8.03");
   assert.equal(projected[4].sty, 5);
   assert.equal(projected[4].forecasted, true);
   // (657 + 8.5 * 21) / (83 + 21) = 835.5 / 104 = 8.03365...
@@ -425,8 +371,8 @@ test("pruneForecasts and projectForecasts reconcile forecasts when portal recove
 
 test("pruneForecasts drops S5 forecast once upstream publishes S5", () => {
   const s1ToS5 = toTerms([
-    ...REAL_S1_TO_S4_ROWS,
-    { stynumber: 5, sgpa: 8.4, cgpa: 8.01, earnedcredit: 21 },
+    ...history,
+    card(5, [[12, 8], [8, 9]]),
   ]);
   const savedForecasts = { 5: { sgpa: 9.0, credits: 21 } };
 
@@ -436,23 +382,14 @@ test("pruneForecasts drops S5 forecast once upstream publishes S5", () => {
   assert.equal(projected.length, 5);
   assert.equal(projected.some((t) => Boolean(t.forecasted)), false);
   assert.equal(projected[4].sgpa, 8.4);
-  assert.equal(projected[4].cgpa, 8.01);
+  assert.equal(projected[4].cgpa, 825 / 103);
 });
 
 test("use course credits and semester points, including failed courses", () => {
-  const terms = toTerms([{ stynumber: 1, totalcoursecredit: 20, totalearnedcredit: 16,
-    sgpa: 7.01, cgpa: 6.5, totalpointsecuredsgpa: 140.25, totalpointsecuredcgpa: 130 }]);
-  assert.equal(terms[0].points, 140.25);
-  assert.equal(terms[0].credits, 20);
-  assert.equal(terms[0].cgpa, 6.5);
-  const [legacy] = toTerms([{ stynumber: 2, sgpapoints: 160, cgpapoints: 290 }]);
-  assert.equal(legacy.sgpa, null);
-  assert.equal(legacy.cgpa, null);
-  assert.equal(legacy.points, 160);
   const [failed, audit, fractional] = toCourses([
-    { subjectcode: "X", course_credits: 4, earned_credit: 0, passfail: "Fail", sgpapoint: 0 },
+    { subjectcode: "X", course_credits: 4, earned_credit: 0, passfail: "Fail", gradepoint: 0 },
     { subjectcode: "Y", course_credits: 0 },
-    { subjectcode: "Z", earned_credit: 1.5, sgpapoint: 12 },
+    { subjectcode: "Z", earned_credit: 1.5, gradepoint: 8 },
   ]);
   assert.equal(failed.fail, true);
   assert.equal(failed.credits, 4);

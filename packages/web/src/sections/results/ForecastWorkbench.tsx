@@ -49,7 +49,7 @@ export function ForecastWorkbench({
 }) {
   const useCourses = Boolean(forecast.useCourses);
   const courses = forecast.courses ?? [];
-  const courseTotals = term?.coursePlan?.sum;
+  const courseTotals = term?.sum;
 
   const activeCredits = term?.credits ?? forecast.credits ?? defaultCredits;
   const effectiveSgpa = term?.sgpa ?? forecast.sgpa;
@@ -217,7 +217,7 @@ export function ForecastWorkbench({
             </tr>
           </thead>
           <tbody>
-            {term?.coursePlan?.grades.map((grade, idx) => {
+            {term?.courses?.map((grade, idx) => {
               const c = courses[idx];
               return (
                 <PlannerRow
