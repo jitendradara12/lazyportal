@@ -3,7 +3,7 @@ import { features } from "@juet/core";
 import type { Session } from "../types";
 import { client } from "../lib/portal";
 import { isCurrentPortalDay } from "../lib/portalSchedule";
-import { gradeCard, toTerms, type GradeCard } from "../lib/cgpa";
+import { losesGrades, toTerms, type GradeCard } from "../lib/cgpa";
 import { getCached, sessionCacheKey, useFeature } from "./useFeature";
 import { useTabRefresh } from "./useAlerts";
 
@@ -11,17 +11,6 @@ interface GradeHistory {
   cards: GradeCard[];
   branchid?: string | number;
   programid?: string | number;
-}
-
-function lostGrades(saved: GradeHistory, next: GradeHistory) {
-  if (next.cards.length && (next.branchid !== saved.branchid || next.programid !== saved.programid)) return false;
-  const incoming = new Map(next.cards.map(card => [String(card.registrationid), card.rows]));
-  return saved.cards.some(card => {
-    if (!card.rows?.length) return false;
-    const rows = incoming.get(String(card.registrationid));
-    if (!rows?.length) return true;
-    return !gradeCard(rows).sum?.count && !!gradeCard(card.rows).sum?.count;
-  });
 }
 
 export function useGradeHistory(session: Session) {
@@ -34,12 +23,13 @@ export function useGradeHistory(session: Session) {
       const cards = getCached<GradeHistory>(cacheKey).data?.cards ?? [];
       return cards.some(card => card.rows?.length) && !cards.some(card => card.rows == null);
     },
-    run: async signal => {
+    run: async (signal, reason) => {
       const saved = getCached<GradeHistory>(cacheKey).data;
-      const retry = saved?.cards.some(card => card.rows == null) ? saved : undefined;
+      const retry = reason === "retry" && saved?.cards.some(card => card.rows == null) ? saved : undefined;
       const next: GradeHistory = await features.getGradeHistory(client, session, { signal, retry });
       // Never replace a published snapshot with a truncated refresh.
-      if (saved && lostGrades(saved, next)) {
+      const sameProgram = saved && saved.branchid === next.branchid && saved.programid === next.programid;
+      if (saved && (sameProgram || !next.cards.length) && losesGrades(saved.cards, next.cards)) {
         throw new Error("JUET returned incomplete grade cards. Showing saved results.");
       }
       return next;
