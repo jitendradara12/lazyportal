@@ -8,7 +8,6 @@ import android.os.SystemClock;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebViewClient;
-import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -91,7 +90,7 @@ public class SavedLaunchTest {
         }
     }
 
-    @Test public void blockedNetworkLaunchReadsHostedAttendanceAndLazyResults() throws Exception {
+    @Test public void unavailableHostOpensSavedAttendanceAndLazyResultsOffline() throws Exception {
         // The stock Android 7 emulator predates JS modules and cannot run the production UI.
         assumeTrue(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT));
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -102,13 +101,17 @@ public class SavedLaunchTest {
                 view.setNetworkAvailable(false);
                 view.loadDataWithBaseURL(activity.getBridge().getAppUrl() + "/", SEED, "text/html", "UTF-8", null);
             });
-            await(scenario, "window.seeded === true");
             try {
+                await(scenario, "window.seeded === true");
                 scenario.onActivity(activity -> {
-                    WebView view = activity.getBridge().getWebView();
-                    view.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
-                    view.loadUrl(activity.getBridge().getAppUrl());
+                    // A previously installed worker can serve the hosted page even with networking
+                    // blocked. Deliver the main-frame failure directly to the real client.
+                    var bridge = activity.getBridge();
+                    var unavailable = new WebResourceResponse("text/html", "UTF-8", 503,
+                        "Service Unavailable", Collections.emptyMap(), null);
+                    bridge.getWebViewClient().onReceivedHttpError(bridge.getWebView(), get(bridge.getAppUrl(), true), unavailable);
                 });
+                await(scenario, "!!document.querySelector('script[src^=\"/__saved__/assets/\"]')");
                 await(scenario, "document.querySelector('.att-subject-row')?.textContent.toLowerCase().includes('networks')");
                 await(scenario, "!!window.Capacitor && window.Capacitor.isNativePlatform()");
                 evaluate(scenario, "Array.from(document.querySelectorAll('nav button')).find(b=>b.textContent.includes('Results')).click()");
