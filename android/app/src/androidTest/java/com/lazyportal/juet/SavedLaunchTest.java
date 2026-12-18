@@ -8,7 +8,6 @@ import android.os.SystemClock;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebViewClient;
-import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -25,16 +24,12 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 public class SavedLaunchTest {
     private static final String SEED =
-        "(async () => {" +
-        // LOAD_NO_CACHE doesn't bypass a worker installed by earlier activities.
-        "const worker = await navigator.serviceWorker.getRegistration('/');" +
-        "await worker?.unregister();" +
+        "<!doctype html><div id='root'><span></span></div><script>" +
         "localStorage.setItem('juet.portal.session.v1',JSON.stringify({username:'savedtest',instituteid:'i',token:'test'}));" +
         "function save(key,data){localStorage.setItem('juet.cache.'+key+':savedtest:i',JSON.stringify({updatedAt:Date.now(),data:data}))}" +
         "save('att.initial',{semesters:[],rows:[{subjectid:'s',subjectcode:'NETWORKS(CS101)',Lpercentage:80}]});" +
         "save('marks.latest',{historyRecovered:true,semesters:[{registrationid:'r',registrationcode:'2026ODDSEM'}]," +
-        "rows:[{subjectcode:'PH304',eventcode:'T1',obtainedmarks:12,fullmarks:15}]});" +
-        "window.seeded = true;})()";
+        "rows:[{subjectcode:'PH304',eventcode:'T1',obtainedmarks:12,fullmarks:15}]});window.seeded=true;</script>";
 
     private static WebResourceRequest get(String url, boolean main) {
         return new WebResourceRequest() {
@@ -95,7 +90,7 @@ public class SavedLaunchTest {
         }
     }
 
-    @Test public void blockedNetworkLaunchReadsHostedAttendanceAndLazyResults() throws Exception {
+    @Test public void unavailableHostOpensSavedAttendanceAndLazyResultsOffline() throws Exception {
         // The stock Android 7 emulator predates JS modules and cannot run the production UI.
         assumeTrue(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT));
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -104,17 +99,17 @@ public class SavedLaunchTest {
                 view.stopLoading();
                 view.getSettings().setBlockNetworkLoads(true);
                 view.setNetworkAvailable(false);
-                // WebView requires a real document for the service worker API.
-                view.loadUrl(activity.getBridge().getAppUrl() + "/__saved__/offline.html");
+                view.loadDataWithBaseURL(activity.getBridge().getAppUrl() + "/", SEED, "text/html", "UTF-8", null);
             });
             try {
-                await(scenario, "location.pathname === '/__saved__/offline.html' && document.readyState === 'complete'");
-                evaluate(scenario, SEED);
                 await(scenario, "window.seeded === true");
                 scenario.onActivity(activity -> {
-                    WebView view = activity.getBridge().getWebView();
-                    view.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
-                    view.loadUrl(activity.getBridge().getAppUrl());
+                    // A previously installed worker can serve the hosted page even with networking
+                    // blocked. Deliver the main-frame failure directly to the real client.
+                    var bridge = activity.getBridge();
+                    var unavailable = new WebResourceResponse("text/html", "UTF-8", 503,
+                        "Service Unavailable", Collections.emptyMap(), null);
+                    bridge.getWebViewClient().onReceivedHttpError(bridge.getWebView(), get(bridge.getAppUrl(), true), unavailable);
                 });
                 await(scenario, "!!document.querySelector('script[src^=\"/__saved__/assets/\"]')");
                 await(scenario, "document.querySelector('.att-subject-row')?.textContent.toLowerCase().includes('networks')");
