@@ -450,8 +450,8 @@ test("Marks and CGPA refresh independently and a switch rejoins the pending PDF"
   const calls = await setup(page);
   await navigate(page, "Results");
   await page.evaluate(session => {
-    const key = ["marks.cgpa.latest", session.username, session.instituteid].map(encodeURIComponent).join(":");
-    const data = { student: null, semesters: [{ stynumber: 1, sgpa: 8, cgpa: 8 }] };
+    const key = ["marks.cgpa.cards", session.username, session.instituteid].map(encodeURIComponent).join(":");
+    const data = { cards: [] };
     localStorage.setItem("juet.cache." + key, JSON.stringify({ data, updatedAt: Date.now() }));
   }, SESSION);
   const marks = page.getByRole("radio", { name: "Marks", exact: true });
@@ -463,7 +463,9 @@ test("Marks and CGPA refresh independently and a switch rejoins the pending PDF"
     reports++;
     report = route;
   });
-  await page.route("**/api/studentsgpacgpa/loadData", route => {
+  await page.route("**/api/studentgradecard/getregistrationList", route =>
+    route.fulfill({ json: { response: { registrations: [] } } }));
+  await page.route("**/api/studentgradecard/getstudentinfo", route => {
     gradeReads++;
     grades = route;
   });

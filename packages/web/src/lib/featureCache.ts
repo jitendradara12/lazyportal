@@ -55,20 +55,6 @@ function ensureStorageListener(): void {
   });
 }
 
-/** Observe cache writes. Other tabs send storage events instead of our local event. */
-export function subscribeCacheUpdates(notify: (key: string) => void, syncTabs = false) {
-  const local = (event: Event) => notify((event as CustomEvent<{ key: string }>).detail.key);
-  const external = (event: StorageEvent) => {
-    if (event.newValue && event.key?.startsWith("juet.cache.")) notify(event.key.slice("juet.cache.".length));
-  };
-  window.addEventListener("juet:cache-updated", local);
-  if (syncTabs) window.addEventListener("storage", external);
-  return () => {
-    window.removeEventListener("juet:cache-updated", local);
-    if (syncTabs) window.removeEventListener("storage", external);
-  };
-}
-
 /** Capture before an async request so it can avoid repopulating cache after logout. */
 export function getCacheGeneration(): number {
   return cacheGeneration;

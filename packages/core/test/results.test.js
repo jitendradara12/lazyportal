@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { getMarksSemesters, getMarks, getMarksLatest, getGradesLatest } from "../src/features.js";
+import { getMarksSemesters, getMarks, getMarksLatest } from "../src/features.js";
 
 describe("results", () => {
   it("keeps a zero mark without an event when other entries are malformed", async () => {
@@ -32,30 +32,6 @@ describe("results", () => {
     assert.equal(out.registrationid, "r2026");
     assert.equal(out.registrationcode, "2026ODD");
     assert.equal(out.semesters[0].registrationid, "r2099");
-    assert.equal(out.rows.length, 1);
-  });
-
-  it("getGradesLatest falls back to semesters[1] when upcoming semesters[0] has no rows", async () => {
-    const fake = {
-      async post(endpoint, payload) {
-        if (endpoint.includes("getstudentinfo")) return { response: { studentinfo: { branchid: "b1", programid: "p1" } } };
-        if (endpoint.includes("getregistrationList")) {
-          return {
-            response: {
-              registrations: [
-                { registrationid: "r2099", registrationcode: "2099EVEN" },
-                { registrationid: "r2026", registrationcode: "2026ODD" },
-              ],
-            },
-          };
-        }
-        if (payload.registrationid === "r2099") return { response: { gradecard: [] } };
-        return { response: { gradecard: [{ subjectcode: "CS101", grade: "A" }] } };
-      },
-    };
-    const out = await getGradesLatest(fake, { instituteid: "i1" });
-    assert.equal(out.registrationid, "r2026");
-    assert.equal(out.registrationcode, "2026ODD");
     assert.equal(out.rows.length, 1);
   });
 
@@ -299,60 +275,25 @@ describe("results", () => {
     );
     assert.deepEqual(seen, [{ registrationid: "r2" }, { registrationid: "r1" }]);
   });
-
-  it("getGradesLatest chains info+registrations into grade rows", async () => {
-    const calls = [];
-    const fake = {
-      async post(endpoint, payload) {
-        calls.push([endpoint, payload]);
-        if (endpoint.endsWith("getstudentinfo")) {
-          return { response: { studentinfo: { branchid: "b1", programid: "p1" } } };
-        }
-        if (endpoint.endsWith("getregistrationList")) {
-          return { response: { registrations: [{ registrationid: "r1", registrationcode: "REG-1" }] } };
-        }
-        return { response: { gradecard: [{ subjectcode: "S1", grade: "A" }] } };
-      },
-    };
-    const out = await getGradesLatest(fake, { instituteid: "i1" });
-    assert.equal(out.rows.length, 1);
-    assert.deepEqual(out.info, { branchid: "b1", programid: "p1" });
-    assert.deepEqual(calls[2][1], { instituteid: "i1", registrationid: "r1", branchid: "b1", programid: "p1" });
-  });
-
-  it("getGradesLatest returns empty rows when no registrations", async () => {
-    const fake = {
-      async post(endpoint) {
-        if (endpoint.endsWith("getstudentinfo")) return { response: { studentinfo: { branchid: "b1", programid: "p1" } } };
-        if (endpoint.endsWith("getregistrationList")) return { response: { registrations: [] } };
-        throw new Error("should not be called");
-      },
-    };
-    const out = await getGradesLatest(fake, { instituteid: "i1" });
-    assert.deepEqual(out.rows, []);
-    assert.equal(out.registrationcode, null);
-  });
 });
 
-for (const latest of [getMarksLatest, getGradesLatest]) {
-  for (const failure of ["empty", "unpublished", "REQUEST_TIMEOUT"]) {
-    it(`${latest.name} preserves the primary error unless fallback fails fatally (${failure})`, async () => {
-      const registrations = ["first", "second", "third"].map(registrationid => ({ registrationid }));
-      const primary = new Error("not published");
-      const fallback = Object.assign(new Error("previous failed"), { code: failure });
-      const reads = [];
-      const client = {
-        async post(path, { registrationid }) {
-          if (!registrationid) return { response: { studentinfo: {}, registrations, semestercode: registrations } };
-          reads.push(registrationid);
-          if (registrationid === "first") throw primary;
-          if (failure !== "empty") throw fallback;
-          return { response: { gradecard: [], viewmarksbystudent: [] } };
-        },
-      };
-      const expected = failure === "REQUEST_TIMEOUT" ? fallback : primary;
-      await assert.rejects(latest(client, {}), error => error === expected);
-      assert.deepEqual(reads, ["first", "second"]);
-    });
-  }
+for (const failure of ["empty", "unpublished", "REQUEST_TIMEOUT"]) {
+  it(`getMarksLatest preserves the primary error unless fallback fails fatally (${failure})`, async () => {
+    const registrations = ["first", "second", "third"].map(registrationid => ({ registrationid }));
+    const primary = new Error("not published");
+    const fallback = Object.assign(new Error("previous failed"), { code: failure });
+    const reads = [];
+    const client = {
+      async post(path, { registrationid }) {
+        if (!registrationid) return { response: { semestercode: registrations } };
+        reads.push(registrationid);
+        if (registrationid === "first") throw primary;
+        if (failure !== "empty") throw fallback;
+        return { response: { viewmarksbystudent: [] } };
+      },
+    };
+    const expected = failure === "REQUEST_TIMEOUT" ? fallback : primary;
+    await assert.rejects(getMarksLatest(client, {}), error => error === expected);
+    assert.deepEqual(reads, ["first", "second"]);
+  });
 }

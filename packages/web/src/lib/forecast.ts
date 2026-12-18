@@ -1,8 +1,7 @@
 import {
-  cumulativeStats,
+  appendTerm,
   formatSubjectName,
   isFail,
-  resolveTermPoints,
   toNumber,
   totals,
   type CourseGrade,
@@ -86,70 +85,30 @@ export function pruneForecasts(
 
 /** Merge actual completed terms with forecasted future terms and compute running CGPA. */
 export function projectForecasts(actualTerms: Term[], forecasts: Record<number, ForecastInput>) {
-  const baseStats = cumulativeStats(actualTerms);
+  const creditsByTerm = actualTerms.map(t => t.credits).filter((c): c is number => c != null && c > 0);
+  const defaultCredits = creditsByTerm.length
+    ? Math.round(creditsByTerm.reduce((a, b) => a + b, 0) / creditsByTerm.length * 2) / 2 : 21;
   const pruned = pruneForecasts(actualTerms, forecasts);
-  const combined = actualTerms.slice();
+  const terms = actualTerms.slice();
 
+  // Integer keys enumerate in semester order, always after the published terms.
   for (const [key, input] of Object.entries(pruned)) {
     const sty = Number(key);
 
-    let coursePlan: Term["coursePlan"];
-    let credits: number | null;
-    let points: number | null;
-    let sgpa: number | null;
-
-    if (input.useCourses && input.courses && input.courses.length > 0) {
-      const grades = forecastCoursesToGrades(input.courses);
-      const sum = totals(grades);
-      coursePlan = { grades, sum };
-      credits = sum.credits;
-      points = sum.points;
-      sgpa = sum.sgpa;
+    if (input.useCourses && input.courses?.length) {
+      const courses = forecastCoursesToGrades(input.courses);
+      const sum = totals(courses);
+      const { sgpa, credits, points } = sum;
+      appendTerm(terms, { sty, sgpa, credits, points, forecasted: true, courses, sum });
     } else {
-      credits =
-        input.credits != null && Number.isFinite(input.credits)
-          ? Math.max(0, input.credits)
-          : baseStats.defaultTermCredits;
-      sgpa = Math.min(10, Math.max(0, Number.isFinite(input.sgpa) ? input.sgpa : 0));
-      points = sgpa * credits;
+      const credits = input.credits != null && Number.isFinite(input.credits)
+        ? Math.max(0, input.credits) : defaultCredits;
+      const sgpa = Math.min(10, Math.max(0, Number.isFinite(input.sgpa) ? input.sgpa : 0));
+      appendTerm(terms, { sty, sgpa, credits, points: sgpa * credits, forecasted: true });
     }
-
-    combined.push({
-      sty,
-      sgpa,
-      cgpa: null,
-      credits,
-      points,
-      forecasted: true,
-      coursePlan,
-      raw: {},
-    });
   }
 
-  combined.sort((a, b) => a.sty - b.sty);
-
-  let runningPoints = 0;
-  let runningCredits = 0;
-
-  let complete = true;
-  const terms = combined.map((t, index) => {
-    const pts = resolveTermPoints(t);
-    // Missing actual semesters or weights cannot be skipped in a CGPA.
-    if (!t.forecasted && (t.sty !== index + 1 || !t.credits || t.credits < 0 ||
-        pts == null || pts < 0 || pts > t.credits * 10)) complete = false;
-    if ((t.credits ?? 0) > 0 && pts != null) {
-      runningPoints += pts;
-      runningCredits += t.credits!;
-    }
-    const computedCgpa = complete && runningCredits > 0 ? runningPoints / runningCredits : null;
-    const cgpa = t.forecasted || t.cgpa == null ? computedCgpa : t.cgpa;
-    return {
-      ...t,
-      points: pts,
-      cgpa,
-    };
-  });
-  return { terms, forecasts: pruned, actualStats: baseStats };
+  return { terms, defaultCredits };
 }
 
 export const CGPA_SLOTS = 8;
