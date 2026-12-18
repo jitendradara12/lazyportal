@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { toPortalError } from "../src/errors.js";
 import { getSgpaStudentInfo, getSgpaCurrentSem, getSgpaSemesters, getSgpaDetail, getSgpaLatest } from "../src/features.js";
 
 describe("sgpa", () => {
@@ -261,6 +262,29 @@ describe("sgpa", () => {
     };
     const out = await getSgpaLatest(fake, { instituteid: "i1" });
     assert.deepEqual(out, { student: null, currentsem: null, semesters: [] });
+  });
+
+  it("only the portal's loadData rejection signals a result hold", async () => {
+    const session = { instituteid: "i1" };
+    const hold = toPortalError({ status: { errors: ["Invalid URL"] } }, 200);
+    const reject = error => ({ post: async () => { throw error; } });
+    assert.deepEqual(await getSgpaLatest(reject(hold), session),
+      { student: null, currentsem: null, semesters: [], onHold: true });
+
+    for (const error of [
+      new TypeError("Invalid URL"),
+      toPortalError({ status: { errors: ["Invalid URL"] } }, 401),
+      toPortalError({ status: { errors: ["Invalid URL"] } }, 503),
+      toPortalError({ status: { errors: ["Invalid input"] } }, 400),
+    ]) {
+      await assert.rejects(getSgpaLatest(reject(error), session), err => err === error);
+    }
+    await assert.rejects(getSgpaLatest({
+      async post(path) {
+        if (path.endsWith("/loadData")) return { response: { studentInfo: [{ studentid: "s1" }] } };
+        throw hold;
+      },
+    }, session), err => err === hold);
   });
 
   it("getSgpaLatest rethrows 502/503/504 gateway outages instead of caching empty data", async () => {

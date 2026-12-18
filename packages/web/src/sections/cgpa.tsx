@@ -18,7 +18,10 @@ import { ForecastWorkbench } from "./results/ForecastWorkbench";
 
 type Row = Record<string, unknown>;
 
+const holdNotice = "JUET reports a hold on your CGPA. Contact the Registry for details.";
+
 interface SgpaLatest {
+  onHold?: boolean;
   student: { studentid?: string; stynumber?: string | number } | null;
   currentsem?: string | number | null;
   semesters: Row[];
@@ -34,10 +37,10 @@ interface GradesLatest {
 
 // An empty SGPA result (including JUET's known 500) enables the grade
 // card on first load. On refresh keep published data and its timestamp.
-function keepPublished<T>(key: string | undefined, data: T, rows: (value: T) => unknown[]) {
+function keepPublished<T>(key: string | undefined, data: T, rows: (value: T) => unknown[], reason = "JUET returned no records.") {
   if (!rows(data).length) {
     const saved = getCached<T>(key).data;
-    if (saved && rows(saved).length) throw new Error("JUET returned no records. Showing saved results.");
+    if (saved && rows(saved).length) throw new Error(`${reason} Showing saved results.`);
   }
   return data;
 }
@@ -46,8 +49,11 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
   const stale = FEATURE_TTL.marks;
   const latestKey = sessionCacheKey("marks.cgpa.latest", session);
   const lov = useFeature<SgpaLatest>({
-    run: async () => keepPublished<SgpaLatest>(latestKey,
-      await features.getSgpaLatest(client, session), data => toTerms(data.semesters)),
+    run: async () => {
+      const result = await features.getSgpaLatest(client, session);
+      return keepPublished<SgpaLatest>(latestKey, result, data => toTerms(data.semesters),
+        result.onHold ? holdNotice : undefined);
+    },
     deps: [session],
     enabled: true,
     cacheKey: latestKey,
@@ -85,10 +91,13 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
   const card = useFeature<GradesLatest>({
     run: async () => keepPublished<GradesLatest>(cardKey,
       await features.getGradesLatest(client, session), data => toCourses(data.rows)),
-    deps: [session],
+    deps: [session, lov.data?.onHold],
     enabled: useCard,
     cacheKey: cardKey,
-    staleTimeMs: stale,
+    // During a hold the card may publish before the summary. An old
+    // empty card should not hide newly available grades indefinitely.
+    isFresh: updatedAt => !lov.data?.onHold || isCurrentPortalDay(updatedAt) ||
+      !!getCached<GradesLatest>(cardKey).data?.rows.length,
   });
   const defaultRegId = card.data?.registrationid ?? card.data?.semesters?.[0]?.registrationid;
   const [regId, setRegId, reg] = useSemester(
@@ -155,6 +164,7 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
         </div>
         <AlertsPromptBanner />
 
+        {useCard && lov.data?.onHold && <p className="muted page-note" role="status">{holdNotice}</p>}
         {lov.error && <SectionError label="CGPA" error={lov.error} retry={lov.retry} />}
         {(loadingLov || loadingCard) && <ListSkeleton rows={3} label="Loading…" />}
 
@@ -199,7 +209,7 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
               </header>
             ) : (
               <header className="cgpa-empty">
-                <h2>No published results yet</h2>
+                <h2>{lov.data?.onHold ? "No grade card available" : "No published results yet"}</h2>
                 <p>Tap + to forecast a semester.</p>
               </header>
             )}

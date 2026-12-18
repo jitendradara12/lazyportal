@@ -67,7 +67,15 @@ export async function getSgpaDetail(client, session, { studentid, stynumber }) {
 
 /** SGPA/CGPA in one call: loadData -> checkexist -> currentsem -> semester list. */
 export async function getSgpaLatest(client, session) {
-  const student = await getSgpaStudentInfo(client, session);
+  let student;
+  try {
+    student = await getSgpaStudentInfo(client, session);
+  } catch (error) {
+    // JUET's result screen interprets this particular loadData rejection
+    // as a hold. The separate student grade card can still be published.
+    if (error?.code !== "PORTAL_ERROR" || error.errors?.[0] !== "Invalid URL") throw error;
+    return { student: null, currentsem: null, semesters: [], onHold: true };
+  }
   if (!student) return { student: null, currentsem: null, semesters: [] };
   const currentsem =
     (await getSgpaCurrentSem(client, session, {

@@ -583,3 +583,79 @@ test("an old empty CGPA fallback retries on the next visit and stays quiet on sa
   await expect(page.getByRole("heading", { name: "No published results yet" })).toBeVisible();
   expect(reads).toBe(1);
 });
+
+const holdSummary = page => page.route("**/api/studentsgpacgpa/loadData", route => route.fulfill({
+  status: 400, json: { status: { responseStatus: "Failure", errors: ["Invalid URL"] } },
+}));
+
+test("a held CGPA summary still shows the available grade card and recovers on refresh", async ({ page }) => {
+  const requests = await setup(page);
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("juet.cache.marks.cgpa.")) localStorage.removeItem(key);
+    }
+  });
+  await holdSummary(page);
+  const responses = {
+    getstudentinfo: { studentinfo: { branchid: "b", programid: "p" } },
+    getregistrationList: { registrations: [{ registrationid: "even", registrationcode: "2026EVESEM" }] },
+    showstudentgradecard: { gradecard: [
+      { subjectcode: "C1", subjectdesc: "ALGORITHMS", grade: "B+", earnedcredit: "4", gradepoint: "7" },
+      { subjectcode: "C2", subjectdesc: "NETWORKS", grade: "A", earnedcredit: "1", gradepoint: "8" },
+    ] },
+  };
+  await page.route("**/api/studentgradecard/**", route =>
+    route.fulfill({ json: { response: responses[route.request().url().split("/").pop()] } }));
+  await page.getByRole("radio", { name: "CGPA", exact: true }).click();
+  await expect(page.locator(".paper-table")).toContainText("Algorithms");
+  await expect(page.locator(".paper-sum")).toContainText("36 points ÷ 5 credits = 7.20 SGPA");
+  await expect(page.getByText(/Registry/)).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(requests.filter(url => url.includes("/studentsgpacgpa/"))).toHaveLength(1);
+  expect(requests.filter(url => url.endsWith("/showstudentgradecard"))).toHaveLength(1);
+
+  await page.route("**/api/studentsgpacgpa/loadData", route => route.fulfill({
+    json: { response: { studentInfo: [{ studentid: "s", stynumber: 1 }] } },
+  }));
+  await page.route("**/api/studentsgpacgpa/getallsemesterdata", route => route.fulfill({
+    json: { response: { semesterList: [{ stynumber: 1, sgpa: 7.2, cgpa: 7.2 }] } },
+  }));
+  await page.getByRole("button", { name: "Refresh results" }).click();
+  await expect(page.locator(".cgpa-hero-value")).toHaveText("7.20");
+  await expect(page.getByText(/Registry/)).toHaveCount(0);
+});
+
+test("a held CGPA summary preserves previously published terms and their timestamp", async ({ page }) => {
+  const requests = await setup(page);
+  const saved = () => page.evaluate(() =>
+    Object.entries(localStorage).find(([key]) => key.startsWith("juet.cache.marks.cgpa.latest:"))[1]);
+  const before = await saved();
+  await holdSummary(page);
+  await page.getByRole("radio", { name: "CGPA", exact: true }).click();
+  await page.getByRole("button", { name: "Refresh results" }).click();
+  await expect(page.getByRole("alert")).toContainText(/Registry.*saved results/);
+  await expect(page.locator(".cgpa-hero-value")).toHaveText("7.92");
+  expect(await saved()).toEqual(before);
+  expect(requests.some(url => url.includes("/studentgradecard/"))).toBe(false);
+});
+
+test("a held CGPA summary rechecks an old empty grade card only once per portal day", async ({ page }) => {
+  const requests = await setup(page);
+  await page.evaluate(session => {
+    const seed = (feature, data) => {
+      const key = "juet.cache." + [feature, session.username, session.instituteid].map(encodeURIComponent).join(":");
+      localStorage.setItem(key, JSON.stringify({ data, updatedAt: Date.now() - 86400000 }));
+    };
+    seed("marks.cgpa.latest", { student: null, semesters: [], onHold: true });
+    seed("marks.grades.latest", { info: null, semesters: [], rows: [] });
+  }, SESSION);
+  await holdSummary(page);
+  const cgpa = page.getByRole("radio", { name: "CGPA", exact: true });
+  await cgpa.click();
+  await expect(page.getByRole("button", { name: "Refresh results" })).toBeEnabled();
+  await expect(page.getByRole("heading", { name: "No grade card available" })).toBeVisible();
+  await page.getByRole("radio", { name: "Marks", exact: true }).click();
+  await cgpa.click();
+  await expect(page.getByText(/Registry/)).toBeVisible();
+  expect(requests.filter(url => url.endsWith("/getstudentinfo"))).toHaveLength(1);
+});
