@@ -13,7 +13,7 @@ function pick(row: Row | null | undefined, keys: string[]): unknown {
 }
 
 export function toNumber(value: unknown): number | null {
-  if (value == null || String(value).trim() === "") return null;
+  if ((typeof value !== "number" && typeof value !== "string") || String(value).trim() === "") return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 }
@@ -73,7 +73,7 @@ export function toTerms(rows: Row[] | null | undefined): Term[] {
         (legacyPoints != null && legacyPoints > 10 ? legacyPoints : computeTermPoints(sgpa, credits));
       return {
         sty: toNumber(pick(raw, STY_KEYS)) ?? NaN,
-        sgpa,
+        sgpa: sgpa ?? (points != null && credits != null && credits > 0 ? gpa(points / credits) : null),
         cgpa,
         credits,
         points,
@@ -82,6 +82,11 @@ export function toTerms(rows: Row[] | null | undefined): Term[] {
     })
     .filter((t) => Number.isFinite(t.sty) && t.sty > 0)
     .sort((a, b) => a.sty - b.sty);
+}
+
+// A numbered placeholder alone is not a published result.
+export function publishedTerms(rows: Row[] | null | undefined) {
+  return toTerms(rows).filter(term => term.sgpa != null || term.cgpa != null);
 }
 
 const CODE_KEYS = ["subjectcode", "subjectno"];
@@ -139,8 +144,9 @@ export function gpaRange(terms: Term[]): { min: number; max: number } {
   return { min, max: 10 };
 }
 
+const gpaFormat = new Intl.NumberFormat("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export function formatGpa(value: number | null) {
-  return value == null ? "—" : value.toFixed(2);
+  return value == null ? "—" : gpaFormat.format(value);
 }
 
 export function formatCredits(value: number | null) {

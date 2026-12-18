@@ -33,8 +33,9 @@ export function PointsFooter({ sum }: { sum: ReturnType<typeof totals> }) {
   );
 }
 
-export function PaperTable({ caption, courses }: { caption: string; courses: CourseGrade[] }) {
-  const sum = totals(courses);
+export function PaperTable({ caption, courses, sum }: {
+  caption: string; courses: CourseGrade[]; sum: ReturnType<typeof totals> | null;
+}) {
   return (
     <table className="paper-table">
       <caption className="sr-only">{caption}</caption>
@@ -61,7 +62,7 @@ export function PaperTable({ caption, courses }: { caption: string; courses: Cou
           );
         })}
       </tbody>
-      {courses.every(c => c.credits === 0 || (c.credits != null && c.points != null)) && <PointsFooter sum={sum} />}
+      {sum && <PointsFooter sum={sum} />}
     </table>
   );
 }

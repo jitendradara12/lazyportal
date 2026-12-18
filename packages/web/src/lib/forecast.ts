@@ -131,13 +131,17 @@ export function projectForecasts(actualTerms: Term[], forecasts: Record<number, 
   let runningPoints = 0;
   let runningCredits = 0;
 
-  const terms = combined.map((t) => {
+  let complete = true;
+  const terms = combined.map((t, index) => {
     const pts = resolveTermPoints(t);
+    // Missing actual semesters or weights cannot be skipped in a CGPA.
+    if (!t.forecasted && (t.sty !== index + 1 || !t.credits || t.credits < 0 ||
+        pts == null || pts < 0 || pts > t.credits * 10)) complete = false;
     if ((t.credits ?? 0) > 0 && pts != null) {
       runningPoints += pts;
       runningCredits += t.credits!;
     }
-    const computedCgpa = runningCredits > 0 ? runningPoints / runningCredits : t.cgpa;
+    const computedCgpa = complete && runningCredits > 0 ? runningPoints / runningCredits : null;
     const cgpa = t.forecasted || t.cgpa == null ? computedCgpa : t.cgpa;
     return {
       ...t,

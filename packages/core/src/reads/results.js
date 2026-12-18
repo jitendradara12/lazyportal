@@ -49,13 +49,13 @@ export async function getGradeRegistrations(client, session) {
 }
 
 /** Grade rows: subjectcode, subjectdesc, grade, earnedcredit, gradepoint, minorsubject. */
-export async function getGradeCard(client, session, { registrationid, branchid, programid }) {
+export async function getGradeCard(client, session, { registrationid, branchid, programid, signal }) {
   const body = await client.post(featurePostEndpoints.cgpa.grades, {
     instituteid: session.instituteid,
     registrationid,
     branchid,
     programid,
-  });
+  }, { signal });
   return asArray(body.response?.gradecard);
 }
 

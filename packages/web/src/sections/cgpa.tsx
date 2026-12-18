@@ -2,15 +2,16 @@ import { useMemo, type ReactNode } from "react";
 import { features } from "@juet/core";
 import { client } from "../lib/portal";
 import { getCached, useFeature, sessionCacheKey } from "../hooks/useFeature";
-import { useSemester } from "../hooks/useSemester";
+import { keepPublished, useGradeCards } from "../hooks/useGradeCards";
+import { gradeCard } from "../lib/gradeCards";
 import { usePageRefresh } from "../hooks/usePageRefresh";
 import { FEATURE_TTL, isCurrentPortalDay } from "../lib/portalSchedule";
-import { detailRows, formatCredits, formatGpa, toCourses, toTerms } from "../lib/cgpa";
+import { detailRows, formatCredits, formatGpa, toCourses, publishedTerms } from "../lib/cgpa";
 import { SectionError, ListSkeleton, formatSemester } from "../components/DataViews";
 import { TopBar, SemesterPicker } from "../components/AppBar";
 import { AlertsPromptBanner } from "../components/AlertsPromptBanner";
 import { useTabRefresh } from "../hooks/useAlerts";
-import { type SectionProps, type Semester } from "../types";
+import { type SectionProps } from "../types";
 import { useGradeForecasts } from "../hooks/useGradeForecasts";
 import { GpaChart } from "./results/GpaChart";
 import { PaperTable } from "./results/GradeTable";
@@ -27,42 +28,25 @@ interface SgpaLatest {
   semesters: Row[];
 }
 
-interface GradesLatest {
-  info: { branchid?: string; programid?: string } | null;
-  semesters: Semester[];
-  registrationid?: string | null;
-  registrationcode?: string | null;
-  rows: Row[];
-}
-
-// An empty SGPA result (including JUET's known 500) enables the grade
-// card on first load. On refresh keep published data and its timestamp.
-function keepPublished<T>(key: string | undefined, data: T, rows: (value: T) => unknown[], reason = "JUET returned no records.") {
-  if (!rows(data).length) {
-    const saved = getCached<T>(key).data;
-    if (saved && rows(saved).length) throw new Error(`${reason} Showing saved results.`);
-  }
-  return data;
-}
-
 export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactNode }) {
   const stale = FEATURE_TTL.marks;
   const latestKey = sessionCacheKey("marks.cgpa.latest", session);
   const lov = useFeature<SgpaLatest>({
     run: async () => {
       const result = await features.getSgpaLatest(client, session);
-      return keepPublished<SgpaLatest>(latestKey, result, data => toTerms(data.semesters),
+      return keepPublished<SgpaLatest>(latestKey, result, data => publishedTerms(data.semesters),
         result.onHold ? holdNotice : undefined);
     },
     deps: [session],
     enabled: true,
     cacheKey: latestKey,
+    syncTabs: true,
     // Empty includes JUET's temporary SGPA 500 fallback. Recheck on the
     // next portal day the student opens CGPA, never on a timer.
     isFresh: updatedAt => isCurrentPortalDay(updatedAt) ||
-      !!toTerms(getCached<SgpaLatest>(latestKey).data?.semesters).length,
+      !!publishedTerms(getCached<SgpaLatest>(latestKey).data?.semesters).length,
   });
-  const actualTerms = useMemo(() => toTerms(lov.data?.semesters), [lov.data]);
+  const actualTerms = useMemo(() => publishedTerms(lov.data?.semesters), [lov.data]);
   const hasTerms = actualTerms.length > 0;
 
   const {
@@ -70,6 +54,8 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
     isForecastSelected, isActualSelected, activeForecast, defaultCredits,
     handleSelectSlot, resetTermForecast, savePreview, updateForecast,
   } = useGradeForecasts(session, actualTerms);
+  const calculated = isActualSelected && activeTerm?.cgpa != null &&
+    actualTerms.find(term => term.sty === selected)?.cgpa == null;
   const studentid = lov.data?.student?.studentid;
   const detailSty = isActualSelected ? selected : latestActual?.sty ?? null;
 
@@ -82,51 +68,16 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
     deps: [session, detailSty, studentid],
     enabled: readDetail,
     cacheKey: detailKey,
+    syncTabs: true,
     staleTimeMs: stale,
   });
 
   // Fallback: the grade card endpoint, only when SGPA has nothing.
   const useCard = lov.data != null && !hasTerms && !lov.error;
-  const cardKey = sessionCacheKey("marks.grades.latest", session);
-  const card = useFeature<GradesLatest>({
-    run: async () => keepPublished<GradesLatest>(cardKey,
-      await features.getGradesLatest(client, session), data => toCourses(data.rows)),
-    deps: [session, lov.data?.onHold],
-    enabled: useCard,
-    cacheKey: cardKey,
-    // During a hold the card may publish before the summary. An old
-    // empty card should not hide newly available grades indefinitely.
-    isFresh: updatedAt => !lov.data?.onHold || isCurrentPortalDay(updatedAt) ||
-      !!getCached<GradesLatest>(cardKey).data?.rows.length,
-  });
-  const defaultRegId = card.data?.registrationid ?? card.data?.semesters?.[0]?.registrationid;
-  const [regId, setRegId, reg] = useSemester(
-    sessionCacheKey("semester", session, "grades"),
-    card.data?.semesters,
-    undefined,
-    card.data?.registrationid,
-  );
-  const isDefaultReg = regId === String(defaultRegId);
-  const readCardDetail = useCard && reg !== null && !isDefaultReg && Boolean(card.data?.info);
-  const cardDetailKey = regId ? sessionCacheKey("marks.grades.detail", session, regId) : undefined;
-  const cardDetail = useFeature<Row[]>({
-    run: async () => keepPublished<Row[]>(cardDetailKey,
-      await features.getGradeCard(client, session, {
-        registrationid: reg?.registrationid,
-        branchid: card.data?.info?.branchid,
-        programid: card.data?.info?.programid,
-      }), toCourses),
-    deps: [session, regId, card.data?.info?.branchid, card.data?.info?.programid],
-    enabled: readCardDetail,
-    cacheKey: cardDetailKey,
-    staleTimeMs: stale,
-  });
-
-  const courses = useMemo(() => toCourses(detailRows(detail.data)), [detail.data]);
-  const cardCourses = useMemo(
-    () => toCourses(isDefaultReg ? card.data?.rows : cardDetail.data),
-    [isDefaultReg, card.data, cardDetail.data],
-  );
+  const {
+    card, detail: cardDetail, regId, setRegId, reg, readDetail: readCardDetail, courses: cardCourses, sum, history,
+  } = useGradeCards(session, useCard, !!lov.data?.onHold);
+  const { courses, sum: detailSum } = useMemo(() => gradeCard(detailRows(detail.data)), [detail.data]);
   const cardSemesters = card.data?.semesters ?? [];
   const showCard = !hasTerms && cardCourses.length > 0;
 
@@ -188,10 +139,10 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
                   </div>
                 )}
                 <p className="cgpa-hero-label">
-                  {isForecastSelected ? "Projected CGPA" : "Cumulative GPA"}
+                  {isForecastSelected ? "Projected CGPA" : calculated ? "Calculated CGPA" : "Cumulative GPA"}
                 </p>
                 <p className="cgpa-hero-figure" aria-live="polite" aria-atomic="true">
-                  <span className="cgpa-hero-value">{formatGpa(activeTerm?.cgpa ?? latestActual?.cgpa ?? null)}</span>
+                  <span className="cgpa-hero-value">{formatGpa(activeTerm.cgpa)}</span>
                   <span className="cgpa-hero-scale">/ 10</span>
                 </p>
                 <p className="cgpa-hero-meta">
@@ -225,7 +176,7 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
                   </dl>
                 </div>
                 {detail.loading && courses.length === 0 && <ListSkeleton rows={3} variant="inline" label="Loading subjects…" />}
-                {courses.length > 0 && <PaperTable caption={`Semester ${selected} grades`} courses={courses} />}
+                {courses.length > 0 && <PaperTable caption={`Semester ${selected} grades`} courses={courses} sum={detailSum} />}
                 {detail.error && !lov.error && (
                   <SectionError label={`Semester ${selected} subjects`} error={detail.error} retry={detail.retry} />
                 )}
@@ -254,12 +205,39 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
         {readCardDetail && !!card.data?.rows.length && !cardDetail.loading && !cardDetail.error && !showCard && (
           <p className="muted page-note">No grades published for this semester.</p>
         )}
+        {showCard && history?.state === "ready" && (
+          <header className="cgpa-hero">
+            <p className="cgpa-hero-label">Calculated CGPA</p>
+            <p className="cgpa-hero-figure" aria-live="polite">
+              <span className="cgpa-hero-value">{formatGpa(history.cgpa)}</span>
+              <span className="cgpa-hero-scale">/ 10</span>
+            </p>
+            <p className="cgpa-hero-meta">
+              {formatCredits(history.points)} points ÷ {formatCredits(history.credits)} credits · {history.count} grade card{history.count === 1 ? "" : "s"}
+            </p>
+          </header>
+        )}
+        {showCard && history?.state === "incomplete" && (
+          <p className="muted page-note">CGPA unavailable. Check for missing grades or repeated courses.</p>
+        )}
+        {showCard && useCard && history && "calculate" in history && (
+          <div className="grade-history">
+            <span role="status">{history.state === "failed" ? "Couldn’t load all earlier grades." :
+              `${history.count} earlier grade card${history.count === 1 ? "" : "s"} needed`}</span>
+            <button type="button" disabled={busy || history.state === "loading"} onClick={history.calculate}>
+              {history.state === "loading" ? "Calculating…" : history.state === "failed" ? "Retry CGPA" : "Calculate CGPA"}
+            </button>
+          </div>
+        )}
         {showCard && (
           <section className="cgpa-term">
             <div className="cgpa-term-head">
               <h2>{formatSemester(reg?.registrationcode) || "Grade card"}</h2>
+              {sum && <dl className="cgpa-term-stats">
+                <div><dt>SGPA</dt><dd>{formatGpa(sum.sgpa)}</dd></div>
+              </dl>}
             </div>
-            <PaperTable caption="Grade card" courses={cardCourses} />
+            <PaperTable caption="Grade card" courses={cardCourses} sum={sum} />
           </section>
         )}
       </div>

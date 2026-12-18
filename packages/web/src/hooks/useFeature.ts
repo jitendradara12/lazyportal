@@ -9,6 +9,7 @@ import {
   invalidateCacheGeneration,
   requestFeature,
   pendingFeature,
+  subscribeCacheUpdates,
   STALE_MS,
 } from "../lib/featureCache.ts";
 
@@ -29,6 +30,10 @@ interface UseFeatureOptions<T> {
   deps?: unknown[];
   /** When false, the fetch is skipped (for chained selects). */
   enabled?: boolean;
+  /** Rejoin work on mount, but only start it on an explicit refresh. */
+  manualOnly?: boolean;
+  /** Also follow this key when another tab publishes a result. */
+  syncTabs?: boolean;
   /** Optional key to enable stale-while-revalidate local caching. */
   cacheKey?: string;
   /** Serialize different snapshots that write to the same persistent cache. */
@@ -69,7 +74,7 @@ export function resolveFeatureState<T>(
 }
 
 export function useFeature<T>(options: UseFeatureOptions<T>) {
-  const { cacheKey, enabled = true, requestVersion, deps = [], staleTimeMs = STALE_MS, isFresh } = options;
+  const { cacheKey, enabled = true, manualOnly = false, syncTabs = false, requestVersion, deps = [], staleTimeMs = STALE_MS, isFresh } = options;
   const [state, setState] = useState(() => createFeatureState<T>(cacheKey, enabled));
   const latest = useRef<UseFeatureOptions<T> | null>(options);
   const pending = useRef<Promise<unknown> | null>(null);
@@ -122,14 +127,12 @@ export function useFeature<T>(options: UseFeatureOptions<T>) {
 
   useEffect(() => {
     if (!cacheKey) return;
-    const receive = (event: Event) => {
-      if ((event as CustomEvent<{ key: string }>).detail?.key !== cacheKey) return;
+    return subscribeCacheUpdates(key => {
+      if (key !== cacheKey) return;
       const { data, updatedAt } = getCached<T>(cacheKey);
       update({ data, updatedAt, error: null, loading: false });
-    };
-    window.addEventListener("juet:cache-updated", receive);
-    return () => window.removeEventListener("juet:cache-updated", receive);
-  }, [cacheKey, update]);
+    }, syncTabs);
+  }, [cacheKey, update, syncTabs]);
 
   useEffect(() => {
     const forced = handledRetry.current !== retryCount;
@@ -142,7 +145,7 @@ export function useFeature<T>(options: UseFeatureOptions<T>) {
       const pendingRead = pendingFeature<T>(cacheKey, requestVersion);
       if (pendingRead) {
         void observe(pendingRead).catch(() => {});
-      } else if (!forced && data !== null && updatedAt && fresh) {
+      } else if (!forced && (manualOnly || (data !== null && updatedAt && fresh))) {
         update({ data, updatedAt, loading: false, refreshing: false, error: null });
       } else {
         void refresh().catch(() => {}); // refresh has already recorded the error
@@ -150,7 +153,7 @@ export function useFeature<T>(options: UseFeatureOptions<T>) {
     }
     return () => { pending.current = null; };
     // Fetches follow caller-controlled deps, not inline run/freshness functions.
-  }, [refresh, retryCount, ...deps]);
+  }, [refresh, retryCount, manualOnly, ...deps]);
 
   const { data, updatedAt, error, loading, refreshing } = resolveFeatureState(state, cacheKey, enabled);
   return { data, updatedAt, error, loading, refreshing, retry, refresh };

@@ -659,3 +659,133 @@ test("a held CGPA summary rechecks an old empty grade card only once per portal 
   await expect(page.getByText(/Registry/)).toBeVisible();
   expect(requests.filter(url => url.endsWith("/getstudentinfo"))).toHaveLength(1);
 });
+
+async function setupGradeHistory(page, respond) {
+  await setup(page);
+  const semesters = ["2026EVESEM", "2025ODDSEM", "2025EVESEM"].map((registrationcode, i) =>
+    ({ registrationid: String(3 - i), registrationcode }));
+  await page.evaluate(({ session, semesters }) => {
+    const cache = (name, data) => {
+      const key = [name, session.username, session.instituteid].map(encodeURIComponent).join(":");
+      localStorage.setItem("juet.cache." + key, JSON.stringify({ data, updatedAt: Date.now() }));
+    };
+    cache("marks.cgpa.latest", { student: null, semesters: [], onHold: true });
+    cache("marks.grades.latest", {
+      info: { branchid: "b", programid: "p" }, semesters, registrationid: "3",
+      rows: [{ subjectcode: "C3", subjectdesc: "Algorithms", earnedcredit: 4, gradepoint: 7, grade: "B+" }],
+    });
+  }, { session: SESSION, semesters });
+  await holdSummary(page);
+  const reads = [];
+  await page.route("**/api/studentgradecard/showstudentgradecard", async route => {
+    const id = route.request().postDataJSON().registrationid;
+    reads.push(id);
+    await respond(route, id, reads);
+  });
+  await page.getByRole("radio", { name: "CGPA", exact: true }).click();
+  await expect(page.locator(".cgpa-term-stats dd")).toHaveText("7.00");
+  expect(reads).toEqual([]);
+  return reads;
+}
+
+function sendGrade(route, id, gp = id === "1" ? 10 : 8) {
+  return route.fulfill({ json: { response: { gradecard: [{
+    subjectcode: "C" + id, subjectdesc: "Subject " + id, earnedcredit: id === "1" ? 1 : 3,
+    gradepoint: gp, grade: gp === 10 ? "O" : "A",
+  }] } } });
+}
+
+test("calculated CGPA rejoins card reads across switches, and follows semester corrections", async ({ page }) => {
+  let first;
+  const reads = await setupGradeHistory(page, async (route, id, calls) => {
+    if (calls.length === 1) { first = route; return; }
+    await sendGrade(route, id, calls.length === 2 ? 8 : 10);
+  });
+  const picker = page.getByRole("combobox");
+  const hero = page.locator(".cgpa-hero-value");
+  await page.getByRole("button", { name: "Calculate CGPA" }).click();
+  await expect.poll(() => reads).toEqual(["1"]);
+  await page.getByRole("radio", { name: "Marks", exact: true }).click();
+  await page.getByRole("radio", { name: "CGPA", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Calculating…" })).toBeDisabled();
+  await picker.selectOption("1");
+  await sendGrade(first, "1");
+  await expect(page.locator(".cgpa-term-stats dd")).toHaveText("10.00");
+  await expect.poll(() => reads).toEqual(["1", "2"]);
+  await picker.selectOption("3");
+  await expect(hero).toHaveText("7.75");
+  await expect(page.locator(".cgpa-hero-meta")).toContainText("62 points ÷ 8 credits");
+  await picker.selectOption("2");
+  await expect(hero).toHaveText("8.50");
+  await page.getByRole("button", { name: "Refresh results" }).click();
+  await expect(hero).toHaveText("10.00");
+  await picker.selectOption("3");
+  await expect(hero).toHaveText("8.50");
+  expect(reads).toEqual(["1", "2", "2"]);
+});
+
+test("calculated CGPA never shows a partial average and retry only loads the missing card", async ({ page }) => {
+  const reads = await setupGradeHistory(page, async (route, id, calls) => {
+    if (calls.length === 2) return route.fulfill({ status: 503 });
+    await sendGrade(route, id);
+  });
+  await page.getByRole("button", { name: "Calculate CGPA" }).click();
+  const retry = page.getByRole("button", { name: "Retry CGPA" });
+  await expect(retry).toBeVisible();
+  await expect(page.locator(".cgpa-hero-value")).toHaveCount(0);
+  await expect(page.locator(".paper-table")).toContainText("Algorithms");
+  await retry.click();
+  await expect(page.locator(".cgpa-hero-value")).toHaveText("7.75");
+  await page.route("**/api/studentsgpacgpa/loadData", route => route.fulfill({ status: 503 }));
+  await page.getByRole("button", { name: "Refresh results" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.locator(".cgpa-hero-value")).toHaveText("7.75");
+  expect(reads).toEqual(["1", "2", "2"]);
+});
+
+test("official results replace an active grade-card calculation without fetching more history", async ({ page }) => {
+  let pending;
+  const reads = await setupGradeHistory(page, async (route, id) => {
+    if (id === "1") { pending = route; return; }
+    await sendGrade(route, id);
+  });
+  await page.getByRole("button", { name: "Calculate CGPA" }).click();
+  await expect.poll(() => !!pending).toBe(true);
+  await page.route("**/api/studentsgpacgpa/loadData", route => route.fulfill({
+    json: { response: { studentInfo: [{ studentid: "s", stynumber: 3 }] } },
+  }));
+  await page.route("**/api/studentsgpacgpa/getallsemesterdata", route => route.fulfill({
+    json: { response: { semesterList: [{ stynumber: 3, sgpa: 7, cgpa: 8.12 }] } },
+  }));
+  await page.getByRole("button", { name: "Refresh results" }).click();
+  await expect(page.locator(".cgpa-hero-value")).toHaveText("8.12");
+  await pending.fulfill({ json: { response: { gradecard: [{ subjectcode: "X", credits: 2, gradepoint: 8 }] } } });
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some(k =>
+    k.startsWith("juet.cache.marks.grades.detail:") && k.endsWith(":1")))).toBe(true);
+  await expect(page.locator(".cgpa-hero-label")).toHaveText("Cumulative GPA");
+  expect(reads).toEqual(["1"]);
+});
+
+test("CGPA follows a corrected card and published results from another tab", async ({ page }) => {
+  const reads = await setupGradeHistory(page, (route, id) => sendGrade(route, id));
+  const writer = await page.context().newPage();
+  await writer.route("**/writer", route => route.fulfill({ contentType: "text/html", body: "<p>Writer</p>" }));
+  await writer.goto("/writer");
+  await writer.evaluate(() => {
+    const key = Object.keys(localStorage).find(k => k.startsWith("juet.cache.marks.grades.latest:"));
+    const card = JSON.parse(localStorage.getItem(key)).data;
+    card.rows[0].gradepoint = 8;
+    localStorage.setItem(key, JSON.stringify({ data: card, updatedAt: Date.now() }));
+  });
+  await expect(page.locator(".cgpa-term-stats dd")).toHaveText("8.00");
+  await page.getByRole("button", { name: "Calculate CGPA" }).click();
+  await expect(page.locator(".cgpa-hero-value")).toHaveText("8.25");
+  expect(reads).toEqual(["1", "2"]);
+  await writer.evaluate(() => {
+    const key = Object.keys(localStorage).find(k => k.startsWith("juet.cache.marks.cgpa.latest:"));
+    const data = { student: null, semesters: [{ stynumber: 3, sgpa: 8, cgpa: 8.24 }] };
+    localStorage.setItem(key, JSON.stringify({ data, updatedAt: Date.now() }));
+  });
+  await expect(page.locator(".cgpa-hero-value")).toHaveText("8.24");
+  await expect(page.locator(".cgpa-hero-label")).toHaveText("Cumulative GPA");
+});
