@@ -476,6 +476,40 @@ test("missing card blocks cumulative totals until retry, keeping successful card
   expect(reads).toEqual(["r2"]);
 });
 
+test("manual refresh after a failed card also discovers newly published grades", async ({ page }) => {
+  await setup(page);
+  await page.evaluate(key => localStorage.removeItem(key), historyKey);
+  const cards = structuredClone(gradeCards);
+  cards[1].rows = null;
+  cards.push({ registrationid: "r5", stynumber: 5, rows: [] });
+  const reads = await serveCards(page, cards);
+  await page.getByRole("radio", { name: "CGPA" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  reads.length = 0;
+  cards[1].rows = gradeCards[1].rows;
+  cards[4].rows = [{ subjectcode: "CS501", gradepoint: 9, earnedcredit: 4, grade: "A+" }];
+  await page.getByRole("button", { name: "Refresh results" }).click();
+  await expect(page.getByRole("radio", { name: "Semester 5: SGPA 9.00, CGPA 7.97" })).toBeChecked();
+  expect(reads.sort()).toEqual(["r1", "r2", "r3", "r4", "r5"]);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("duplicate registrations do not turn S4 into S5 or erase an S5 forecast", async ({ page }) => {
+  await setup(page);
+  await serveCards(page, [...gradeCards, { ...gradeCards[3], registrationid: "other" }]);
+  await page.getByRole("radio", { name: "CGPA" }).click();
+  await page.getByRole("radio", { name: "Forecast Semester 5" }).click();
+  await page.getByRole("button", { name: /Save semester/ }).click();
+  const refresh = page.getByRole("button", { name: "Refresh results" });
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await expect(page.getByRole("radio", { name: /Forecast Semester 5/ })).toBeChecked();
+  await page.getByRole("radio", { name: /^Semester 4:/ }).click();
+  await expect(page.locator(".cgpa-hero-value")).toHaveText("7.92");
+  await expect(page.locator(".paper-table tbody tr")).toHaveCount(8);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 test("a correction in an earlier card updates all later CGPAs without changing their SGPAs", async ({ page }) => {
   await setup(page);
   const cards = structuredClone(gradeCards);
@@ -492,16 +526,21 @@ test("a correction in an earlier card updates all later CGPAs without changing t
   await expect(page.locator(".paper-grade").first()).toHaveText("A+");
 });
 
-test("a truncated refresh keeps the saved chart, courses and timestamp", async ({ page }) => {
+for (const missing of ["semester", "subject"]) test(`a missing ${missing} preserves saved grades and timestamp`, async ({ page }) => {
   await setup(page);
   const snapshot = () => page.evaluate(key => localStorage.getItem(key), historyKey);
   const before = await snapshot();
-  await serveCards(page, gradeCards.slice(1));
+  const cards = structuredClone(gradeCards);
+  if (missing === "semester") cards.shift();
+  else cards[3].rows.shift();
+  await serveCards(page, cards);
   await page.getByRole("radio", { name: "CGPA" }).click();
   await page.getByRole("button", { name: "Refresh results" }).click();
   await expect(page.getByRole("alert")).toContainText("saved results");
   await expect(page.locator(".cgpa-hero-value")).toHaveText("7.92");
   await expect(page.locator(".paper-table")).toContainText("OS Lab");
+  await expect(page.locator(".cgpa-term-stats")).toContainText("7.00");
+  await expect(page.locator(".paper-table")).toContainText("Operating Systems");
   expect(await snapshot()).toEqual(before);
 });
 

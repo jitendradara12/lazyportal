@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 const {
   toNumber,
   toTerms,
+  losesGrades,
   toCourses,
   isFail,
   gpaRange,
@@ -204,6 +205,52 @@ test("grade cards give every semester's own SGPA and running credit-weighted CGP
   assert.equal(terms[3].courses.length, 9);
   assert.equal(projectForecasts(terms, {}).defaultCredits, 21);
   assert.equal(projectForecasts([], {}).defaultCredits, 21);
+});
+
+test("a refresh must retain each subject, but grades, order and registration IDs may change", () => {
+  const before = card(1, [[4, 8], [3, 6]]);
+  const updated = card(1, [[4, 9], [3, 6]]);
+  updated.registrationid = "replacement";
+  updated.rows.reverse();
+  updated.rows[0].subjectcode = " c1 ";
+  assert.equal(losesGrades([before], [updated]), false);
+  updated.rows[0].subjectcode = "OTHER";
+  assert.equal(losesGrades([before], [updated]), true);
+  updated.rows[0].subjectcode = "C0";
+  assert.equal(losesGrades([before], [updated]), true);
+});
+
+test("discovering earlier cards does not look like a lost subject when chart positions move", () => {
+  const older = { registrationid: "a", registrationcode: "2024ODDSEM", rows: history[0].rows };
+  const latest = { registrationid: "b", registrationcode: "2025EVESEM", rows: history[3].rows };
+  assert.equal(losesGrades([latest], [latest, older]), false);
+  assert.equal(losesGrades([older, latest], [latest]), true);
+});
+
+test("multiple registrations for a semester count each subject once and preserve later slots", () => {
+  const extra = { ...card("1", [[19, 8]]), registrationid: "other" };
+  extra.rows.push({ subjectcode: "LAB", earnedcredit: 1, gradepoint: 10 });
+  const terms = toTerms([history[1], extra, history[0]]);
+  assert.deepEqual(terms.map(t => t.sty), [1, 2]);
+  assert.equal(terms[0].courses.length, 3);
+  assert.deepEqual(terms[1].cumulative, { points: 358, credits: 43 });
+  const dated = toTerms([
+    { registrationcode: "2025EVESEM", rows: history[1].rows },
+    { registrationcode: "2025EVEN", rows: history[1].rows },
+    { registrationcode: "2024ODDSEM", rows: history[0].rows },
+  ]);
+  assert.equal(dated.length, 2);
+  assert.deepEqual(dated[1].cumulative, { points: 348, credits: 42 });
+});
+
+test("conflicting grades for the same subject cannot silently change the cumulative result", () => {
+  const clash = { ...card(1, [[19, 7]]), registrationid: "other" };
+  for (const cards of [[clash, history[0]], [history[0], clash]]) {
+    const terms = toTerms([...cards, history[1]]);
+    assert.equal(terms[0].sgpa, null);
+    assert.equal(terms[1].cgpa, null);
+    assert.equal(losesGrades([history[0]], cards), true);
+  }
 });
 
 test("unrounded grade-card weights override any summary fields and feed projections", () => {

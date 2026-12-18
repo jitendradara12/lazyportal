@@ -203,33 +203,102 @@ function period(card: GradeCard) {
   return match ? Number(match[1]) * 2 + Number(match[2].toUpperCase() === "ODD") : null;
 }
 
-export function gradeCard(rows: GradeCard["rows"]) {
-  const courses = toCourses(rows);
-  const complete = courses.length === rows?.length &&
-    courses.every(c => c.credits === 0 || c.points != null);
+function courseKey(course: CourseGrade) {
+  return (course.code || course.name).trim().toUpperCase();
+}
+
+// Registrations can overlap. Count a subject once per semester and never
+// choose between conflicting grades based on the order JUET returned them.
+function semesterGrades(cards: GradeCard[]) {
+  const bySubject = new Map<string, CourseGrade>();
+  let complete = true;
+  for (const { rows } of cards) {
+    const courses = toCourses(rows);
+    if (courses.length !== rows?.length) complete = false;
+    for (const course of courses) {
+      const key = courseKey(course);
+      const prior = bySubject.get(key);
+      if (!prior) {
+        bySubject.set(key, course);
+      } else if (prior.credits !== course.credits || prior.gradePoint !== course.gradePoint ||
+                 prior.grade !== course.grade) {
+        complete = false;
+        bySubject.set(key, { ...prior, grade: "—", points: null, gradePoint: null,
+          credits: null, maxPoints: null, fail: false });
+      }
+      if (course.credits !== 0 && course.points == null) complete = false;
+    }
+  }
+  const courses = [...bySubject.values()];
   return { courses, sum: complete ? totals(courses) : undefined };
 }
 
+interface SemesterCards {
+  cards: GradeCard[];
+  sty: number | null;
+  period: number | null;
+}
+
+function sameSemester(a: SemesterCards, b: SemesterCards) {
+  if (a.sty != null && b.sty != null) return a.sty === b.sty;
+  if (a.period != null && b.period != null) return a.period === b.period;
+  return a.cards.some(left => left.registrationid != null &&
+    b.cards.some(right => String(left.registrationid) === String(right.registrationid)));
+}
+
+function groupCards(cards: GradeCard[]) {
+  const groups: SemesterCards[] = [];
+  for (const card of cards) {
+    const number = toNumber(card.stynumber);
+    const sty = number != null && Number.isInteger(number) && number > 0 ? number : null;
+    const group = { cards: [card], sty, period: period(card) };
+    const existing = groups.find(t => sameSemester(t, group));
+    if (existing) {
+      existing.cards.push(card);
+      existing.sty ??= group.sty;
+      existing.period ??= group.period;
+    } else {
+      groups.push(group);
+    }
+  }
+  return groups;
+}
+
+// Earlier registrations can appear later. Match by semester identity, not
+// chart position, and accept reordered or corrected grades for the same subjects.
+export function losesGrades(saved: GradeCard[], next: GradeCard[]) {
+  const incoming = groupCards(next);
+  return groupCards(saved).some(group => {
+    const before = semesterGrades(group.cards);
+    if (!before.courses.length) return false;
+    const match = incoming.find(t => sameSemester(t, group));
+    if (!match) return true;
+    const updated = semesterGrades(match.cards);
+    if (before.sum?.count && !updated.sum?.count) return true;
+    const subjects = new Set(updated.courses.map(courseKey));
+    return before.courses.some(course => !subjects.has(courseKey(course)));
+  });
+}
+
 export function toTerms(cards: GradeCard[] = []): Term[] {
-  // JUET lists newest first. Prefer explicit semester numbers, then academic
-  // periods. Never infer chronology from opaque registration IDs.
-  const ordered = cards.map(card => ({ card, sty: toNumber(card.stynumber), period: period(card) }));
-  const numbered = ordered.every(t => t.sty != null && Number.isInteger(t.sty) && t.sty > 0);
+  // Prefer semester numbers, then academic periods, then JUET's newest-first order.
+  const ordered = groupCards(cards);
+  const numbered = ordered.every(t => t.sty != null);
   const dated = ordered.every(t => t.period != null);
   if (numbered) ordered.sort((a, b) => a.sty! - b.sty!);
   else if (dated) ordered.sort((a, b) => a.period! - b.period!);
   else ordered.reverse();
 
   // Empty registrations after the last published result stay forecast slots.
-  while (ordered.length && !ordered.at(-1)?.card.rows?.length) ordered.pop();
+  while (ordered.length && !ordered.at(-1)?.cards.some(card => card.rows?.length)) ordered.pop();
   const terms: Term[] = [];
-  for (const { card, sty, period } of ordered) {
+  for (const { cards, sty, period } of ordered) {
     const slot = numbered ? sty! : dated ? period! - ordered[0].period! + 1 : terms.length + 1;
     // Bound placeholders if a malformed semester number looks like a year.
     while (slot <= 32 && terms.length + 1 < slot) {
       appendTerm(terms, { sty: terms.length + 1, sgpa: null, points: null, credits: null });
     }
-    const { courses, sum } = gradeCard(card.rows);
+    const { courses, sum } = semesterGrades(cards);
     appendTerm(terms, {
       sty: terms.length + 1, courses, sum,
       sgpa: sum?.sgpa ?? null,

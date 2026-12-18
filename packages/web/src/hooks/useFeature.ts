@@ -24,7 +24,7 @@ export {
 };
 
 interface UseFeatureOptions<T> {
-  run: (signal: AbortSignal) => Promise<T>;
+  run: (signal: AbortSignal, reason: "refresh" | "retry") => Promise<T>;
   /** Extra deps that retrigger the fetch (e.g. selected semester id). */
   deps?: unknown[];
   /** When false, the fetch is skipped (for chained selects). */
@@ -107,13 +107,15 @@ export function useFeature<T>(options: UseFeatureOptions<T>) {
     }
   }, [update]);
 
-  const refresh = useCallback(() => {
+  const start = useCallback((reason: "refresh" | "retry") => {
     const current = latest.current;
     if (!current || current.cacheKey !== cacheKey || current.requestVersion !== requestVersion) {
       return Promise.reject(new DOMException("Request cancelled.", "AbortError"));
     }
-    return observe(requestFeature(cacheKey, current.run, current.writeExtra, requestVersion));
+    return observe(requestFeature(cacheKey, signal => current.run(signal, reason), current.writeExtra, requestVersion));
   }, [cacheKey, requestVersion, observe]);
+
+  const refresh = useCallback(() => start("refresh"), [start]);
 
   // Reconnect may renew the session and request a retry in the same tick.
   // Start the read in the effect with the newly committed institute and key.
@@ -145,12 +147,12 @@ export function useFeature<T>(options: UseFeatureOptions<T>) {
       } else if (!forced && data !== null && updatedAt && fresh) {
         update({ data, updatedAt, loading: false, refreshing: false, error: null });
       } else {
-        void refresh().catch(() => {}); // refresh has already recorded the error
+        void start(forced ? "retry" : "refresh").catch(() => {}); // observe records the error
       }
     }
     return () => { pending.current = null; };
     // Fetches follow caller-controlled deps, not inline run/freshness functions.
-  }, [refresh, retryCount, ...deps]);
+  }, [start, retryCount, ...deps]);
 
   const { data, updatedAt, error, loading, refreshing } = resolveFeatureState(state, cacheKey, enabled);
   return { data, updatedAt, error, loading, refreshing, retry, refresh };
