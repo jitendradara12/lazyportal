@@ -25,15 +25,16 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 public class SavedLaunchTest {
     private static final String SEED =
-        "<!doctype html><div id='root'><span></span></div><script>" +
+        "(async () => {" +
+        // LOAD_NO_CACHE doesn't bypass a worker installed by earlier activities.
+        "const worker = await navigator.serviceWorker.getRegistration('/');" +
+        "await worker?.unregister();" +
         "localStorage.setItem('juet.portal.session.v1',JSON.stringify({username:'savedtest',instituteid:'i',token:'test'}));" +
         "function save(key,data){localStorage.setItem('juet.cache.'+key+':savedtest:i',JSON.stringify({updatedAt:Date.now(),data:data}))}" +
         "save('att.initial',{semesters:[],rows:[{subjectid:'s',subjectcode:'NETWORKS(CS101)',Lpercentage:80}]});" +
         "save('marks.latest',{historyRecovered:true,semesters:[{registrationid:'r',registrationcode:'2026ODDSEM'}]," +
         "rows:[{subjectcode:'PH304',eventcode:'T1',obtainedmarks:12,fullmarks:15}]});" +
-        // Earlier activities can install the hosted worker. LOAD_NO_CACHE still lets it serve the app.
-        "navigator.serviceWorker.getRegistration('/').then(reg => reg?.unregister())" +
-        ".then(() => window.seeded = true);</script>";
+        "window.seeded = true;})()";
 
     private static WebResourceRequest get(String url, boolean main) {
         return new WebResourceRequest() {
@@ -103,9 +104,12 @@ public class SavedLaunchTest {
                 view.stopLoading();
                 view.getSettings().setBlockNetworkLoads(true);
                 view.setNetworkAvailable(false);
-                view.loadDataWithBaseURL(activity.getBridge().getAppUrl() + "/", SEED, "text/html", "UTF-8", null);
+                // WebView requires a real document for the service worker API.
+                view.loadUrl(activity.getBridge().getAppUrl() + "/__saved__/offline.html");
             });
             try {
+                await(scenario, "location.pathname === '/__saved__/offline.html' && document.readyState === 'complete'");
+                evaluate(scenario, SEED);
                 await(scenario, "window.seeded === true");
                 scenario.onActivity(activity -> {
                     WebView view = activity.getBridge().getWebView();
