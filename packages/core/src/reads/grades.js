@@ -54,8 +54,12 @@ export async function getGradeHistory(client, session, { signal, retry } = {}) {
     for (const card of retry.cards) saved.set(String(card.registrationid), card.rows);
   }
 
-  const cards = [];
-  async function read({ registrationid, registrationcode, registrationdesc, stynumber }) {
+  // Sliding pool of 2 avoids lockstep pair stalls while capping portal load.
+  // Pass the caller's signal through unchanged and reject immediately on the
+  // first fatal error (e.g. SESSION_EXPIRED/401) without waiting for siblings.
+  if (!terms.length) return { branchid, programid, cards: [] };
+
+  const readTerm = async ({ registrationid, registrationcode, registrationdesc, stynumber }) => {
     signal?.throwIfAborted();
     let rows = saved.get(String(registrationid));
     if (!rows) {
@@ -68,11 +72,38 @@ export async function getGradeHistory(client, session, { signal, retry } = {}) {
       }
     }
     return { registrationid, registrationcode, registrationdesc, stynumber, rows };
-  }
+  };
 
-  // Limit concurrent portal requests, including when a student has many terms.
-  for (let i = 0; i < terms.length; i += 2) {
-    cards.push(...await Promise.all(terms.slice(i, i + 2).map(read)));
-  }
+  const cards = new Array(terms.length);
+  let nextIndex = 0;
+  let settled = false;
+  await new Promise((resolve, reject) => {
+    let running = Math.min(2, terms.length);
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
+    const worker = async () => {
+      while (!settled && nextIndex < terms.length) {
+        if (signal?.aborted) {
+          fail(signal.reason);
+          return;
+        }
+        const idx = nextIndex++;
+        try {
+          cards[idx] = await readTerm(terms[idx]);
+        } catch (error) {
+          fail(error);
+          return;
+        }
+      }
+      if (!settled && --running === 0) {
+        settled = true;
+        resolve();
+      }
+    };
+    for (let i = 0; i < running; i++) worker().catch(fail);
+  });
   return { branchid, programid, cards };
 }

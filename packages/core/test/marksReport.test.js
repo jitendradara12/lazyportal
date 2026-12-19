@@ -235,20 +235,30 @@ test("cancelling a pending marks report never publishes a completed partial resu
   const controller = new AbortController();
   const rows = [{ subjectcode: "CS303", eventcode: "T2", obtainedmarks: 14, fullmarks: 25 }];
   const previews = [];
+  let cancelReport;
+  const reportCancelled = new Promise((_, reject) => {
+    cancelReport = () => {
+      controller.abort();
+      reject(controller.signal.reason);
+    };
+  });
   const client = {
     post: async (_, body, { signal }) => {
       assert.equal(signal, controller.signal);
       return { response: { viewmarksbystudent: rows } };
     },
     getReport: async (_, { signal }) => {
-      assert.equal(signal, controller.signal);
-      controller.abort();
-      signal.throwIfAborted();
+      assert.equal(signal.aborted, false);
+      return reportCancelled;
     },
   };
   await assert.rejects(getMarks(client, { instituteid: "i1" }, {
     registrationid: "sem1", registrationcode: "2026ODDSEM",
-    signal: controller.signal, onRows: preview => previews.push(preview),
+    signal: controller.signal,
+    onRows: (preview) => {
+      previews.push(preview);
+      cancelReport();
+    },
     readPdfText: () => assert.fail("should not decode"),
   }), { name: "AbortError" });
   assert.deepEqual(previews, [{ registrationid: "sem1", rows }]);

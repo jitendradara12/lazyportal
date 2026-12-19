@@ -259,6 +259,103 @@ describe("results", () => {
     assert.deepEqual(rows, []);
   });
 
+  it("getMarks starts the PDF report alongside JSON marks and aborts it if JSON fails", async () => {
+    const events = [];
+    let reportAborted = false;
+    let finishPost;
+    const postGate = new Promise((r) => { finishPost = r; });
+    const fake = {
+      async post() {
+        events.push("post-start");
+        await postGate;
+        events.push("post-fail");
+        throw new Error("marks 503");
+      },
+      async getReport(_path, { signal }) {
+        events.push("report-start");
+        await new Promise((_, reject) => {
+          signal.addEventListener("abort", () => {
+            reportAborted = true;
+            reject(signal.reason);
+          }, { once: true });
+        });
+      },
+    };
+    const pending = getMarks(fake, { instituteid: "i1", companyid: "c1" }, {
+      registrationid: "r2026",
+      registrationcode: "2026ODDSEM",
+      readPdfText: async () => [],
+    });
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(events, ["post-start", "report-start"]);
+    finishPost();
+    await assert.rejects(pending, /marks 503/);
+    assert.equal(reportAborted, true);
+  });
+
+  it("getMarks rejects after cancellation even when the parallel PDF finished first", async () => {
+    const controller = new AbortController();
+    let finishPost;
+    const postGate = new Promise((r) => { finishPost = r; });
+    const fake = {
+      async post() {
+        await postGate;
+        return { response: { viewmarksbystudent: [{ subjectcode: "CS101", eventcode: "T2", obtainedmarks: 15, fullmarks: 20 }] } };
+      },
+      async getReport() {
+        return new Uint8Array([1, 2, 3]);
+      },
+    };
+    let readCalled = false;
+    const pending = getMarks(fake, { instituteid: "i1", companyid: "c1" }, {
+      registrationid: "r2026",
+      registrationcode: "2026ODDSEM",
+      signal: controller.signal,
+      onRows() { controller.abort(new DOMException("cancelled", "AbortError")); },
+      readPdfText: async () => { readCalled = true; return []; },
+    });
+    await new Promise((r) => setImmediate(r));
+    finishPost();
+    await assert.rejects(pending, (err) => err.name === "AbortError");
+    assert.equal(readCalled, false);
+  });
+
+  it("getMarks falls back when fast PDF extraction returns partial header-only pages", async () => {
+    const fake = {
+      async post() {
+        return { response: { viewmarksbystudent: [] } };
+      },
+      async getReport() {
+        return new Uint8Array([1, 2, 3]);
+      },
+    };
+    let fallbackCalled = 0;
+    const readPdfText = Object.assign(
+      async () => [[{ text: "Registration Code: 2026ODDSEM", x: 10, y: 780, width: 100 }]],
+      {
+        fallback: async () => {
+          fallbackCalled++;
+          return [[
+            { text: "Registration Code: 2026ODDSEM", x: 10, y: 780, width: 100 },
+            { text: "T1", x: 200, y: 740, width: 20 },
+            { text: "OM/FM", x: 200, y: 720, width: 30 },
+            { text: "(CS101)", x: 20, y: 680, width: 40 },
+            { text: "18/20", x: 200, y: 680, width: 30 },
+          ]];
+        },
+      },
+    );
+    const out = await getMarks(fake, { instituteid: "i1", companyid: "c1" }, {
+      registrationid: "r2026",
+      registrationcode: "2026ODDSEM",
+      readPdfText,
+    });
+    assert.equal(fallbackCalled, 1);
+    assert.equal(out.historyRecovered, true);
+    assert.equal(out.rows.length, 1);
+    assert.equal(out.rows[0].obtainedmarks, 18);
+  });
+
   it("getMarksLatest notifies onSemesters before detail read fails", async () => {
     let seen = null;
     const fake = {

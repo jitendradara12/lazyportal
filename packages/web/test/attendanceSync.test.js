@@ -38,7 +38,7 @@ function options(username) {
 }
 const response = { response: { summary: [{ present: "Y", datetime: "28/10/2026 09:00 AM" }] } };
 
-test("cold history overlaps five subjects, refills without waiting for the slowest, and caches every result", async () => {
+test("cold history overlaps six subjects, refills without waiting for the slowest, and caches every result", async () => {
   const gates = Array.from({ length: 9 }, deferred);
   const reads = [];
   let active = 0, peak = 0;
@@ -56,19 +56,19 @@ test("cold history overlaps five subjects, refills without waiting for the slowe
   let sheet;
   try {
     await setImmediate();
-    assert.deepEqual(reads, [0, 1, 2, 3, 4], "a slow first subject must not block the next four");
+    assert.deepEqual(reads, [0, 1, 2, 3, 4, 5], "a slow first subject must not block the next five");
     sheet = refreshSubjectDetail(input.session, input.rows[2], input.base);
     await setImmediate();
-    assert.deepEqual(reads, [0, 1, 2, 3, 4], "an open sheet shares its in-flight subject read");
+    assert.deepEqual(reads, [0, 1, 2, 3, 4, 5], "an open sheet shares its in-flight subject read");
     gates[1].resolve();
     await setImmediate();
-    assert.deepEqual(reads, [0, 1, 2, 3, 4, 5], "a freed slot starts the next subject immediately");
-    assert.equal(peak, 5);
+    assert.deepEqual(reads, [0, 1, 2, 3, 4, 5, 6], "a freed slot starts the next subject immediately");
+    assert.equal(peak, 6);
   } finally { gates.forEach(gate => gate.resolve()); await Promise.all([run, sheet]); }
   assert.equal((await run).complete, true);
   assert.equal(reads.length, 9);
   assert.equal(new Set(reads).size, 9);
-  assert.equal(peak, 5);
+  assert.equal(peak, 6);
   assert.deepEqual(progress.at(-1), { phase: "complete", pending: new Set(), done: 9, total: 9 });
   assert.equal((await syncAttendanceDetails(input)).complete, true);
   assert.equal(reads.length, 9, "unchanged history performs no additional reads");
@@ -79,17 +79,17 @@ test("a queued subject already loaded by a sheet is reused when a worker reaches
   const reads = [];
   client.post = async (_endpoint, payload) => {
     reads.push(payload.subjectid);
-    if (Number(payload.subjectid.slice(1)) < 5) await gate.promise;
+    if (Number(payload.subjectid.slice(1)) < 6) await gate.promise;
     return response;
   };
   const input = options("queued-sheet-reuse");
   const run = syncAttendanceDetails(input);
   try {
     await setImmediate();
-    await refreshSubjectDetail(input.session, input.rows[5], input.base);
+    await refreshSubjectDetail(input.session, input.rows[6], input.base);
     gate.resolve();
     assert.equal((await run).complete, true);
-    assert.equal(reads.filter(id => id === "s5").length, 1);
+    assert.equal(reads.filter(id => id === "s6").length, 1);
     assert.equal(reads.length, 9);
   } finally { gate.resolve(); await run; }
 });
@@ -111,7 +111,7 @@ test("an outage stops queued subjects, retains in-flight successes, and retries 
   await setImmediate();
   failed.resolve();
   await setImmediate();
-  assert.deepEqual(reads, ["s0", "s1", "s2", "s3", "s4"]);
+  assert.deepEqual(reads, ["s0", "s1", "s2", "s3", "s4", "s5"]);
   successful.resolve();
   const result = await run;
   assert.equal(result.complete, false);
@@ -139,7 +139,7 @@ test("cancelling a batch releases its waiters and starts no queued subjects", as
   assert.equal(progress.at(-1).phase, "cancelled");
   gate.resolve();
   await setImmediate();
-  assert.deepEqual(reads, ["s0", "s1", "s2", "s3", "s4"]);
+  assert.deepEqual(reads, ["s0", "s1", "s2", "s3", "s4", "s5"]);
   assert.deepEqual(details, [], "late results cannot update a cancelled view");
 });
 
@@ -160,11 +160,11 @@ test("an open sheet pauses queued work until its history finishes, then all work
     assert.deepEqual(reads, []);
     resume();
     await setImmediate();
-    assert.deepEqual(reads, ["s0", "s1", "s2", "s3", "s4"]);
+    assert.deepEqual(reads, ["s0", "s1", "s2", "s3", "s4", "s5"]);
     resume = pauseAttendanceSync();
     gate.resolve();
     await setImmediate();
-    assert.deepEqual(reads, ["s0", "s1", "s2", "s3", "s4"], "finishing workers must respect an open sheet");
+    assert.deepEqual(reads, ["s0", "s1", "s2", "s3", "s4", "s5"], "finishing workers must respect an open sheet");
   } finally { resume(); gate.resolve(); await run; }
   assert.equal((await run).complete, true);
   assert.equal(reads.length, 9);
@@ -510,6 +510,70 @@ test("a precision correction revalidates provisional history on the same day", a
   assert.equal((await run()).provisional, false);
   const entry = getCachedSubjectDetailEntry(input.session.username, input.base.registrationid, row, input.session.instituteid);
   assert.deepEqual(entry.data.L, logs(3, 2));
+});
+
+test("background sync caps total component reads at 6 across 5x3 L/T/P subjects and prioritizes short subjects", async () => {
+  const gates = [];
+  const startedSubjects = [];
+  let active = 0, peak = 0;
+  client.post = async (_endpoint, payload) => {
+    startedSubjects.push(payload.subjectid);
+    peak = Math.max(peak, ++active);
+    let resolve;
+    const gate = new Promise((done) => { resolve = done; });
+    gates.push(resolve);
+    await gate;
+    active--;
+    return response;
+  };
+  const rows = Array.from({ length: 6 }, (_, i) => ({
+    subjectid: `m${i}`,
+    subjectcode: `CS${i}`,
+    Lsubjectcomponentid: `l${i}`,
+    Tsubjectcomponentid: `t${i}`,
+    Psubjectcomponentid: `p${i}`,
+    Lpercentage: i === 5 ? 60 : 90,
+    Tpercentage: i === 5 ? 60 : 90,
+    Ppercentage: i === 5 ? 60 : 90,
+    LTpercentage: i === 5 ? 60 : 90,
+  }));
+  const run = syncAttendanceDetails({
+    session: { username: "limiter-test", instituteid: "test", token: "test-token" },
+    base: { registrationid: "current", registrationcode: "2026ODDSEM" },
+    rows,
+  });
+  await setImmediate();
+  assert.equal(peak, 6, "must cap simultaneous component POSTs instead of firing 15");
+  assert.ok(startedSubjects.includes("m5"), "at-risk subject (<75%) should be prioritized first");
+  while (gates.length) {
+    const batch = gates.splice(0);
+    batch.forEach((done) => done());
+    await setImmediate();
+  }
+  const result = await run;
+  assert.equal(result.complete, true);
+  assert.equal(peak, 6);
+});
+
+test("lecture-bearing subjects start ahead of practical-only subjects within the same urgency tier", async () => {
+  const started = [];
+  client.post = async (_endpoint, payload) => {
+    started.push(payload.subjectid);
+    return response;
+  };
+  const rows = [
+    { subjectid: "p1", subjectcode: "LAB1", Psubjectcomponentid: "p1", Ppercentage: 90 },
+    { subjectid: "l1", subjectcode: "CS1", Lsubjectcomponentid: "l1", Lpercentage: 90 },
+    { subjectid: "p_risk", subjectcode: "LAB2", Psubjectcomponentid: "p2", Ppercentage: 60 },
+    { subjectid: "l_risk", subjectcode: "CS2", Lsubjectcomponentid: "l2", Lpercentage: 60 },
+  ];
+  const result = await syncAttendanceDetails({
+    session: { username: "lpt-order", instituteid: "test", token: "test-token" },
+    base: { registrationid: "current", registrationcode: "2026ODDSEM" },
+    rows,
+  });
+  assert.equal(result.complete, true);
+  assert.deepEqual(started, ["l_risk", "p_risk", "l1", "p1"]);
 });
 
 test("overlapping reads cannot share validation across different rounding precision", async () => {

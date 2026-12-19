@@ -181,8 +181,8 @@ test("past marks refresh only the selected semester and failed refresh keeps cac
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(page.getByText("Past Subject", { exact: true })).toBeVisible();
   expect(pageErrors).toEqual([]);
-  expect(paths(calls)).toEqual(["getstudent-exammarks"]);
-  expect(calls[0].body.registrationid).toBe("past");
+  expect(paths(calls)).toEqual(["getstudent-exammarks", "marks-report"]);
+  expect(calls.find((c) => c.path === "getstudent-exammarks").body.registrationid).toBe("past");
   calls.length = 0;
   await refresh(page, "Refresh marks");
   expect(calls).toEqual([]);

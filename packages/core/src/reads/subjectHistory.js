@@ -113,8 +113,9 @@ export function hasSubjectAttendanceRequests(row, which = "current") {
 
 /** L/T/P detail in parallel. The caller may retain successful components for
  * retries of one exact overview snapshot; completed results stay caller-owned.
- * onUnavailable reports the first outage immediately while siblings finish. */
-export async function getSubjectAttendanceAll(client, session, row, { registrationid, registrationcode }, which = "current", { completed, onComponent, onUnavailable, signal } = {}) {
+ * onUnavailable reports the first outage immediately while siblings finish.
+ * Optional `schedule` lets batch sync bound total in-flight component reads. */
+export async function getSubjectAttendanceAll(client, session, row, { registrationid, registrationcode }, which = "current", { completed, onComponent, onUnavailable, signal, schedule } = {}) {
   const out = {};
   const errors = [];
   let unavailable = false;
@@ -151,7 +152,8 @@ export async function getSubjectAttendanceAll(client, session, row, { registrati
         return;
       }
       try {
-        out[t] = await fetchSubjectAttendance(client, session, which, read(csv), { signal });
+        const runRead = () => fetchSubjectAttendance(client, session, which, read(csv), { signal });
+        out[t] = await (schedule ? schedule(runRead) : runRead());
       } catch (e) {
         if (isNoAttendance(e)) {
           out[t] = { summary: [] };

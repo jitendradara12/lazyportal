@@ -1,14 +1,34 @@
-import { captchaExtraGlyphs, captchaGlyphs } from "./captchaGlyphs.js";
-
 const WIDTH = 310;
 const HEIGHT = 60;
 const EDGE_ROWS = [0, 1, 2, 3, 56, 57, 58, 59];
 const EMPTY_TAIL = new Uint32Array(0);
 
-// 16-bit popcount lookup avoids per-column SWAR overhead in the inner beam loop.
-const POP16 = new Uint8Array(65536);
-for (let i = 1; i < 65536; i++) POP16[i] = POP16[i >>> 1] + (i & 1);
-const popcount = (v) => POP16[v & 0xffff] + POP16[v >>> 16];
+// Load glyph bitmaps and build shifted tables + 16-bit popcount LUT lazily so
+// signed-in users never download or allocate captcha data on cold startup.
+let matcherPromise = null;
+function loadMatcher() {
+  if (!matcherPromise) {
+    matcherPromise = import("./captchaGlyphs.js").then(({ captchaExtraGlyphs, captchaGlyphs }) => {
+      const pop16 = new Uint8Array(65536);
+      for (let i = 1; i < 65536; i++) pop16[i] = pop16[i >>> 1] + (i & 1);
+      const popcount = (v) => pop16[v & 0xffff] + pop16[v >>> 16];
+      const glyphs = [...captchaExtraGlyphs, ...captchaGlyphs].flatMap(([char, columns]) =>
+        [0, 1, 2, 3].map((shift) => ({
+          char,
+          width: columns.length / 2,
+          columns: Uint32Array.from(columns, (value, i) => i % 2 === 0
+            ? value << shift
+            : (value << shift) | (shift ? columns[i - 1] >>> (32 - shift) : 0)),
+        })),
+      );
+      return { glyphs, popcount };
+    }).catch((err) => {
+      matcherPromise = null;
+      throw err;
+    });
+  }
+  return matcherPromise;
+}
 
 function waitWithAbort(promise, signal, onAbort) {
   if (!signal) return Promise.resolve(promise);
@@ -65,6 +85,9 @@ export async function solveCaptcha(captcha, options = {}) {
     throw new Error("Canvas API not available in this environment");
   }
 
+  const matcher = loadMatcher();
+  // Prevent unhandled rejections if image loading, abort, or size checks exit early.
+  matcher.catch(() => {});
   let img;
   if (createImage) {
     img = await waitWithAbort(
@@ -118,7 +141,9 @@ export async function solveCaptcha(captcha, options = {}) {
     }
   }
 
-  return matchCharacters(darkGrid, lineY, arcHalf, startX, options);
+  const { glyphs, popcount } = await waitWithAbort(matcher, signal);
+  signal?.throwIfAborted();
+  return matchCharacters(darkGrid, lineY, arcHalf, startX, glyphs, popcount, options);
 }
 
 function binarizeImage(imgData) {
@@ -238,17 +263,7 @@ function trackStrikeThrough(darkGrid) {
   return { lineY, arcHalf };
 }
 
-const glyphs = [...captchaExtraGlyphs, ...captchaGlyphs].flatMap(([char, columns]) =>
-  [0, 1, 2, 3].map((shift) => ({
-    char,
-    width: columns.length / 2,
-    columns: Uint32Array.from(columns, (value, i) => i % 2 === 0
-      ? value << shift
-      : (value << shift) | (shift ? columns[i - 1] >>> (32 - shift) : 0)),
-  })),
-);
-
-function matchCharacters(darkGrid, lineY, arcHalf, startX, { signal, debug }) {
+function matchCharacters(darkGrid, lineY, arcHalf, startX, glyphs, popcount, { signal, debug }) {
   const dark = new Uint32Array(620);
   const valid = new Uint32Array(620);
   const darkPrefix = new Int16Array(WIDTH + 1);

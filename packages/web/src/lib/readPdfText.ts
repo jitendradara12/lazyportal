@@ -1,16 +1,19 @@
 import type { TextContent } from "pdfjs-dist/types/src/display/api";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 
-// Start loading the decoder alongside the report. A failed preload is
-// best-effort, so readPdfText still owns the normal error path.
-const loadDecoder = () => import("pdfjs-dist/legacy/build/pdf.mjs");
+// Fast zero-dep parser runs first (avoids downloading ~1.8 MB of pdfjs-dist).
+// pdfjs-dist remains an un-preloaded fallback for unsupported or encrypted PDFs.
+const loadFast = () => import("./pdfTextFast.ts");
+const loadFallback = () => import("pdfjs-dist/legacy/build/pdf.mjs");
+
 export function preloadPdfDecoder() {
-  void loadDecoder().catch(() => {});
+  void loadFast().catch(() => {});
 }
 
-/** PDF decoding only; the portal's table format and endpoints belong to core. */
-export async function readPdfText(data: Uint8Array) {
-  const { getDocument, GlobalWorkerOptions } = await loadDecoder();
+const fromFallback = new WeakSet<object>();
+
+async function readPdfTextFallback(data: Uint8Array) {
+  const { getDocument, GlobalWorkerOptions } = await loadFallback();
   GlobalWorkerOptions.workerSrc = workerUrl;
   const task = getDocument({ data, useSystemFonts: true });
   try {
@@ -33,8 +36,30 @@ export async function readPdfText(data: Uint8Array) {
         text: item.str, x: item.transform[4], y: item.transform[5], width: item.width,
       })));
     }
+    fromFallback.add(pages);
     return pages;
   } finally {
     await task.destroy();
   }
 }
+
+/** PDF decoding only; the portal's table format and endpoints belong to core. */
+export const readPdfText = Object.assign(
+  async function readPdfText(data: Uint8Array) {
+    try {
+      const { extractPdfTextFast } = await loadFast();
+      const pages = await extractPdfTextFast(data);
+      if (pages.some((page) => page.length > 0)) return pages;
+    } catch {
+      // Fall back to pdfjs-dist for unsupported encodings, filters, or encryption.
+    }
+    return readPdfTextFallback(data);
+  },
+  {
+    /** Retry with pdfjs-dist only when the initial pages came from pdfTextFast. */
+    fallback(data: Uint8Array, previous?: object) {
+      if (previous && fromFallback.has(previous)) return Promise.resolve(null);
+      return readPdfTextFallback(data);
+    },
+  },
+);

@@ -47,8 +47,8 @@ test("an open sheet pauses queued subjects and resume reuses its completed read"
   const calls = [];
   t.mock.method(client, "post", async (_path, payload) => {
     calls.push(payload.subjectid);
-    if (["pause1", "pause2", "pause3", "pause4", "pause5"].includes(payload.subjectid)) {
-      if (calls.length === 5) firstStarted();
+    if (["pause1", "pause2", "pause3", "pause4", "pause5", "pause6"].includes(payload.subjectid)) {
+      if (calls.length === 6) firstStarted();
       await gate;
     }
     return { response: auditLogs(8) };
@@ -59,9 +59,9 @@ test("an open sheet pauses queued subjects and resume reuses its completed read"
   try {
     finishFirst();
     await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(calls, ["pause1", "pause2", "pause3", "pause4", "pause5"]);
-    await refreshSubjectDetail(session, rows[5], base);
     assert.deepEqual(calls, ["pause1", "pause2", "pause3", "pause4", "pause5", "pause6"]);
+    await refreshSubjectDetail(session, rows[6], base);
+    assert.deepEqual(calls, ["pause1", "pause2", "pause3", "pause4", "pause5", "pause6", "pause7"]);
   } finally {
     resume();
   }
@@ -230,7 +230,7 @@ test("a request timeout halts the background sync queue to protect slow portals"
   });
   const res = await syncAttendanceDetails({ session, rows, base });
   assert.equal(res.complete, false);
-  assert.deepEqual(calls, ["to1", "to2", "to3", "to4", "to5"], "no queued subjects start after the in-flight timeout");
+  assert.deepEqual(calls, ["to1", "to2", "to3", "to4", "to5", "to6"], "no queued subjects start after the in-flight timeout");
 });
 
 test("a network error or 504 halts the background sync queue", async (t) => {
@@ -248,7 +248,7 @@ test("a network error or 504 halts the background sync queue", async (t) => {
   });
   const res = await syncAttendanceDetails({ session, rows, base });
   assert.equal(res.complete, false);
-  assert.deepEqual(calls, ["net1", "net2", "net3", "net4", "net5"], "no queued subjects start after the in-flight network error");
+  assert.deepEqual(calls, ["net1", "net2", "net3", "net4", "net5", "net6"], "no queued subjects start after the in-flight network error");
 });
 
 test("subjects without attendance complete sync and reuse their empty history checksums", async (t) => {
@@ -297,9 +297,9 @@ test("sync reports one coherent terminal failure with its unfinished subjects", 
   const result = await syncAttendanceDetails({ session, rows, base, onProgress: state => states.push(state) });
   assert.equal(result.complete, false);
   assert.deepEqual(states.map(state => state.phase), ["running", "failed"]);
-  assert.equal(states.at(-1).done, 5);
+  assert.equal(states.at(-1).done, 6);
   assert.equal(states.at(-1).total, 7);
-  assert.deepEqual([...states.at(-1).pending], ["state6", "state7"]);
+  assert.deepEqual([...states.at(-1).pending], ["state7"]);
 });
 
 test("a paused sync cancels immediately without waiting for the open sheet", async (t) => {

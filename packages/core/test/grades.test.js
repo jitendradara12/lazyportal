@@ -69,6 +69,45 @@ test("an expired session or cancellation stops further batches", async () => {
   }
 });
 
+test("sliding pool starts the next term immediately instead of waiting for a slow sibling", async () => {
+  const gates = [0, 1, 2].map(() => {
+    let resolve;
+    return { promise: new Promise((done) => { resolve = done; }), resolve };
+  });
+  const started = [];
+  const client = portal(["a", "b", "c"].map((registrationid) => ({ registrationid })), async ({ registrationid }) => {
+    const idx = { a: 0, b: 1, c: 2 }[registrationid];
+    started.push(registrationid);
+    await gates[idx].promise;
+    return [{ gradepoint: idx + 7 }];
+  });
+  const pending = getGradeHistory(client, session);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(started, ["a", "b"]);
+  // Finish b while a is still blocked; c must start immediately.
+  gates[1].resolve();
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(started, ["a", "b", "c"]);
+  gates[2].resolve();
+  gates[0].resolve();
+  const { cards } = await pending;
+  assert.deepEqual(cards.map((c) => c.registrationid), ["a", "b", "c"]);
+});
+
+test("session expiry rejects immediately even while a sibling grade request stalls", async () => {
+  const expired = Object.assign(new Error("Session expired"), { code: "SESSION_EXPIRED" });
+  const started = [];
+  let releaseSibling;
+  const client = portal([{ registrationid: "a" }, { registrationid: "b" }, { registrationid: "c" }], ({ registrationid }) => {
+    started.push(registrationid);
+    if (registrationid === "a") return Promise.reject(expired);
+    return new Promise((resolve) => { releaseSibling = resolve; });
+  });
+  await assert.rejects(getGradeHistory(client, session), (err) => err === expired);
+  assert.deepEqual(started, ["a", "b"], "must not start queued terms after session expiry");
+  releaseSibling([]);
+});
+
 test("empty history needs no grade call, malformed registration cannot become a partial history", async () => {
   assert.deepEqual((await getGradeHistory(portal([], null), session)).cards, []);
   await assert.rejects(getGradeHistory(portal([{}], null), session), { code: "INVALID_RESPONSE" });

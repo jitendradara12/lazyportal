@@ -42,11 +42,39 @@ export async function getMarksSemesters(client, session, { signal } = {}) {
 
 /** Marks detail rows + display flags. Encrypted {instituteid, registrationid, companyid}. */
 export async function getMarks(client, session, { registrationid, registrationcode, registrationdesc, readPdfText, onRows, signal }) {
-  const body = await client.post(featurePostEndpoints.marks.rows, {
-    instituteid: session.instituteid,
-    registrationid,
-    companyid: session.companyid,
-  }, { signal });
+  const reportPath = `${marksReportEndpoints.standard}/${session.instituteid}/${registrationid}/${registrationcode}`;
+  const canParallelReport = Boolean(
+    readPdfText &&
+    registrationcode &&
+    !signal?.aborted &&
+    typeof client.getReport === "function" &&
+    !isFutureSemester({ registrationcode, registrationdesc }) &&
+    isMarksReportPath(reportPath),
+  );
+  // Start the slow PDF report alongside JSON marks for non-future terms:
+  // same request count, cuts cold marks wall time up to ~2x.
+  let reportController = null;
+  let reportPromise = null;
+  const forwardAbort = () => reportController?.abort(signal?.reason);
+  if (canParallelReport) {
+    reportController = new AbortController();
+    signal?.addEventListener?.("abort", forwardAbort, { once: true });
+    reportPromise = Promise.resolve().then(() => client.getReport(reportPath, { signal: reportController.signal }))
+      .finally(() => signal?.removeEventListener?.("abort", forwardAbort));
+    reportPromise.catch(() => {});
+  }
+
+  let body;
+  try {
+    body = await client.post(featurePostEndpoints.marks.rows, {
+      instituteid: session.instituteid,
+      registrationid,
+      companyid: session.companyid,
+    }, { signal });
+  } catch (error) {
+    reportController?.abort(error);
+    throw error;
+  }
   const detail = {
     // A missing list still allows PDF recovery. One malformed entry must
     // not break the preview or discard other scores, including zero.
@@ -61,22 +89,47 @@ export async function getMarks(client, session, { registrationid, registrationco
   };
   if (!readPdfText) return detail;
   if (detail.rows.length === 0 && isFutureSemester({ registrationcode, registrationdesc })) {
+    reportController?.abort();
     return { ...detail, historyRecovered: true };
   }
   // The report can take seconds. Let the UI show these rows without
   // treating the provisional list as a completed semester or cache write.
-  if (signal?.aborted) throw signal.reason ?? new DOMException("The operation was aborted", "AbortError");
+  const throwIfAborted = () => {
+    if (!signal?.aborted) return;
+    reportController?.abort(signal.reason);
+    throw signal.reason ?? new DOMException("The operation was aborted", "AbortError");
+  };
+  throwIfAborted();
   onRows?.({ registrationid, rows: detail.rows });
+  throwIfAborted();
   let recoveryStep = "report request";
   try {
-    const history = await getMarksReport(client, session, { registrationid, registrationcode, signal,
-      readPdfText: async (data) => {
-        recoveryStep = "PDF decoding";
-        const pages = await readPdfText(data);
+    const pdfBytes = reportPromise
+      ? await reportPromise
+      : await (() => {
+          if (!isMarksReportPath(reportPath)) throw new PortalError("Invalid marks report selection.", { code: "INVALID_RESPONSE" });
+          return client.getReport(reportPath, { signal });
+        })();
+    throwIfAborted();
+    recoveryStep = "PDF decoding";
+    const pages = await readPdfText(pdfBytes);
+    throwIfAborted();
+    recoveryStep = "marks table matching";
+    let history;
+    try {
+      history = parseMarksReport(pages, registrationcode);
+    } catch (parseError) {
+      if (typeof readPdfText.fallback !== "function") throw parseError;
+      recoveryStep = "PDF decoding";
+      const fallbackPages = await readPdfText.fallback(pdfBytes, pages);
+      throwIfAborted();
+      if (!fallbackPages) {
         recoveryStep = "marks table matching";
-        return pages;
-      },
-    });
+        throw parseError;
+      }
+      recoveryStep = "marks table matching";
+      history = parseMarksReport(fallbackPages, registrationcode);
+    }
     return { ...detail, rows: mergeMarkRows(history, detail.rows), historyRecovered: true };
   } catch (error) {
     if (signal?.aborted || error.name === "AbortError" || error.code === "SESSION_EXPIRED") throw error;
@@ -89,7 +142,16 @@ export async function getMarks(client, session, { registrationid, registrationco
 export async function getMarksReport(client, session, { registrationid, registrationcode, readPdfText, signal }) {
   const path = `${marksReportEndpoints.standard}/${session.instituteid}/${registrationid}/${registrationcode}`;
   if (!isMarksReportPath(path)) throw new PortalError("Invalid marks report selection.", { code: "INVALID_RESPONSE" });
-  return parseMarksReport(await readPdfText(await client.getReport(path, { signal })), registrationcode);
+  const pdfBytes = await client.getReport(path, { signal });
+  const pages = await readPdfText(pdfBytes);
+  try {
+    return parseMarksReport(pages, registrationcode);
+  } catch (parseError) {
+    if (typeof readPdfText.fallback !== "function") throw parseError;
+    const fallbackPages = await readPdfText.fallback(pdfBytes, pages);
+    if (!fallbackPages) throw parseError;
+    return parseMarksReport(fallbackPages, registrationcode);
+  }
 }
 
 /** Marks in one call: LOV -> latest non-empty registration -> detail rows. */

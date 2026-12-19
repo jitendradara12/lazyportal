@@ -104,6 +104,7 @@ export async function readSubjectDetail(
   base: { registrationid?: string | null; registrationcode?: string | null },
   signal?: AbortSignal,
   onProvisional?: () => void,
+  schedule?: <T>(run: () => Promise<T>) => Promise<T>,
 ) {
   const generation = getCacheGeneration();
   const request = subjectDetailRequest(session, row, base);
@@ -150,7 +151,7 @@ export async function readSubjectDetail(
   };
   try {
     const read = () => features.getSubjectAttendanceAll(client, session, row, base, "current", {
-      completed, signal, onComponent: () => saveProgress(),
+      completed, signal, schedule, onComponent: () => saveProgress(),
       onUnavailable: (error: unknown) => {
         if (!current()) return;
         state.unavailable = error;
@@ -182,6 +183,7 @@ export function refreshSubjectDetail(
   row: AttRow & Record<string, unknown>,
   base: { registrationid?: string | null; registrationcode?: string | null },
   onUnavailable?: (error: unknown) => void,
+  schedule?: <T>(run: () => Promise<T>) => Promise<T>,
 ) {
   const request = subjectDetailRequest(session, row, base);
   const { state, release } = subjectReadState(request);
@@ -192,7 +194,7 @@ export function refreshSubjectDetail(
   }
   return requestFeature(
     getSubjectCacheKey(session.username ?? "", base.registrationid, row, session.instituteid),
-    (signal) => readSubjectDetail(session, row, base, signal, () => { provisional = true; }),
+    (signal) => readSubjectDetail(session, row, base, signal, () => { provisional = true; }, schedule),
     () => detailMetadata(row, base, provisional),
     request.version,
   ).finally(() => {

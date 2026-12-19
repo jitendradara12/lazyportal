@@ -3,7 +3,7 @@ import { attendanceSynced } from "./appEvents.ts";
 import { features } from "@juet/core";
 import { client } from "./portal";
 import { getCached, setCached, sessionCacheKey, getCacheGeneration, isCacheGenerationCurrent } from "./featureCache";
-import { parseClassLogs, rowSubId, type AttData, type AttRow } from "./attendanceCalc";
+import { combinedAttendance, parseClassLogs, rowSubId, type AttData, type AttRow } from "./attendanceCalc";
 import { doesSubjectNeedDeepFetch, computeSubjectRowChecksum, getPortalDayKey, FEATURE_TTL } from "./portalSchedule";
 import { getCachedSubjectDetailEntry, refreshSubjectDetail, type SubjectDetailCacheEntry, type Detail } from "./subjectHistory";
 import type { Semester, Session } from "../types";
@@ -131,6 +131,38 @@ function attendanceRowsChanged(before: AttRow[], after: AttRow[]) {
   return before.length !== after.length || after.some((r) => checksums.get(rowSubId(r)) !== computeSubjectRowChecksum(r));
 }
 
+// Live JUET sweep: c=6/8 return 200 (L takes ~26-40s, T ~2.3s, empty P ~0.8s);
+// c=10 triggers 502. Cap total in-flight component POSTs at 6.
+const MAX_CONCURRENT_COMPONENT_READS = 6;
+
+function createComponentLimiter(
+  maxConcurrent: number,
+  stopSignal?: AbortSignal,
+  onError?: (error: unknown) => void,
+) {
+  let active = 0;
+  const waiters: (() => void)[] = [];
+  return async <T>(run: () => Promise<T>): Promise<T> => {
+    const abortErr = () => stopSignal?.reason ?? new DOMException("The operation was aborted", "AbortError");
+    if (stopSignal?.aborted) throw abortErr();
+    if (active >= maxConcurrent) await new Promise<void>((resolve) => waiters.push(resolve));
+    if (stopSignal?.aborted) {
+      waiters.shift()?.();
+      throw abortErr();
+    }
+    active++;
+    try {
+      return await run();
+    } catch (error) {
+      onError?.(error);
+      throw error;
+    } finally {
+      active--;
+      waiters.shift()?.();
+    }
+  };
+}
+
 /** All syncs use overview checksums to avoid refetching unchanged history. */
 export async function syncAttendanceDetails({
   session, rows, base, isCurrent = () => true, onDetail, onProgress, overviewUpdatedAt, signal, forceProvisional = false,
@@ -160,6 +192,15 @@ export async function syncAttendanceDetails({
     const batch = features.hasSubjectAttendanceRequests(row) ? remote : local;
     batch.push({ row, entry, id: rowSubId(row) });
   }
+  // Prioritize at-risk subjects (< 75%), then lecture-bearing subjects (L takes
+  // ~26-40s vs ~2.3s for T / ~0.8s for empty P) so slow calls don't tail-block.
+  const urgency = (row: AttRow) => {
+    const p = combinedAttendance(row).pctNum;
+    return p !== null && p < 75 ? 0 : 1;
+  };
+  const lectureRank = (row: AttRow) =>
+    features.getAttendanceComponentIds(row.Lsubjectcomponentid).length > 0 ? 0 : 1;
+  remote.sort((a, b) => urgency(a.row) - urgency(b.row) || lectureRank(a.row) - lectureRank(b.row));
   const queue = local.concat(remote);
   let nextIndex = 0;
   const total = queue.length;
@@ -174,6 +215,11 @@ export async function syncAttendanceDetails({
   // A terminal read stops new work, but already running siblings may still
   // save a result. Only the final report decides complete/failed/cancelled.
   const stopped = new AbortController();
+  const limitComponent = createComponentLimiter(
+    MAX_CONCURRENT_COMPONENT_READS,
+    stopped.signal,
+    (error) => { if (current() && features.isAttendanceUnavailable(error)) stopped.abort(); },
+  );
   const progress = (phase: AttendanceSyncState["phase"] = paused ? "paused" : "running") => {
     if (isCurrent()) onProgress?.({ phase, pending: new Set(pending), done, total });
   };
@@ -197,7 +243,7 @@ export async function syncAttendanceDetails({
         const needsRead = needsDeepFetch(row, latest);
         const result = needsRead ? await waitForHistory(refreshSubjectDetail(session, row, base, () => {
           if (current()) stopped.abort();
-        }), signal)
+        }, limitComponent), signal)
           : { data: latest.data!, updatedAt: latest.updatedAt };
         if (!current()) { stopped.abort(); break; }
         syncedAt = Math.max(syncedAt, result.updatedAt ?? 0);
@@ -205,7 +251,7 @@ export async function syncAttendanceDetails({
         onDetail?.(id, result.data);
       } catch (error) {
         if (!current()) { stopped.abort(); break; }
-        errors.push(error);
+        if (!stopped.signal.aborted || error !== stopped.signal.reason) errors.push(error);
         if (features.isAttendanceUnavailable(error)) stopped.abort();
       } finally {
         pending.delete(id);
@@ -214,8 +260,9 @@ export async function syncAttendanceDetails({
       }
     }
   };
-  // Overlap slow subjects without launching the entire semester at once.
-  await Promise.all(Array.from({ length: Math.min(5, total) }, worker));
+  // Match subject workers to component slots so fast T/P completions let the
+  // next slow L subject start immediately instead of waiting for a whole subject.
+  await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT_COMPONENT_READS, total) }, worker));
   const cancelled = !current();
   const complete = !cancelled && errors.length === 0 && done === total;
   progress(cancelled ? "cancelled" : complete ? "complete" : "failed");
