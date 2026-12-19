@@ -84,7 +84,6 @@
 .auth-banner-error { background: var(--errorContainer); border: 1px solid color-mix(in srgb, var(--error) 28%, transparent); color: var(--onErrorContainer); }
 
 .auth-field-group { display: flex; flex-direction: column; gap: 6px; }
-.auth-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .auth-field-label { font-size: var(--fs-xs); font-weight: 600; color: var(--onSurfaceVariant); letter-spacing: 0.01em; user-select: none; transition: color 0.15s ease; }
 
 /* Connected M3 field cards (tonal, zero-border) */
@@ -131,7 +130,8 @@
 }
 
 .auth-canvas .auth-field-card:focus-within { box-shadow: inset 0 0 0 2px var(--primary); }
-.auth-canvas .auth-checkbox-row { margin-block: -6px; min-height: var(--tap); }
+.auth-remember-row { display: flex; align-items: center; gap: 8px; margin-block: -6px; }
+.auth-remember-row .auth-checkbox-row { flex: 1; min-height: var(--tap); }
 .auth-canvas .auth-challenge { animation: authFadeIn 220ms var(--motion-standard); }
 .auth-canvas .auth-captcha-status { font-size: var(--fs-s); min-height: 36px; }
 .auth-canvas .auth-captcha-img, .auth-canvas .auth-captcha-placeholder { height: 48px; }
@@ -139,8 +139,6 @@
 .auth-canvas .auth-captcha-media-row { gap: 8px; }
 .auth-canvas .auth-captcha-media-card { padding-block: 10px; gap: 4px; }
 .auth-canvas .auth-input-inline-btn { position: absolute; width: var(--tap); height: var(--tap); }
-.auth-canvas .saved-profile-clear { position: relative; }
-.auth-canvas .saved-profile-clear::after { position: absolute; content: ""; inset: -12px -10px; }
 
 @media (max-height: 640px) and (max-width: 639px) {
   .auth-canvas { padding-top: calc(10px + env(safe-area-inset-top)); }
@@ -148,7 +146,7 @@
   .auth-canvas .auth-submit-btn { min-height: var(--tap); }
   .auth-canvas .auth-title { font-size: 30px; }
   .auth-canvas .auth-field-card { padding-block: 6px; }
-  .auth-canvas .auth-checkbox-row { margin-block: -4px; }
+  .auth-remember-row { margin-block: -4px; }
 }
 
 .auth-field-card:focus-within .auth-field-label {
@@ -164,37 +162,24 @@
   padding: 6px 16px;
 }
 
-.saved-profile-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: var(--r-full);
-  background: var(--surfaceContainerHigh);
-  border: 0;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--onSurfaceVariant);
-}
-
-.saved-profile-chip svg { color: var(--success); }
-
 .saved-profile-clear {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  margin: -4px -4px -4px 2px;
-  padding: 4px 6px;
-  background: none;
+  gap: 8px;
+  position: relative;
+  min-height: 34px;
+  padding: 0 10px 0 14px;
   border: 0;
   border-radius: var(--r-full);
-  color: var(--onSurfaceVariant);
-  font-size: 11px;
-  line-height: 1;
+  background: var(--surfaceContainerHigh);
+  color: var(--onSurface);
+  font-size: var(--fs-s);
+  font-weight: 600;
   cursor: pointer;
 }
-
-.saved-profile-clear:hover { color: var(--error); }
+.saved-profile-clear svg { width: 20px; height: 20px; }
+.saved-profile-clear::after { content: ""; position: absolute; inset: -7px 0; }
+.saved-profile-clear:is(:hover, :active) { color: var(--error); }
 
 .auth-input {
   width: 100%;

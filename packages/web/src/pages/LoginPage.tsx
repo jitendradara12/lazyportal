@@ -144,32 +144,12 @@ function SignIn({ onDone }: { onDone: (s: Session) => void }) {
             </div>
           </div>
 
-          <SignInFields form={form}>
+          <SignInFields form={form} onClearSaved={handleClearSaved}>
             {/* Enrollment No Field */}
             <div className="auth-field-card">
-              <div className="auth-label-row">
-                <label htmlFor="auth-username" className="auth-field-label">
-                  Enrollment no
-                </label>
-                {hasSavedProfile && username && (
-                  <div className="saved-profile-chip" title="Saved credentials on this device">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M20 6L9 17l-5-5"/>
-                    </svg>
-                    <span>Saved</span>
-                    <button
-                      type="button"
-                      className="saved-profile-clear"
-                      disabled={form.busy}
-                      onClick={handleClearSaved}
-                      aria-label="Clear saved credentials"
-                      title="Switch / clear saved credentials"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                )}
-              </div>
+              <label htmlFor="auth-username" className="auth-field-label">
+                Enrollment no
+              </label>
               <input
                 id="auth-username"
                 ref={userRef}
@@ -218,7 +198,7 @@ function SignIn({ onDone }: { onDone: (s: Session) => void }) {
 
 const questions = [
   ["What is JUET Lazyportal?",
-    "JUET Lazyportal is an open-source, mobile-friendly client for Jaypee University of Engineering and Technology (JUET Guna) students to check attendance, calculate 70% bunk margins, and view exam marks, CGPA, and seating plans faster than the default Webkiosk and Studentportal."],
+    "JUET Lazyportal is an open-source, mobile-friendly client for Jaypee University of Engineering and Technology (JUET Guna) students to check attendance, calculate 70% bunk margins, and view exam marks, CGPA, and seating plans faster than the default Webkiosk and Studentportal by CampusLynx."],
   ["Can I use Lazyportal instead of the official JUET Webkiosk and Studentportal?",
     "Yes. Lazyportal queries the official JUET portal directly while keeping your session active and auto-solving captchas, giving you a faster experience on phones and laptops."],
   ["How does the JUET 70% attendance margin calculator work?",
@@ -226,13 +206,13 @@ const questions = [
   ["Are my JUET student portal credentials safe on Lazyportal?",
     "Yes. Your credentials never go to any third-party database. Saved credentials and sessions are encrypted and stored locally on your device."],
   ["Which password should I use?",
-    "Choose Student or Parent and enter the student’s enrollment number with the Webkiosk password for that role. If you’ve forgotten your password, reset it through the official JUET portal."],
+    "Choose Student or Parent and enter the student’s enrollment number with the CampusLynx Studentportal password for that role. If you’ve forgotten your password, reset it through the official JUET portal."],
   ["Can I see the calendar without signing in?",
     "Yes. Select Calendar at the top of this page to search the academic calendar and add dates to your device."],
   ["What if the captcha is wrong?",
-    "Tap the filled code to correct it, or refresh the image for a new one. If the portal rejects the code, enter the five characters from the new image."],
+    "Lazyportal automatically retries you don't have to do anything. If it still fails, you'll be asked to enter the five characters from the new image."],
   ["What does Remember me save?",
-    "Lazyportal saves your encrypted password on this device for future sign-ins. On a shared device, turn off Remember me and sign out when you’re finished. To remove a saved password, select the × beside Saved."],
+    "Lazyportal saves your encrypted password on this device for future sign-ins. On a shared device or college lab PC, turn off Remember me and sign out when you’re finished. To remove a saved password, select the × beside Saved."],
 ];
 
 function LoginFaq() {

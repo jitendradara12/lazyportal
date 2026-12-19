@@ -5,6 +5,7 @@ import { client, savedCredentials } from "../lib/portal";
 import { MAX_AUTOSOLVE_ATTEMPTS } from "../lib/captchaSolve";
 import { useCaptcha } from "../hooks/useCaptcha";
 import type { Session } from "../types";
+import { CloseIcon } from "./icons";
 import { CaptchaFields } from "./CaptchaFields";
 
 interface SignInOptions {
@@ -139,7 +140,11 @@ export function SignInError({ error }: { error: string | null }) {
   );
 }
 
-export function SignInFields({ form, children }: { form: Form; children?: ReactNode }) {
+export function SignInFields({ form, children, onClearSaved }: {
+  form: Form;
+  children?: ReactNode;
+  onClearSaved?: () => void;
+}) {
   const [show, setShow] = useState(false);
   const { reconnect, saved, passRef, busy, challenge } = form;
   const id = reconnect ? "renew-password" : "auth-password";
@@ -195,7 +200,16 @@ export function SignInFields({ form, children }: { form: Form; children?: ReactN
     ) : (
       <>
         <div className="auth-credentials-group">{children}{password}</div>
-        {remember}
+        <div className="auth-remember-row">
+          {remember}
+          {saved && onClearSaved && (
+            <button type="button" className="saved-profile-clear" disabled={busy}
+              onClick={onClearSaved} aria-label="Clear saved credentials" title="Switch / clear saved credentials">
+              <span>Saved</span>
+              <CloseIcon />
+            </button>
+          )}
+        </div>
       </>
     )}
     {form.showCaptcha && <CaptchaFields {...challenge} />}
