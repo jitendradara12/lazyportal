@@ -11,9 +11,13 @@ export function useKeyboardViewport() {
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        fullHeight = Math.max(fullHeight, window.innerHeight);
         const field = document.activeElement;
         const editing = field instanceof HTMLElement && field.matches("input:not([type=checkbox]), textarea, [contenteditable=true]");
+        // Only touch keyboards can shrink the whole WebView while editing.
+        // A desktop resize must not look like a keyboard when logout focuses Password.
+        fullHeight = editing && !window.matchMedia("(pointer: fine)").matches
+          ? Math.max(fullHeight, window.innerHeight)
+          : window.innerHeight;
         const height = viewport?.height ?? window.innerHeight;
         const top = viewport?.offsetTop ?? 0;
         const open = editing && (viewport?.scale ?? 1) === 1 && fullHeight - height > 150;

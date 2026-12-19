@@ -216,6 +216,30 @@ test("reconnect takes Back before the subject sheet underneath it", async ({ pag
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test.describe("desktop logout", () => {
+  test.use({ isMobile: false, hasTouch: false, viewport: { width: 1440, height: 1280 } });
+
+  test("the sign-in card stays centered after resizing and logging out", async ({ page }) => {
+    await mockPortal(page);
+    await page.addInitScript(session => {
+      localStorage.setItem("juet.portal.session.v1", JSON.stringify(session));
+      localStorage.setItem("juet.portal.last_user", session.username);
+    }, SESSION);
+    await page.goto("/#more");
+    const logout = page.getByRole("button", { name: "Logout", exact: true });
+    await expect(logout).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await logout.click();
+    await waitForLogin(page);
+    await expect(page.getByLabel("Password", { exact: true })).toBeFocused();
+    const card = page.locator(".auth-card-container");
+    await expect.poll(() => card.evaluate(el => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return Math.abs(top - (innerHeight - bottom));
+    })).toBeLessThan(2);
+  });
+});
+
 test("reconnect scrolls its dialog to keep captcha visible above the keyboard", async ({ page }) => {
   await dashboard(page);
   await page.evaluate(async () => {
