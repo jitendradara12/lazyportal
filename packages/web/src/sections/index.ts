@@ -8,7 +8,7 @@ import { MarksIcon, ExamsIcon, CalendarIcon } from "../components/icons";
  * Code-split a section: its chunk loads on first use (or from `prefetchTabs`), keeping it out of
  * the startup bundle. `memo` keeps a mounted-but-hidden tab from re-rendering with the dashboard.
  */
-const split = (id: string, factory: () => Promise<{ default: ComponentType<SectionProps> }>) => {
+const split = <P = SectionProps>(id: string, factory: () => Promise<{ default: ComponentType<P> }>) => {
   const load = lazyImport(factory, id);
   const Component = memo(lazy(() => load().catch(() => ({ default: UnavailableTab }))));
   return { Component, prefetch: load.prefetch };
@@ -16,7 +16,9 @@ const split = (id: string, factory: () => Promise<{ default: ComponentType<Secti
 
 const marks = split("marks", () => import("./marks").then((m) => ({ default: m.MarksSection })));
 const exams = split("exams", () => import("./exams").then((m) => ({ default: m.ExamsSection })));
-const calendar = split("calendar", () => import("../pages/AcademicCalendarPage").then((m) => ({ default: m.AcademicCalendarPage })));
+const calendar = split<object>("calendar", () => import("../pages/AcademicCalendarPage").then((m) => ({ default: m.AcademicCalendarPage })));
+
+export const CalendarPage = calendar.Component;
 
 interface TabEntry {
   id: string;

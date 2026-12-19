@@ -1,11 +1,47 @@
 import { lastUserKey, lastUserTypeKey } from "../lib/storageKeys.ts";
 import { useEffect, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
+import { CalendarIcon } from "../components/icons";
+import { useAppBack } from "../hooks/useAppBack";
+import { CalendarPage } from "../sections";
 import { session } from "@juet/core";
 import { savedCredentials } from "../lib/portal";
 import type { Session } from "../types";
 import { SignInError, SignInFields, SignInSubmit, useSignInForm } from "../components/SignInForm";
 
 export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
+  const [calendar, setCalendar] = useState<"direct" | "from-login" | null>(
+    () => location.hash === "#calendar" ? "direct" : null,
+  );
+  useEffect(() => {
+    const onHash = () => {
+      setCalendar(location.hash === "#calendar" ? "from-login" : null);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  function returnToLogin() {
+    // Preserve private deep links such as #marks, but never send a direct visitor off-site.
+    if (calendar === "from-login") history.back();
+    else {
+      history.replaceState(null, "", location.pathname + location.search);
+      setCalendar(null);
+      window.scrollTo(0, 0);
+    }
+  }
+  useAppBack(!!calendar && Capacitor.isNativePlatform(), returnToLogin, 0);
+
+  if (calendar) return (
+    <main className="dash">
+      <button type="button" className="auth-return" onClick={returnToLogin}><span aria-hidden="true">←</span> Sign in</button>
+      <CalendarPage />
+    </main>
+  );
+  return <SignIn onDone={onDone} />;
+}
+
+function SignIn({ onDone }: { onDone: (s: Session) => void }) {
   const [username, setUsername] = useState(() => {
     try {
       return localStorage.getItem(lastUserKey) ?? "";
@@ -68,14 +104,9 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
           <div className="auth-header">
             <div className="auth-header-text">
               <h1 className="auth-title">Sign in</h1>
-              <p className="auth-subtitle">with your JUET Webkiosk &amp; studentportal credentials</p>
+              <p className="auth-subtitle">JUET Webkiosk</p>
             </div>
-            <div className="auth-icon-badge" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
-                <path d="M6 12v5c3 3 9 3 12 0v-5"/>
-              </svg>
-            </div>
+            <a className="auth-calendar" href="#calendar"><CalendarIcon /> Calendar</a>
           </div>
 
           {/* Session Expiry Banner */}
