@@ -13,7 +13,7 @@ test("index.html contains SEO metadata", () => {
 
   assert.match(
     html,
-    /<title>JUET Webkiosk &amp; Student Portal \| Lazyportal \(No Captcha\)<\/title>/i,
+    /<title>JUET Webkiosk &amp; Student Portal \| Lazyportal<\/title>/i,
     "Title must lead with primary search keywords"
   );
 
@@ -54,6 +54,8 @@ test("index.html contains SEO metadata", () => {
   assert.ok(faqPage && Array.isArray(faqPage.mainEntity), "JSON-LD must define FAQPage");
   const loginTsx = fs.readFileSync(path.join(webDir, "src/pages/LoginPage.tsx"), "utf-8");
   for (const q of faqPage.mainEntity) {
+    assert.ok(loginTsx.includes(q.acceptedAnswer.text));
+    assert.ok(html.split("<noscript>")[1].includes(q.acceptedAnswer.text));
     assert.ok(loginTsx.includes(q.name), `LoginPage.tsx FAQ must match JSON-LD question: ${q.name}`);
   }
 

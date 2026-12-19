@@ -5,6 +5,7 @@ import { client, savedCredentials } from "../lib/portal";
 import { MAX_AUTOSOLVE_ATTEMPTS } from "../lib/captchaSolve";
 import { useCaptcha } from "../hooks/useCaptcha";
 import type { Session } from "../types";
+import { CloseIcon } from "./icons";
 import { CaptchaFields } from "./CaptchaFields";
 
 interface SignInOptions {
@@ -40,12 +41,16 @@ export function useSignInForm({ account, saved, onMissing, onDone, reconnect = f
     return () => submission.current?.abort();
   }, []);
 
+  const credentialsReady = (reconnect || Boolean(account.username)) && Boolean(password || saved);
   const ready = !closing && !busy && !isCaptchaLoading && captcha !== null &&
-    (reconnect || Boolean(account.username)) && Boolean(password || saved) && Boolean(captchaText.trim());
+    credentialsReady && Boolean(captchaText.trim());
+  const preparing = !reconnect && credentialsReady && isSolving;
+  // Intermediate retry images can be unreadable. Only expose the final manual challenge.
+  const showCaptcha = reconnect || (!isSolving && !isAutoSolved && !(busy && attempt > 1));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!captcha || closing || submission.current || isCaptchaLoading) return;
+    if (!ready || !captcha || submission.current) return;
     stopSolving();
     setBusy(true);
     setAttempt(1);
@@ -102,7 +107,7 @@ export function useSignInForm({ account, saved, onMissing, onDone, reconnect = f
   }
 
   return {
-    busy, error, ready, submit, stopSolving, clearPassword, passRef, password, setPassword,
+    busy, error, ready, preparing, showCaptcha, submit, stopSolving, clearPassword, passRef, password, setPassword,
     saved, remember, setRemember, reconnect,
     challenge: {
       id: reconnect ? "renew-captcha-input" : "auth-captcha-input",
@@ -113,8 +118,8 @@ export function useSignInForm({ account, saved, onMissing, onDone, reconnect = f
         setCaptchaText(value);
         setIsAutoSolved(false);
       },
-      onManual: () => { stopSolving(); captchaInputRef.current?.focus(); },
-      onRefresh: () => { setError(null); void load(); },
+      onManual: stopSolving,
+      onRefresh: () => { setError(null); void load(!reconnect && !!captcha); },
     },
   };
 }
@@ -135,7 +140,11 @@ export function SignInError({ error }: { error: string | null }) {
   );
 }
 
-export function SignInFields({ form, children }: { form: Form; children?: ReactNode }) {
+export function SignInFields({ form, children, onClearSaved }: {
+  form: Form;
+  children?: ReactNode;
+  onClearSaved?: () => void;
+}) {
   const [show, setShow] = useState(false);
   const { reconnect, saved, passRef, busy, challenge } = form;
   const id = reconnect ? "renew-password" : "auth-password";
@@ -145,11 +154,11 @@ export function SignInFields({ form, children }: { form: Form; children?: ReactN
       <label htmlFor={id} className="auth-field-label">Password</label>
       <div className="auth-input-action-wrapper">
         <input
-          id={id} ref={passRef} required={!saved} type={show ? "text" : "password"}
+          id={id} ref={passRef} disabled={busy} required={!saved} type={show ? "text" : "password"}
           value={form.password} onChange={e => form.setPassword(e.target.value)}
-          autoComplete="current-password" enterKeyHint="next"
+          autoComplete="current-password" enterKeyHint={challenge.autoSolved ? "go" : "next"}
           onKeyDown={e => {
-            if (e.key === "Enter") { e.preventDefault(); challenge.inputRef.current?.focus(); }
+            if (e.key === "Enter" && !challenge.autoSolved) { e.preventDefault(); challenge.inputRef.current?.focus(); }
           }}
           placeholder={saved ? "Saved password — leave blank to use" : "password"}
           className="auth-input has-action"
@@ -173,7 +182,7 @@ export function SignInFields({ form, children }: { form: Form; children?: ReactN
   );
   const remember = (
     <label className="auth-checkbox-row" style={reconnect ? { marginTop: "4px" } : undefined}>
-      <input type="checkbox" checked={form.remember} onChange={e => form.setRemember(e.target.checked)}
+      <input type="checkbox" disabled={busy} checked={form.remember} onChange={e => form.setRemember(e.target.checked)}
         className="auth-checkbox-input" />
       <span className="auth-checkbox-box" aria-hidden="true">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
@@ -181,7 +190,7 @@ export function SignInFields({ form, children }: { form: Form; children?: ReactN
         </svg>
       </span>
       <span className="auth-checkbox-text">
-        {reconnect ? "Remember password on this device" : "Remember me (only saved locally)"}
+        {reconnect ? "Remember password on this device" : "Remember me"}
       </span>
     </label>
   );
@@ -191,20 +200,29 @@ export function SignInFields({ form, children }: { form: Form; children?: ReactN
     ) : (
       <>
         <div className="auth-credentials-group">{children}{password}</div>
-        {remember}
+        <div className="auth-remember-row">
+          {remember}
+          {saved && onClearSaved && (
+            <button type="button" className="saved-profile-clear" disabled={busy}
+              onClick={onClearSaved} aria-label="Clear saved credentials" title="Switch / clear saved credentials">
+              <span>Saved</span>
+              <CloseIcon />
+            </button>
+          )}
+        </div>
       </>
     )}
-    <CaptchaFields {...challenge} />
+    {form.showCaptcha && <CaptchaFields {...challenge} />}
   </>;
 }
 
-export function SignInSubmit({ form: { ready, busy, reconnect } }: { form: Form }) {
+export function SignInSubmit({ form: { ready, busy, preparing, reconnect } }: { form: Form }) {
   return (
-    <button type="submit" disabled={!ready} className={reconnect ? "renew-submit-btn" : "auth-submit-btn"}>
-      {busy ? (
+    <button type="submit" disabled={!ready} aria-busy={busy || preparing} className={reconnect ? "renew-submit-btn" : "auth-submit-btn"}>
+      {busy || preparing ? (
         <span className="auth-btn-content">
           <span className="auth-btn-spinner" aria-hidden="true" />
-          <span>{reconnect ? "Reconnecting…" : "Signing in…"}</span>
+          <span>{preparing ? "Enter portal" : reconnect ? "Reconnecting…" : "Signing in…"}</span>
         </span>
       ) : <span>{reconnect ? "Reconnect" : "Enter portal"}</span>}
     </button>

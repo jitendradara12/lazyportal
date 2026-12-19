@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
-import { mockPortal, SESSION } from "./helpers.js";
+import { mockPortal, openApp, SESSION, waitForLogin } from "./helpers.js";
 
 async function setup(page, hash = "more", time = "2026-10-25T12:00:00+05:30") {
   await mockPortal(page);
@@ -18,6 +18,40 @@ async function calendarContent(download) {
   for await (const chunk of stream) content += chunk.toString();
   return content;
 }
+
+test("signed-out calendar links allow search without a captcha or portal requests", async ({ page }) => {
+  await mockPortal(page);
+  await page.clock.setFixedTime(new Date("2026-10-25T12:00:00+05:30"));
+  const requests = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname.startsWith("/api/")) requests.push(request.url());
+  });
+  await page.goto("/#calendar");
+  await page.getByRole("button", { name: "Search calendar" }).click();
+  await page.getByRole("searchbox").fill("diwali");
+  await expect(page.getByRole("heading", { name: "Deepawali break", exact: true })).toBeVisible();
+  expect(requests).toEqual([]);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await waitForLogin(page);
+});
+
+test("sign-in opens immediately and browser Back returns from Calendar to the form", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("link", { name: "Calendar", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Academic calendar" })).toBeVisible();
+  await page.goBack();
+  await waitForLogin(page);
+});
+
+test("returning from Calendar keeps the requested private tab", async ({ page }) => {
+  await mockPortal(page);
+  await page.goto("/#marks");
+  await waitForLogin(page);
+  await page.getByRole("link", { name: "Calendar", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await waitForLogin(page);
+  await expect(page).toHaveURL(/#marks$/);
+});
 
 test("Calendar navigation opens the fifth tab, filters and exports fixed dates", async ({ page }) => {
   await setup(page, "attendance");

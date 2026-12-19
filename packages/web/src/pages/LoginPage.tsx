@@ -1,11 +1,47 @@
 import { lastUserKey, lastUserTypeKey } from "../lib/storageKeys.ts";
 import { useEffect, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
+import { CalendarIcon, ChevronDown, ChevronRight } from "../components/icons";
+import { useAppBack } from "../hooks/useAppBack";
+import { CalendarPage } from "../sections";
 import { session } from "@juet/core";
 import { savedCredentials } from "../lib/portal";
 import type { Session } from "../types";
 import { SignInError, SignInFields, SignInSubmit, useSignInForm } from "../components/SignInForm";
 
 export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
+  const [calendar, setCalendar] = useState<"direct" | "from-login" | null>(
+    () => location.hash === "#calendar" ? "direct" : null,
+  );
+  useEffect(() => {
+    const onHash = () => {
+      setCalendar(location.hash === "#calendar" ? "from-login" : null);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  function returnToLogin() {
+    // Preserve private deep links such as #marks, but never send a direct visitor off-site.
+    if (calendar === "from-login") history.back();
+    else {
+      history.replaceState(null, "", location.pathname + location.search);
+      setCalendar(null);
+      window.scrollTo(0, 0);
+    }
+  }
+  useAppBack(!!calendar && Capacitor.isNativePlatform(), returnToLogin, 0);
+
+  if (calendar) return (
+    <main className="dash">
+      <button type="button" className="auth-return" onClick={returnToLogin}><span aria-hidden="true">←</span> Sign in</button>
+      <CalendarPage />
+    </main>
+  );
+  return <SignIn onDone={onDone} />;
+}
+
+function SignIn({ onDone }: { onDone: (s: Session) => void }) {
   const [username, setUsername] = useState(() => {
     try {
       return localStorage.getItem(lastUserKey) ?? "";
@@ -43,6 +79,7 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
 
   useEffect(() => {
     if (session.consumeSessionExpired()) setExpired(true);
+    if (!window.matchMedia("(pointer: fine)").matches) return;
     if (username) {
       if (!savedCredentials.has({ username, usertype })) passRef.current?.focus();
     } else {
@@ -66,16 +103,9 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
         <form className="auth-card" onSubmit={form.submit}>
           {/* Card Header */}
           <div className="auth-header">
-            <div className="auth-header-text">
-              <h1 className="auth-title">Sign in</h1>
-              <p className="auth-subtitle">with your JUET Webkiosk &amp; studentportal credentials</p>
-            </div>
-            <div className="auth-icon-badge" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
-                <path d="M6 12v5c3 3 9 3 12 0v-5"/>
-              </svg>
-            </div>
+            <h1 className="auth-title">Sign in</h1>
+            <a className="auth-calendar" href="#calendar"><CalendarIcon /> Calendar</a>
+            <p className="auth-subtitle">with your student portal account (CampusLynx)</p>
           </div>
 
           {/* Session Expiry Banner */}
@@ -95,55 +125,35 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
           {/* Role Selector: Segmented Pill Toggle */}
           <div className="auth-field-group">
             <div className="segmented-pill-toggle" role="radiogroup" aria-label="User role">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={usertype === "S"}
-                className={`segmented-pill ${usertype === "S" ? "active" : ""}`}
-                onClick={() => setUsertype("S")}
-              >
-                Student
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={usertype === "P"}
-                className={`segmented-pill ${usertype === "P" ? "active" : ""}`}
-                onClick={() => setUsertype("P")}
-              >
-                Parent
-              </button>
+              {(["S", "P"] as const).map(role => (
+                <button
+                  key={role}
+                  type="button"
+                  role="radio"
+                  aria-checked={usertype === role}
+                  className={`segmented-pill ${usertype === role ? "active" : ""}`}
+                  disabled={form.busy}
+                  onClick={() => {
+                    if (role !== usertype) form.setPassword("");
+                    setUsertype(role);
+                  }}
+                >
+                  {role === "S" ? "Student" : "Parent"}
+                </button>
+              ))}
             </div>
           </div>
 
-          <SignInFields form={form}>
+          <SignInFields form={form} onClearSaved={handleClearSaved}>
             {/* Enrollment No Field */}
             <div className="auth-field-card">
-              <div className="auth-label-row">
-                <label htmlFor="auth-username" className="auth-field-label">
-                  Enrollment no
-                </label>
-                {hasSavedProfile && username && (
-                  <div className="saved-profile-chip" title="Saved credentials on this device">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M20 6L9 17l-5-5"/>
-                    </svg>
-                    <span>Saved</span>
-                    <button
-                      type="button"
-                      className="saved-profile-clear"
-                      onClick={handleClearSaved}
-                      aria-label="Clear saved credentials"
-                      title="Switch / clear saved credentials"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                )}
-              </div>
+              <label htmlFor="auth-username" className="auth-field-label">
+                Enrollment no
+              </label>
               <input
                 id="auth-username"
                 ref={userRef}
+                disabled={form.busy}
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
@@ -154,7 +164,7 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
                 onKeyDown={(e) => {
                   if (e.key === "Enter") { e.preventDefault(); passRef.current?.focus(); }
                 }}
-                placeholder="e.g. 241b6969"
+                placeholder="e.g. 241B6969"
                 className="auth-input"
               />
             </div>
@@ -162,43 +172,7 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
           <SignInSubmit form={form} />
         </form>
 
-        {/* FAQ Section — collapsed into a quiet disclosure so login stays app-like while preserving SEO */}
-        <details className="auth-faq-disclosure">
-          <summary className="auth-faq-disclosure-summary">
-            <span>About JUET Lazyportal &amp; FAQs</span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
-          </summary>
-          <section className="auth-faq-section" aria-label="Frequently Asked Questions">
-            <div className="auth-faq-list">
-              <details className="auth-faq-item">
-                <summary className="auth-faq-question">What is JUET Lazyportal?</summary>
-                <div className="auth-faq-answer">
-                  JUET Lazyportal is an open-source, mobile-friendly client for Jaypee University of Engineering and Technology (JUET Guna) students to check attendance, calculate 70% bunk margins, and view exam marks, CGPA, and seating plans faster than the default Webkiosk and Studentportal.
-                </div>
-              </details>
-              <details className="auth-faq-item">
-                <summary className="auth-faq-question">Can I use Lazyportal instead of the official JUET Webkiosk and Studentportal?</summary>
-                <div className="auth-faq-answer">
-                  Yes. Lazyportal queries the official JUET portal directly while keeping your session active and auto-solving captchas, giving you a faster experience on phones and laptops.
-                </div>
-              </details>
-              <details className="auth-faq-item">
-                <summary className="auth-faq-question">How does the JUET 70% attendance margin calculator work?</summary>
-                <div className="auth-faq-answer">
-                  Lazyportal tracks lecture, tutorial, and practical attendance components against the 70% requirement and calculates how many consecutive classes you can safely skip or need to attend.
-                </div>
-              </details>
-              <details className="auth-faq-item">
-                <summary className="auth-faq-question">Are my JUET student portal credentials safe on Lazyportal?</summary>
-                <div className="auth-faq-answer">
-                  Yes. Your credentials never go to any third-party database. Saved credentials and sessions are encrypted and stored locally on your device.
-                </div>
-              </details>
-            </div>
-          </section>
-        </details>
+        <LoginFaq />
 
         {/* Footer */}
         <footer className="app-footer">
@@ -219,5 +193,70 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
         </footer>
       </div>
     </main>
+  );
+}
+
+const questions = [
+  ["What is JUET Lazyportal?",
+    "JUET Lazyportal is an open-source, mobile-friendly client for Jaypee University of Engineering and Technology (JUET Guna) students to check attendance, calculate 70% bunk margins, and view exam marks, CGPA, and seating plans faster than the default Webkiosk and Studentportal by CampusLynx."],
+  ["Can I use Lazyportal instead of the official JUET Webkiosk and Studentportal?",
+    "Yes. Lazyportal queries the official JUET portal directly while keeping your session active and auto-solving captchas, giving you a faster experience on phones and laptops."],
+  ["How does the JUET 70% attendance margin calculator work?",
+    "Lazyportal tracks lecture, tutorial, and practical attendance components against the 70% requirement and calculates how many consecutive classes you can safely skip or need to attend."],
+  ["Are my JUET student portal credentials safe on Lazyportal?",
+    "Yes. Your credentials never go to any third-party database. Saved credentials and sessions are encrypted and stored locally on your device."],
+  ["Which password should I use?",
+    "Choose Student or Parent and enter the student’s enrollment number with the CampusLynx Studentportal password for that role. If you’ve forgotten your password, reset it through the official JUET portal."],
+  ["Can I see the calendar without signing in?",
+    "Yes. Select Calendar at the top of this page to search the academic calendar and add dates to your device."],
+  ["What if the captcha is wrong?",
+    "Lazyportal automatically retries you don't have to do anything. If it still fails, you'll be asked to enter the five characters from the new image."],
+  ["What does Remember me save?",
+    "Lazyportal saves your encrypted password on this device for future sign-ins. On a shared device or college lab PC, turn off Remember me and sign out when you’re finished. To remove a saved password, select the × beside Saved."],
+];
+
+function LoginFaq() {
+  const [expanded, setExpanded] = useState(false);
+  const [active, setActive] = useState<number | null>(null);
+  return (
+    <section className="auth-faq-disclosure" aria-label="Frequently Asked Questions">
+      <button type="button" className="auth-faq-disclosure-summary" aria-expanded={expanded}
+        aria-controls="faq" onClick={() => setExpanded(!expanded)}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M9 9a3 3 0 1 1 5 2.2c-1.2 1-2 1.2-2 2.8m0 3h.01" />
+        </svg>
+        <span>About JUET Lazyportal &amp; FAQs</span>
+        <ChevronDown className="auth-faq-caret" size={18} />
+      </button>
+      <div id="faq" className={`m3-accordion-wrapper ${expanded ? "expanded" : ""}`} aria-hidden={!expanded}>
+        <div className="m3-accordion-inner">
+          <div className="m3-stacked-sections auth-faq-list">
+            {questions.map(([question, answer], index) => {
+              const open = active === index;
+              const id = `faq-answer-${index}`;
+              return (
+                <div key={question} className={`m3-card ${open ? "open" : ""}`}>
+                  <h2 className="m3-card-header">
+                    <button type="button" className="m3-list-item m3-card-toggle-btn auth-faq-question"
+                      aria-expanded={open} aria-controls={id} onClick={() => setActive(open ? null : index)}>
+                      {question}
+                      <span className={`m3-trailing-chevron ${open ? "open" : ""}`} aria-hidden="true">
+                        <ChevronRight />
+                      </span>
+                    </button>
+                  </h2>
+                  <div id={id} className={`m3-accordion-wrapper ${open ? "expanded" : ""}`} aria-hidden={!open}>
+                    <div className="m3-accordion-inner">
+                      <div className="auth-faq-answer">{answer}</div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }

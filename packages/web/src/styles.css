@@ -308,7 +308,7 @@ button, input, select, textarea { font-family: inherit; }
   transition: opacity 160ms var(--motion-standard), transform 220ms var(--motion-standard);
 }
 
-.m3-accordion-wrapper.expanded .m3-accordion-inner { opacity: 1; transform: none; }
+.m3-accordion-wrapper.expanded > .m3-accordion-inner { opacity: 1; transform: none; }
 
 .m3-card-body {
   margin-top: 0;

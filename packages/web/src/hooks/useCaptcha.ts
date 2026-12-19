@@ -5,7 +5,7 @@ import type { Captcha } from "../types";
 export function useCaptcha(inputRef: RefObject<HTMLInputElement>, focusSolved = false) {
   const [captcha, setCaptcha] = useState<Captcha | null>(null);
   const [captchaText, setCaptchaText] = useState("");
-  const [isSolving, setIsSolving] = useState(false);
+  const [isSolving, setIsSolving] = useState(true);
   const [isAutoSolved, setIsAutoSolved] = useState(false);
   const [isCaptchaLoading, setIsCaptchaLoading] = useState(true);
   const controller = useRef<AbortController | null>(null);
@@ -46,7 +46,7 @@ export function useCaptcha(inputRef: RefObject<HTMLInputElement>, focusSolved = 
       setCaptcha(image);
       setCaptchaText(text);
       setIsAutoSolved(autoSolved);
-      if (!text || focusSolved) {
+      if (manual || focusSolved) {
         focusTimer.current = setTimeout(() => {
           if (!ac.signal.aborted && (!focusSolved || !(document.activeElement instanceof HTMLInputElement))) {
             inputRef.current?.focus();

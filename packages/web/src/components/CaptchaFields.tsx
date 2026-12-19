@@ -20,7 +20,7 @@ export function CaptchaFields({
   onManual: () => void;
 }) {
   return (
-    <div>
+    <div className="auth-challenge">
       <div className="auth-captcha-group">
         <div className="auth-captcha-media-card">
           <label htmlFor={id} className="auth-field-label">Captcha</label>
@@ -71,10 +71,10 @@ export function CaptchaFields({
             : solving ? "Reading the image…"
             : autoSolved ? "Filled automatically. You can edit it."
             : loading ? "Loading captcha…"
-            : "Type the characters above."}
+            : captcha ? "Type the characters above." : ""}
         </span>
         {solving && captcha && !busy && (
-          <button type="button" className="auth-captcha-manual" onClick={onManual}>Type it myself</button>
+          <button type="button" className="auth-captcha-manual" onClick={() => { onManual(); inputRef.current?.focus(); }}>Type it myself</button>
         )}
       </div>
     </div>
