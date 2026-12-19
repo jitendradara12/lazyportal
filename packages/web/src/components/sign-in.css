@@ -1,47 +1,5 @@
 /* ==== Auth and login ==== */
 
-.auth-canvas {
-  min-height: 100vh;
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  padding:
-    max(20px, env(safe-area-inset-top))
-    max(16px, env(safe-area-inset-right))
-    max(20px, env(safe-area-inset-bottom))
-    max(16px, env(safe-area-inset-left));
-  background: var(--surface);
-}
-
-.auth-card-container { width: 100%; max-width: 416px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
-
-.auth-card {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 28px 22px;
-  background: var(--surfaceContainerLow);
-  border-radius: var(--r-xl);
-  box-shadow: var(--shadow-2);
-  animation: authFadeIn 0.3s var(--motion-standard) backwards;
-}
-
-@media (max-width: 639px) {
-  .auth-canvas {
-    justify-content: flex-start;
-    padding-top: max(20px, calc(env(safe-area-inset-top, 0px) + 16px));
-  }
-  .auth-card:not(.renew-modal-card) {
-    padding: 4px 0 8px;
-    background: transparent;
-    border-radius: 0;
-    box-shadow: none;
-  }
-}
-
 .auth-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 2px; }
 .auth-header-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .auth-title { margin: 0; font-size: 28px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
@@ -313,106 +271,6 @@
 
 .auth-btn-spinner { width: 16px; height: 16px; border: 2px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; border-radius: 50%; animation: spin 0.8s linear infinite; }
 
-/* ==== Auth FAQ Section ==== */
-
-.auth-faq-disclosure {
-  width: 100%;
-  margin-top: 4px;
-}
-
-.auth-faq-disclosure-summary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 36px;
-  padding: 6px 12px;
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  color: var(--onSurfaceVariant);
-  opacity: 0.75;
-  cursor: pointer;
-  user-select: none;
-  list-style: none;
-  border-radius: var(--r-full);
-  transition: opacity 0.15s ease, background-color 0.15s ease;
-}
-
-.auth-faq-disclosure-summary::-webkit-details-marker { display: none; }
-.auth-faq-disclosure-summary:hover { opacity: 1; background: var(--surfaceContainerLow); }
-.auth-faq-disclosure-summary svg { transition: transform 0.24s var(--motion-spring); }
-.auth-faq-disclosure[open] .auth-faq-disclosure-summary { opacity: 1; margin-bottom: 8px; }
-.auth-faq-disclosure[open] .auth-faq-disclosure-summary svg { transform: rotate(180deg); }
-
-.auth-faq-section {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  animation: authFadeIn 0.24s var(--motion-standard) backwards;
-}
-
-.auth-faq-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-list-rows);
-  width: 100%;
-}
-
-.auth-faq-item {
-  background: var(--surfaceContainerLow);
-  border-radius: var(--r-xs);
-  border: 0;
-  overflow: hidden;
-}
-
-.auth-faq-item:first-child { border-radius: var(--r-lg) var(--r-lg) var(--r-xs) var(--r-xs); }
-.auth-faq-item:last-child { border-radius: var(--r-xs) var(--r-xs) var(--r-lg) var(--r-lg); }
-.auth-faq-item:only-child { border-radius: var(--r-lg); }
-
-.auth-faq-question {
-  padding: 12px 16px;
-  font-weight: 500;
-  color: var(--onSurface);
-  cursor: pointer;
-  user-select: none;
-  list-style: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 13.5px;
-  transition: background-color 0.15s ease;
-}
-
-.auth-faq-question:hover {
-  background: var(--surfaceContainer);
-}
-
-.auth-faq-question::-webkit-details-marker {
-  display: none;
-}
-
-.auth-faq-question::after {
-  content: "+";
-  font-size: 16px;
-  font-weight: 500;
-  color: var(--onSurfaceVariant);
-  line-height: 1;
-}
-
-details[open] > .auth-faq-question::after {
-  content: "−";
-}
-
-.auth-faq-answer {
-  padding: 0 16px 14px;
-  color: var(--onSurfaceVariant);
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-
 /* ==== Renew session modal ==== */
 
 .renew-modal-card {
@@ -434,7 +292,7 @@ details[open] > .auth-faq-question::after {
 .renew-form { display: flex; flex-direction: column; gap: 16px; width: 100%; }
 
 /* Capacitor resizes for the IME; browsers may shrink only the visual viewport. */
-:root[data-keyboard-open] .auth-canvas { min-height: var(--keyboard-viewport-height); justify-content: flex-start; padding-top: max(12px, env(safe-area-inset-top, 0px)); padding-bottom: 45vh; }
+:root[data-keyboard-open] .auth-canvas { min-height: var(--keyboard-viewport-height); padding-bottom: 45vh; }
 :root[data-keyboard-open] .modal-backdrop {
   top: var(--keyboard-viewport-top);
   bottom: auto;
@@ -491,34 +349,3 @@ details[open] > .auth-faq-question::after {
   .renew-modal-card { max-width: 100%; margin: 0; border-radius: var(--r-xl) var(--r-xl) 0 0; padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); animation: sheetSlideUp 0.28s var(--motion-standard) backwards; }
   .renew-modal-card.closing { animation: sheetSlideDown 0.2s var(--motion-standard) forwards; }
 }
-
-/* ==== Footers ==== */
-
-.app-footer { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: auto; padding: 40px var(--page-pad-x) var(--page-pb); }
-.footer-label { font-size: var(--fs-s); color: var(--onSurfaceVariant); opacity: 0.6; }
-
-.footer-gh {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 18px 0 14px;
-  font-size: var(--fs-s);
-  font-weight: 500;
-  color: var(--onSurfaceVariant);
-  text-decoration: none;
-  background: var(--surfaceContainer);
-  border-radius: 20px;
-  transition: border-radius 0.3s var(--motion-spring), background-color 0.2s ease, color 0.2s ease;
-}
-
-.footer-gh svg { flex-shrink: 0; opacity: 0.7; transition: opacity 0.2s ease; }
-.footer-arrow { font-size: 11px; opacity: 0.4; transition: opacity 0.2s ease, transform 0.25s var(--motion-spring); }
-
-@media (hover: hover) {
-  .footer-gh:hover { color: var(--onSurface); background: var(--surfaceContainerHigh); }
-  .footer-gh:hover svg { opacity: 1; }
-  .footer-gh:hover .footer-arrow { opacity: 0.7; transform: translate(1px, -1px); }
-}
-
-.footer-gh:active { border-radius: 12px; }

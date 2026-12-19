@@ -45,7 +45,7 @@ export function useSignInForm({ account, saved, onMissing, onDone, reconnect = f
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!captcha || closing || submission.current || isCaptchaLoading) return;
+    if (!ready || !captcha || submission.current) return;
     stopSolving();
     setBusy(true);
     setAttempt(1);
@@ -145,13 +145,13 @@ export function SignInFields({ form, children }: { form: Form; children?: ReactN
       <label htmlFor={id} className="auth-field-label">Password</label>
       <div className="auth-input-action-wrapper">
         <input
-          id={id} ref={passRef} required={!saved} type={show ? "text" : "password"}
+          id={id} ref={passRef} disabled={busy} required={!saved} type={show ? "text" : "password"}
           value={form.password} onChange={e => form.setPassword(e.target.value)}
-          autoComplete="current-password" enterKeyHint="next"
+          autoComplete="current-password" enterKeyHint={challenge.autoSolved ? "go" : "next"}
           onKeyDown={e => {
-            if (e.key === "Enter") { e.preventDefault(); challenge.inputRef.current?.focus(); }
+            if (e.key === "Enter" && !challenge.autoSolved) { e.preventDefault(); challenge.inputRef.current?.focus(); }
           }}
-          placeholder={saved ? "Saved password — leave blank to use" : "password"}
+          placeholder={saved ? "Using saved password" : "Enter your password"}
           className="auth-input has-action"
         />
         <button type="button" className="auth-input-inline-btn" onClick={() => setShow(v => !v)}
@@ -173,7 +173,7 @@ export function SignInFields({ form, children }: { form: Form; children?: ReactN
   );
   const remember = (
     <label className="auth-checkbox-row" style={reconnect ? { marginTop: "4px" } : undefined}>
-      <input type="checkbox" checked={form.remember} onChange={e => form.setRemember(e.target.checked)}
+      <input type="checkbox" disabled={busy} checked={form.remember} onChange={e => form.setRemember(e.target.checked)}
         className="auth-checkbox-input" />
       <span className="auth-checkbox-box" aria-hidden="true">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
@@ -181,7 +181,7 @@ export function SignInFields({ form, children }: { form: Form; children?: ReactN
         </svg>
       </span>
       <span className="auth-checkbox-text">
-        {reconnect ? "Remember password on this device" : "Remember me (only saved locally)"}
+        {reconnect ? "Remember password on this device" : "Remember me on this device"}
       </span>
     </label>
   );

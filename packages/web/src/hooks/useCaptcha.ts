@@ -46,7 +46,7 @@ export function useCaptcha(inputRef: RefObject<HTMLInputElement>, focusSolved = 
       setCaptcha(image);
       setCaptchaText(text);
       setIsAutoSolved(autoSolved);
-      if (!text || focusSolved) {
+      if (manual || focusSolved) {
         focusTimer.current = setTimeout(() => {
           if (!ac.signal.aborted && (!focusSolved || !(document.activeElement instanceof HTMLInputElement))) {
             inputRef.current?.focus();

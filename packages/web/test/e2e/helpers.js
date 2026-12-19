@@ -42,9 +42,7 @@ export async function openApp(page, { dashboard = false } = {}) {
 
 export async function waitForLogin(page) {
   await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
-  // Login intentionally focuses captcha after its async solver completes.
-  // Wait for that existing behavior rather than racing its delayed focus.
-  await expect(page.getByLabel("Captcha", { exact: true })).toBeFocused();
+  await expect(page.getByLabel("Captcha", { exact: true })).toBeEnabled();
 }
 
 export async function renewSession(page) {
