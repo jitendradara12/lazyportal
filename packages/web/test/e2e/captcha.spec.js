@@ -29,7 +29,6 @@ async function setup(page, { reject = 0, passwordError = false } = {}) {
 }
 async function openLogin(page) {
   await page.goto("/");
-  await expect(page.getByLabel("Captcha", { exact: true })).toHaveValue("8ywx3");
   await page.getByLabel("Enrollment no", { exact: true }).fill("test-student");
   await page.getByLabel("Password", { exact: true }).fill("fixture-password");
 }
@@ -46,30 +45,38 @@ test("one click retries an automatic rejection with a fresh challenge", async ({
 test("a password error preserves the image and answer without retrying", async ({ page }) => {
   const state = await setup(page, { passwordError: true });
   await openLogin(page);
-  const image = await page.getByAltText("Captcha image").getAttribute("src");
   await page.getByRole("button", { name: "Enter portal", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Wrong password");
-  await expect(page.getByLabel("Captcha", { exact: true })).toHaveValue("8ywx3");
-  await expect(page.getByAltText("Captcha image")).toHaveAttribute("src", image);
+  await expect(page.getByLabel("Captcha", { exact: true })).toHaveCount(0);
+  expect(state.submitted[0].captcha).toBe("8ywx3");
   expect(state.fetches()).toBe(1);
   expect(state.submitted).toHaveLength(1);
 });
 
-test("editing a guess submits once and a rejection leaves a fresh image for manual entry", async ({ page }) => {
-  const state = await setup(page, { reject: 8 });
+test("only exhausted retries reveal manual entry, and manual rejections get a fresh image", async ({ page }) => {
+  const state = await setup(page, { reject: 9 });
   await openLogin(page);
-  await page.getByRole("button", { name: "Captcha filled automatically" }).click();
+  const submit = page.getByRole("button", { name: "Enter portal", exact: true });
+  await expect(submit).toBeEnabled();
+  await expect(page.getByAltText("Captcha image")).toHaveCount(0);
+  await submit.click();
+  const answer = page.getByLabel("Captcha", { exact: true });
+  await expect(answer).toBeFocused();
+  await expect(answer).toBeEmpty();
+  await expect(page.getByAltText("Captcha image")).toBeVisible();
+  expect(state.submitted).toHaveLength(8);
+  expect(state.fetches()).toBe(9);
   await page.getByLabel("Captcha", { exact: true }).fill("ABCDE");
   await expect(page.getByLabel("Captcha", { exact: true })).toHaveValue("abcde");
   await page.getByRole("button", { name: "Enter portal", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Enter the characters from the new image");
   await expect(page.getByLabel("Captcha", { exact: true })).toBeEmpty();
   await expect(page.getByLabel("Captcha", { exact: true })).toBeFocused();
-  expect(state.submitted).toHaveLength(1);
-  expect(state.fetches()).toBe(2);
+  expect(state.submitted).toHaveLength(9);
+  expect(state.fetches()).toBe(10);
 });
 
-for (const reconnect of [false, true]) test(`manual takeover keeps the visible challenge and typed answer in ${reconnect ? "Reconnect" : "Login"}`, async ({ page }) => {
+for (const reconnect of [false, true]) test(`slow automatic retries in ${reconnect ? "Reconnect" : "Login"}`, async ({ page }) => {
   await mockPortal(page);
   let calls = 0, release;
   const pending = new Promise(resolve => { release = resolve; });
@@ -96,6 +103,14 @@ for (const reconnect of [false, true]) test(`manual takeover keeps the visible c
     await page.getByRole("button", { name: "Reconnect", exact: true }).click();
   }
   await expect.poll(() => calls).toBe(2);
+  if (!reconnect) {
+    await expect(page.getByAltText("Captcha image")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Type it myself" })).toHaveCount(0);
+    release();
+    await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute("enterkeyhint", "go");
+    await expect(page.getByLabel("Captcha", { exact: true })).toHaveCount(0);
+    return;
+  }
   const image = await page.getByAltText("Captcha image").getAttribute("src");
   await page.getByRole("button", { name: "Type it myself" }).click();
   await page.getByLabel("Captcha", { exact: true }).fill("abcde");
@@ -115,7 +130,7 @@ test("reconnect retries an automatic rejection using the saved password", async 
     localStorage.setItem("juet.portal.saved_pw", "fixture-password");
   });
   await page.goto("/");
-  await expect(page.getByLabel("Captcha", { exact: true })).toHaveValue("8ywx3");
+  await expect(page.getByRole("button", { name: "Enter portal" })).toBeEnabled();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await page.evaluate(async session => {
     const resource = performance.getEntriesByType("resource").find(r => new URL(r.name).pathname === "/src/lib/portal.ts");
@@ -176,8 +191,7 @@ test("narrow sign-in supports keyboard FAQ navigation and reduced motion", async
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
-
-test("automatic captcha stays collapsed until opened and enrollment displays in uppercase", async ({ page }) => {
+test("automatic captcha stays hidden, enrollment displays in uppercase and the form is balanced on tall phones", async ({ page }) => {
   const state = await setup(page);
   await page.goto("/");
   await expect(page.getByText("with your student portal (CampusLynx) account")).toBeVisible();
@@ -186,16 +200,28 @@ test("automatic captcha stays collapsed until opened and enrollment displays in 
   await expect(enrollment).toHaveCSS("text-transform", "uppercase");
   await expect(enrollment).toHaveValue("24aBc123");
 
-  const toggle = page.getByRole("button", { name: "Captcha filled automatically" });
-  const answer = page.getByLabel("Captcha", { exact: true });
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(answer).toBeHidden();
-  await expect(page.getByAltText("Captcha image")).toBeHidden();
-  await toggle.tap();
-  await expect(answer).toBeVisible();
-  await expect(answer).toHaveValue("8ywx3");
-  await toggle.press("Enter");
-  await expect(answer).toBeHidden();
+  await page.setViewportSize({ width: 412, height: 1000 });
+  await page.getByLabel("Password", { exact: true }).fill("fixture-password");
+  const submit = page.getByRole("button", { name: "Enter portal" });
+  await expect(submit).toBeEnabled();
+  await expect(page.getByText(/captcha filled automatically/i)).toHaveCount(0);
+  await expect(page.getByAltText("Captcha image")).toHaveCount(0);
+  const header = await page.getByRole("heading", { name: "Sign in", exact: true }).boundingBox();
+  expect(header.y).toBeGreaterThan(120);
+  await expect(submit).toBeInViewport({ ratio: 1 });
   expect(state.fetches()).toBe(1);
   expect(state.submitted).toHaveLength(0);
+});
+
+test("an unavailable image offers refresh and a successful retry hides the challenge", async ({ page }) => {
+  await setup(page);
+  await page.route("**/api/token/getcaptcha", route => route.fulfill({ status: 429, body: "" }), { times: 1 });
+  await openLogin(page);
+  await expect(page.getByText("Captcha unavailable")).toBeVisible();
+  const submit = page.getByRole("button", { name: "Enter portal" });
+  await expect(submit).toBeDisabled();
+  await page.getByRole("button", { name: "Refresh captcha" }).click();
+  await expect(submit).toBeEnabled();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByAltText("Captcha image")).toHaveCount(0);
 });

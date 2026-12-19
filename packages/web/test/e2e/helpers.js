@@ -42,9 +42,8 @@ export async function openApp(page, { dashboard = false } = {}) {
 
 export async function waitForLogin(page) {
   await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
-  const manual = page.getByRole("textbox", { name: "Captcha", exact: true });
-  const automatic = page.getByRole("button", { name: "Captcha filled automatically" });
-  await expect(manual.or(automatic)).toBeVisible();
+  // The blank fixture exhausts automatic reading and falls back to manual entry.
+  await expect(page.getByRole("textbox", { name: "Captcha", exact: true })).toBeVisible();
 }
 
 export async function renewSession(page) {

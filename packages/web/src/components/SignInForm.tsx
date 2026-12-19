@@ -40,8 +40,12 @@ export function useSignInForm({ account, saved, onMissing, onDone, reconnect = f
     return () => submission.current?.abort();
   }, []);
 
+  const credentialsReady = (reconnect || Boolean(account.username)) && Boolean(password || saved);
   const ready = !closing && !busy && !isCaptchaLoading && captcha !== null &&
-    (reconnect || Boolean(account.username)) && Boolean(password || saved) && Boolean(captchaText.trim());
+    credentialsReady && Boolean(captchaText.trim());
+  const preparing = !reconnect && credentialsReady && isSolving;
+  // Intermediate retry images can be unreadable. Only expose the final manual challenge.
+  const showCaptcha = reconnect || (!isSolving && !isAutoSolved && !(busy && attempt > 1));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -102,7 +106,7 @@ export function useSignInForm({ account, saved, onMissing, onDone, reconnect = f
   }
 
   return {
-    busy, error, ready, submit, stopSolving, clearPassword, passRef, password, setPassword,
+    busy, error, ready, preparing, showCaptcha, submit, stopSolving, clearPassword, passRef, password, setPassword,
     saved, remember, setRemember, reconnect,
     challenge: {
       id: reconnect ? "renew-captcha-input" : "auth-captcha-input",
@@ -114,7 +118,7 @@ export function useSignInForm({ account, saved, onMissing, onDone, reconnect = f
         setIsAutoSolved(false);
       },
       onManual: stopSolving,
-      onRefresh: () => { setError(null); void load(); },
+      onRefresh: () => { setError(null); void load(!reconnect && !!captcha); },
     },
   };
 }
@@ -194,17 +198,17 @@ export function SignInFields({ form, children }: { form: Form; children?: ReactN
         {remember}
       </>
     )}
-    <CaptchaFields {...challenge} compact={!reconnect} />
+    {form.showCaptcha && <CaptchaFields {...challenge} />}
   </>;
 }
 
-export function SignInSubmit({ form: { ready, busy, reconnect } }: { form: Form }) {
+export function SignInSubmit({ form: { ready, busy, preparing, reconnect } }: { form: Form }) {
   return (
-    <button type="submit" disabled={!ready} className={reconnect ? "renew-submit-btn" : "auth-submit-btn"}>
-      {busy ? (
+    <button type="submit" disabled={!ready} aria-busy={busy || preparing} className={reconnect ? "renew-submit-btn" : "auth-submit-btn"}>
+      {busy || preparing ? (
         <span className="auth-btn-content">
           <span className="auth-btn-spinner" aria-hidden="true" />
-          <span>{reconnect ? "Reconnecting…" : "Signing in…"}</span>
+          <span>{preparing ? "Enter portal" : reconnect ? "Reconnecting…" : "Signing in…"}</span>
         </span>
       ) : <span>{reconnect ? "Reconnect" : "Enter portal"}</span>}
     </button>

@@ -5,7 +5,7 @@ import type { Captcha } from "../types";
 export function useCaptcha(inputRef: RefObject<HTMLInputElement>, focusSolved = false) {
   const [captcha, setCaptcha] = useState<Captcha | null>(null);
   const [captchaText, setCaptchaText] = useState("");
-  const [isSolving, setIsSolving] = useState(false);
+  const [isSolving, setIsSolving] = useState(true);
   const [isAutoSolved, setIsAutoSolved] = useState(false);
   const [isCaptchaLoading, setIsCaptchaLoading] = useState(true);
   const controller = useRef<AbortController | null>(null);
