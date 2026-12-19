@@ -3,7 +3,7 @@ import { attendanceSynced } from "./appEvents.ts";
 import { features } from "@juet/core";
 import { client } from "./portal";
 import { getCached, setCached, sessionCacheKey, getCacheGeneration, isCacheGenerationCurrent } from "./featureCache";
-import { combinedAttendance, parseClassLogs, rowSubId, type AttData, type AttRow } from "./attendanceCalc";
+import { combinedAttendance, isLabRow, overviewCounts, parseClassLogs, rowSubId, type AttData, type AttRow } from "./attendanceCalc";
 import { doesSubjectNeedDeepFetch, computeSubjectRowChecksum, getPortalDayKey, FEATURE_TTL } from "./portalSchedule";
 import { getCachedSubjectDetailEntry, refreshSubjectDetail, type SubjectDetailCacheEntry, type Detail } from "./subjectHistory";
 import type { Semester, Session } from "../types";
@@ -185,23 +185,36 @@ export async function syncAttendanceDetails({
       row, entry.data, entry.updatedAt, entry.checksum, Date.now(), entry.provisional,
     );
   const local: { row: AttRow; id: string; entry: SubjectDetailCacheEntry }[] = [];
-  const remote: typeof local = [];
+  const urgent: typeof local = [];
+  const regular: typeof local = [];
   for (const row of rows) {
     const entry = cachedEntry(row);
     if (!needsDeepFetch(row, entry)) continue;
-    const batch = features.hasSubjectAttendanceRequests(row) ? remote : local;
-    batch.push({ row, entry, id: rowSubId(row) });
+    const item = { row, entry, id: rowSubId(row) };
+    if (!features.hasSubjectAttendanceRequests(row)) {
+      local.push(item);
+      continue;
+    }
+    const pct = combinedAttendance(row).pctNum;
+    (pct !== null && pct < 75 ? urgent : regular).push(item);
   }
-  // Prioritize at-risk subjects (< 75%), then lecture-bearing subjects (L takes
-  // ~26-40s vs ~2.3s for T / ~0.8s for empty P) so slow calls don't tail-block.
-  const urgency = (row: AttRow) => {
-    const p = combinedAttendance(row).pctNum;
-    return p !== null && p < 75 ? 0 : 1;
-  };
-  const lectureRank = (row: AttRow) =>
-    features.getAttendanceComponentIds(row.Lsubjectcomponentid).length > 0 ? 0 : 1;
-  remote.sort((a, b) => urgency(a.row) - urgency(b.row) || lectureRank(a.row) - lectureRank(b.row));
-  const queue = local.concat(remote);
+  // Only empty labs measured fast. Start one lecture and one mixed subject
+  // alongside tutorials and unreported labs. Defer labs with attendance data.
+  function order(batch: typeof local) {
+    const mixed: typeof local = [], lectures: typeof local = [];
+    const early: typeof local = [], labs: typeof local = [];
+    for (const item of batch) {
+      const { row } = item;
+      const has = (type: string) => features.getAttendanceComponentIds(row[`${type}subjectcomponentid`]).length > 0;
+      if (has("L")) {
+        (has("T") || has("P") ? mixed : lectures).push(item);
+      } else if (isLabRow(row) && (String(row.Ppercentage ?? "").trim() || overviewCounts(row, "P")[0] != null)) {
+        labs.push(item);
+      } else early.push(item);
+    }
+    return [...lectures.slice(0, 1), ...mixed.slice(0, 1), ...early, ...mixed.slice(1), ...lectures.slice(1), ...labs];
+  }
+  const queue = local.concat(order(urgent), order(regular));
   let nextIndex = 0;
   const total = queue.length;
   const pending = new Set(queue.map(({ id }) => id));

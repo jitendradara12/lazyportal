@@ -589,3 +589,59 @@ test("overlapping reads cannot share validation across different rounding precis
   assert.equal(reads, 2);
   assert.equal(getCachedSubjectDetailEntry(session.username, base.registrationid, rows[0], session.instituteid).provisional, true);
 });
+
+test("labs and tutorials finish while all six lecture requests are still pending", async () => {
+  const input = options("mixed-semester");
+  const lectures = deferred();
+  const finished = [];
+  const reads = [];
+  input.rows = ["L", "LT", "L", "L", "LT", "LT", "P", "P", "P", "P", "P"].map((types, i) => ({
+    subjectid: `s${i}`, subjectcode: `CS${i}`,
+    ...Object.fromEntries([...types].map(type => [`${type}subjectcomponentid`, type + i])),
+  }));
+  client.post = async (_, payload) => {
+    const component = payload.cmpidkey[0].subjectcomponentid;
+    reads.push(component);
+    if (component.startsWith("L")) await lectures.promise;
+    return response;
+  };
+  const run = syncAttendanceDetails({ ...input, onDetail: id => finished.push(id) });
+  try {
+    await setImmediate();
+    assert.deepEqual(finished.sort(), ["s10", "s6", "s7", "s8", "s9"]);
+    assert.equal(new Set(reads).size, 14);
+  } finally {
+    lectures.resolve();
+    await run;
+  }
+  assert.equal(reads.length, 14);
+  assert.equal((await run).complete, true);
+});
+
+test("slow labs with reported attendance don't delay lecture starts in the same urgency tier", async () => {
+  const input = options("populated-labs");
+  const labs = deferred();
+  const started = [];
+  input.rows = [
+    ...Array.from({ length: 5 }, (_, i) => ({
+      subjectid: `lab${i}`, Psubjectcomponentid: `p${i}`,
+      ...(i % 2 ? { Ptotalclass: 8 } : { Ppercentage: "100%" }),
+    })),
+    ...input.rows.slice(0, 6),
+  ];
+  client.post = async (_, payload) => {
+    started.push(payload.subjectid);
+    if (payload.subjectid.startsWith("lab")) await labs.promise;
+    return response;
+  };
+  const run = syncAttendanceDetails(input);
+  try {
+    await setImmediate();
+    assert.deepEqual(started.slice(0, 6), ["s0", "s1", "s2", "s3", "s4", "s5"]);
+  } finally {
+    labs.resolve();
+    await run;
+  }
+  assert.equal(started.length, 11);
+  assert.equal((await run).complete, true);
+});

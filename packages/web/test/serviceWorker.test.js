@@ -262,3 +262,37 @@ test("build includes tab chunks but excludes the PDF decoder and worker", () => 
   assert.notEqual(manifest.version, shellManifest(bundle, html + " ").version);
   assert.throws(() => shellManifest(bundle, "no assets"));
 });
+
+test("direct links start only the requested screen before blocking CSS and keep tab assets optional", async () => {
+  const { preloadLogin } = await import("../scripts/preload-login.mjs");
+  const chunk = (source, fileName, imports = []) => ({
+    type: "chunk", facadeModuleId: "/src/" + source + ".tsx", fileName, imports,
+  });
+  const bundle = Object.fromEntries([
+    { ...chunk("main", js.slice(1)), isEntry: true },
+    chunk("pages/LoginPage", "assets/login.js"),
+    chunk("pages/AcademicCalendarPage", "assets/calendar.js"),
+    chunk("sections/marks", tab.slice(1), [js.slice(1), "assets/shared.js"]),
+    { ...chunk("lib/shared", "assets/shared.js"), viteMetadata: { importedCss: new Set(["assets/shared.css"]) } },
+    { type: "asset", fileName: "assets/shared.css" },
+    { type: "asset", fileName: css.slice(1) },
+  ].map(file => [file.fileName, file]));
+  const page = preloadLogin().transformIndexHtml.handler(html.replace("<link ", '<link rel="stylesheet" '), { bundle });
+  const script = page.match(/<script>([\s\S]*?)<\/script>/)[1];
+  assert.ok(page.indexOf(script) < page.indexOf('rel="stylesheet"'));
+  const links = (path, signedIn = true) => {
+    const paths = [];
+    vm.runInNewContext(script, {
+      URLSearchParams, location: new URL(path, origin),
+      localStorage: { getItem: () => signedIn ? "session" : null },
+      document: { createElement: () => ({}), head: { appendChild: link => paths.push(link.href) } },
+    });
+    return paths;
+  };
+  assert.deepEqual(links("/"), []);
+  assert.deepEqual(links("/#marks"), [tab, "/assets/shared.js", "/assets/shared.css"]);
+  assert.deepEqual(links("/?mode=cgpa"), links("/#marks"));
+  assert.deepEqual(links("/#marks", false), ["/assets/login.js"]);
+  assert.deepEqual(links("/#calendar", false), ["/assets/login.js", "/assets/calendar.js"]);
+  assert.deepEqual(shellManifest(bundle, page).required, [js, css, "/assets/login.js"]);
+});
