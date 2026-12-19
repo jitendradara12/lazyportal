@@ -105,7 +105,7 @@ function SignIn({ onDone }: { onDone: (s: Session) => void }) {
           <div className="auth-header">
             <h1 className="auth-title">Sign in</h1>
             <a className="auth-calendar" href="#calendar"><CalendarIcon /> Calendar</a>
-            <p className="auth-subtitle">with your student portal (CampusLynx) account</p>
+            <p className="auth-subtitle">with your student portal account (CampusLynx)</p>
           </div>
 
           {/* Session Expiry Banner */}

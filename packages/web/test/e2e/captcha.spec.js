@@ -194,7 +194,7 @@ test("narrow sign-in supports keyboard FAQ navigation and reduced motion", async
 test("automatic captcha stays hidden, enrollment displays in uppercase and the form is balanced on tall phones", async ({ page }) => {
   const state = await setup(page);
   await page.goto("/");
-  await expect(page.getByText("with your student portal (CampusLynx) account")).toBeVisible();
+  await expect(page.getByText("with your student portal account (CampusLynx)")).toBeVisible();
   const enrollment = page.getByLabel("Enrollment no", { exact: true });
   await enrollment.fill("24aBc123");
   await expect(enrollment).toHaveCSS("text-transform", "uppercase");

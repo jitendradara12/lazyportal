@@ -185,7 +185,7 @@ export function SignInFields({ form, children }: { form: Form; children?: ReactN
         </svg>
       </span>
       <span className="auth-checkbox-text">
-        {reconnect ? "Remember password on this device" : "Remember me (only saved locally)"}
+        {reconnect ? "Remember password on this device" : "Remember me"}
       </span>
     </label>
   );
