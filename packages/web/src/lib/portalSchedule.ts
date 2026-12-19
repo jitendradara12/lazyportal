@@ -1,3 +1,4 @@
+import { refreshAttendance } from "./appEvents.ts";
 import { features } from "@juet/core";
 import { isLabRow, isSubjectDetailComplete, overviewCounts, pct, percentagePrecision, subjectDetailMatchesOverview } from "./attendanceCalc.ts";
 export { isSubjectDetailComplete };
@@ -317,7 +318,7 @@ function startPortalClock() {
     for (const callback of rolloverSubscribers) {
       try { callback(); } catch {}
     }
-    window.dispatchEvent(new CustomEvent("juet:refresh-attendance"));
+    refreshAttendance.emit();
     schedule();
   }
   function resume() {

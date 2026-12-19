@@ -1,3 +1,5 @@
+import { lastUserTypeKey } from "../lib/storageKeys.ts";
+import { refreshAttendance } from "../lib/appEvents.ts";
 import { useState, useEffect, useRef } from "react";
 import { prefersReducedMotion } from "../lib/motion";
 import { savedCredentials } from "../lib/portal";
@@ -18,7 +20,7 @@ export function ReconnectModal({
 }) {
   const [savedUsertype] = useState(() => {
     try {
-      return localStorage.getItem("juet.portal.last_usertype") || (session.membertype === "P" ? "P" : "S");
+      return localStorage.getItem(lastUserTypeKey) || (session.membertype === "P" ? "P" : "S");
     } catch { return session.membertype === "P" ? "P" : "S"; }
   });
   const account = { username: String(session.username ?? session.enrollmentno), usertype: savedUsertype };
@@ -31,7 +33,7 @@ export function ReconnectModal({
     onDone: (renewed) => {
       onRenewed(preserveSelectedInstitute(renewed, session));
       hideKeyboard();
-      window.dispatchEvent(new CustomEvent("juet:refresh-attendance", { detail: { force: true } }));
+      refreshAttendance.emit({ force: true });
       onClose();
     },
   });

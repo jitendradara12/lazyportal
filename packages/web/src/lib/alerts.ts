@@ -1,3 +1,4 @@
+import { preferenceKey, resultsMode } from "./storageKeys.ts";
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { writePersistentValue } from "./persistentState";
 
@@ -202,7 +203,7 @@ export function subscribeNotificationAction(cb: (action: NotificationAction) => 
 
 function readResultsMode(): AlertMode {
   try {
-    return globalThis.localStorage?.getItem("juet.portal.results.mode") === "cgpa" ? "cgpa" : "marks";
+    return globalThis.localStorage?.getItem(preferenceKey(resultsMode)) === "cgpa" ? "cgpa" : "marks";
   } catch {
     return "marks";
   }
@@ -216,7 +217,7 @@ export function resolveTabRefreshKey(tab?: AlertTab, mode?: AlertMode): string |
 
 export function requestTabRefresh(tab?: AlertTab, mode?: AlertMode): void {
   if (mode === "marks" || mode === "cgpa") {
-    writePersistentValue("results.mode", mode);
+    writePersistentValue(resultsMode, mode);
   }
   const key = resolveTabRefreshKey(tab, mode);
   if (!key) return;

@@ -1,3 +1,5 @@
+import { lastSyncKey } from "../../lib/storageKeys.ts";
+import { attendanceSynced, refreshAttendance } from "../../lib/appEvents.ts";
 import { useEffect, useRef, useState } from "react";
 import type { Session } from "../../types";
 import type { AttData, AttRow } from "../../lib/attendanceCalc";
@@ -16,7 +18,7 @@ const NO_ROWS: AttRow[] = [];
 
 function readSyncTime() {
   try {
-    const raw = localStorage.getItem("juet.portal.last_sync");
+    const raw = localStorage.getItem(lastSyncKey);
     return raw ? Number(raw) : null;
   } catch {
     return null;
@@ -31,10 +33,10 @@ function useLastSync() {
       if (value !== null) setLastSync(value);
     };
     window.addEventListener("storage", update);
-    window.addEventListener("juet:sync", update);
+    const unsubscribe = attendanceSynced.subscribe(update);
     return () => {
       window.removeEventListener("storage", update);
-      window.removeEventListener("juet:sync", update);
+      unsubscribe();
     };
   }, []);
   return lastSync;
@@ -104,14 +106,12 @@ export function useAttendance(session: Session, isExpired: boolean, isRecovering
   const attUpdatedAtRef = useRef(att.updatedAt);
   attUpdatedAtRef.current = att.updatedAt;
   useEffect(() => {
-    const onRefreshAttendance = (event: Event) => {
-      const force = (event as CustomEvent<{ force?: boolean }>).detail?.force === true;
+    return refreshAttendance.subscribe(({ detail }) => {
+      const force = detail?.force === true;
       if (force || !isCurrentPortalDay(attUpdatedAtRef.current)) {
         att.retry();
       }
-    };
-    window.addEventListener("juet:refresh-attendance", onRefreshAttendance);
-    return () => window.removeEventListener("juet:refresh-attendance", onRefreshAttendance);
+    });
   }, [att.retry]);
 
   useTabRefresh("attendance", att.retry);

@@ -1,3 +1,5 @@
+import { portalPrefix, preferenceKey } from "../lib/storageKeys.ts";
+import { preferenceChanged } from "../lib/appEvents.ts";
 import { useCallback, useEffect, useState } from "react";
 import { writePersistentValue } from "../lib/persistentState.ts";
 
@@ -5,7 +7,7 @@ export { writePersistentValue };
 
 function readValue(key: string, initial: string | null): string | null {
   try {
-    return globalThis.localStorage?.getItem(`juet.portal.${key}`) ?? initial;
+    return globalThis.localStorage?.getItem(preferenceKey(key)) ?? initial;
   } catch {
     return initial;
   }
@@ -28,7 +30,8 @@ export function resolvePersistentEventValue(
 ): { match: boolean; value: string | null } {
   const se = event as StorageEvent;
   const ce = event as CustomEvent<{ key?: string; value?: string | null }>;
-  const changedKey = ce.detail?.key ?? (se.key ? se.key.replace(/^juet\.portal\./, "") : null);
+  const storageKey = se.key?.startsWith(portalPrefix) ? se.key.slice(portalPrefix.length) : se.key;
+  const changedKey = ce.detail?.key ?? (se.key ? storageKey : null);
   if (changedKey !== key && changedKey !== null) return { match: false, value: initial };
   const value = ce.detail && "value" in ce.detail ? (ce.detail.value ?? initial) : readValue(key, initial);
   return { match: true, value };
@@ -55,10 +58,10 @@ export function usePersistentState(key: string, initial: string | null): [string
       if (next.match) setStored({ key, value: next.value });
     };
     window.addEventListener?.("storage", update);
-    window.addEventListener?.("juet:persistent-state", update);
+    const unsubscribe = preferenceChanged.subscribe(update);
     return () => {
       window.removeEventListener?.("storage", update);
-      window.removeEventListener?.("juet:persistent-state", update);
+      unsubscribe();
     };
   }, [key, initial]);
 

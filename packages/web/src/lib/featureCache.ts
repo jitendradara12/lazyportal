@@ -1,3 +1,5 @@
+import { cachePrefix } from "./storageKeys.ts";
+import { cacheUpdated } from "./appEvents.ts";
 // Shared requests are keyed by account, institute and feature.
 const inFlight = new Map<string, { promise: Promise<{ data: unknown; updatedAt: number }>; version?: string; controller: AbortController; progress?: unknown }>();
 // In-memory read-through cache to eliminate redundant localStorage + JSON.parse on mobile renders
@@ -49,8 +51,8 @@ function ensureStorageListener(): void {
     const key = (e as { key?: string | null })?.key;
     if (!key) {
       memoryCache.clear();
-    } else if (key.startsWith("juet.cache.")) {
-      memoryCache.delete(key.slice("juet.cache.".length));
+    } else if (key.startsWith(cachePrefix)) {
+      memoryCache.delete(key.slice(cachePrefix.length));
     }
   });
 }
@@ -98,7 +100,7 @@ export function getCached<T>(key?: string): { data: T | null; updatedAt: number 
   // full. Storage events and logout invalidate these entries as usual.
   if (hit?.volatile) return { ...hit.parsed } as ReturnType<typeof getCached<T>>;
   try {
-    const raw = localStorage.getItem(`juet.cache.${key}`);
+    const raw = localStorage.getItem(cachePrefix + key);
     if (!raw) {
       memoryCache.delete(key);
       return { data: null, updatedAt: null };
@@ -133,9 +135,9 @@ export function setCached<T>(key: string | undefined, data: T, extra?: Record<st
     };
     const raw = JSON.stringify(entry);
     let volatile = false;
-    try { localStorage.setItem(`juet.cache.${key}`, raw); } catch { volatile = true; }
+    try { localStorage.setItem(cachePrefix + key, raw); } catch { volatile = true; }
     memoryCache.set(key, { raw, volatile, parsed: entry });
-    window.dispatchEvent(new CustomEvent("juet:cache-updated", { detail: { key } }));
+    cacheUpdated.emit({ key });
   } catch {}
   return now;
 }

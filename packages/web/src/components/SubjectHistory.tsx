@@ -1,3 +1,4 @@
+import { cacheUpdated } from "../lib/appEvents.ts";
 import { memo, Suspense, useState, useEffect, useMemo, useContext, useCallback, useRef, type ComponentType } from "react";
 import { prefersReducedMotion } from "../lib/motion";
 import type { Session } from "../types";
@@ -39,11 +40,9 @@ export function useSubjectDetail(
   const validation = { provisional: false };
   const [, updateProgress] = useState(0);
   useEffect(() => {
-    const update = (event: Event) => {
-      if ((event as CustomEvent<{ key: string }>).detail?.key === key) updateProgress((n) => n + 1);
-    };
-    window.addEventListener("juet:cache-updated", update);
-    return () => window.removeEventListener("juet:cache-updated", update);
+    return cacheUpdated.subscribe(({ detail }) => {
+      if (detail?.key === key) updateProgress((n) => n + 1);
+    });
   }, [key]);
   const detail = useFeature<Record<string, Record<string, unknown>>>({
     run: (signal) => readSubjectDetail(session, row, base, signal, () => { validation.provisional = true; }),

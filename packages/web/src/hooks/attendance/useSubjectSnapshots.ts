@@ -1,3 +1,5 @@
+import { cachePrefix } from "../../lib/storageKeys.ts";
+import { cacheUpdated } from "../../lib/appEvents.ts";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Session } from "../../types";
 import { combinedAttendance, rowSubId, type AttRow } from "../../lib/attendanceCalc";
@@ -92,8 +94,9 @@ export function useSubjectSnapshots(session: Session, semId: string | null, rows
     ]));
     const onCacheUpdated = (event: Event) => {
       // Another tab writes the same entry via localStorage, without our custom event.
+      const raw = (event as StorageEvent).key;
       const key = event.type === "storage"
-        ? (event as StorageEvent).key?.replace(/^juet\.cache\./, "")
+        ? (raw?.startsWith(cachePrefix) ? raw.slice(cachePrefix.length) : raw)
         : (event as CustomEvent<{ key?: string }>).detail?.key;
       if (event.type === "storage" && key == null) {
         ids.forEach(id => detailAvailable(id));
@@ -102,10 +105,10 @@ export function useSubjectSnapshots(session: Session, semId: string | null, rows
       const id = typeof key === "string" ? ids.get(key) : undefined;
       if (id != null) detailAvailable(id);
     };
-    window.addEventListener("juet:cache-updated", onCacheUpdated);
+    const unsubscribe = cacheUpdated.subscribe(onCacheUpdated);
     window.addEventListener("storage", onCacheUpdated);
     return () => {
-      window.removeEventListener("juet:cache-updated", onCacheUpdated);
+      unsubscribe();
       window.removeEventListener("storage", onCacheUpdated);
     };
   }, [rows, session.username, session.instituteid, semId, detailAvailable]);

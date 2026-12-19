@@ -1,3 +1,4 @@
+import { resultsMode } from "../lib/storageKeys.ts";
 import { Suspense, memo, useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useCommitEffect } from "../hooks/useCommitEffect";
 import { TABS } from "../sections";
@@ -119,7 +120,7 @@ export function DashboardPage({
 
   useEffect(() => {
     const applyAction = (action: NotificationAction) => {
-      if (action.mode) writePersistentValue("results.mode", action.mode);
+      if (action.mode) writePersistentValue(resultsMode, action.mode);
       if (action.tab && !ids.has(action.tab)) return;
       if (action.tab) select(action.tab, "notification");
       if (action.refresh) requestTabRefresh(action.tab ?? (tabFromHash() as AlertTab), action.mode);

@@ -1,3 +1,5 @@
+import { clearOnLogout } from "../lib/storageKeys.ts";
+import { sessionRenewed } from "../lib/appEvents.ts";
 import { useCallback, useEffect, useState } from "react";
 import { session as coreSession } from "@juet/core";
 import { cancelSessionRecovery, getSessionStatus, onSessionStatus, savedCredentials, setSessionStatus, store, type SessionStatus } from "../lib/portal";
@@ -33,15 +35,7 @@ export function useSession() {
     try {
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const k = localStorage.key(i);
-        if (
-          k &&
-          (k.startsWith("juet.cache.") ||
-            k.startsWith("juet.portal.sem.") ||
-            k.startsWith("juet.portal.card.") ||
-            k === "juet.portal.last_sync" ||
-            k === "juet.portal.expired")
-        )
-          localStorage.removeItem(k);
+        if (k && clearOnLogout(k)) localStorage.removeItem(k);
       }
     } catch {}
     setSession(null);
@@ -56,16 +50,13 @@ export function useSession() {
   }, []);
 
   useEffect(() => {
-    const onRenewed = (e: Event) => {
-      const detail = (e as CustomEvent<Session>).detail;
+    return sessionRenewed.subscribe(({ detail }) => {
       if (detail) {
         setSession(detail);
         setSessionStatus("authenticated");
         setStatus("authenticated");
       }
-    };
-    window.addEventListener("juet:renewed", onRenewed);
-    return () => window.removeEventListener("juet:renewed", onRenewed);
+    });
   }, []);
 
   const isExpired = status === "expired";

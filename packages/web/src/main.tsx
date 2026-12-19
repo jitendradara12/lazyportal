@@ -1,3 +1,4 @@
+import { preferenceKey, themePreference } from "./lib/storageKeys.ts";
 import { createRoot } from "react-dom/client";
 import { Suspense, useEffect } from "react";
 import { Capacitor } from "@capacitor/core";
@@ -73,7 +74,7 @@ if (typeof window !== "undefined") {
     }
   }
   window.addEventListener("storage", (e) => {
-    if (e.key === "juet.portal.theme" || e.key === null) applyThemePreference();
+    if (e.key === preferenceKey(themePreference) || e.key === null) applyThemePreference();
   });
 }
 
