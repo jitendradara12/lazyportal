@@ -59,7 +59,7 @@ export function CaptchaFields({
             enterKeyHint="done"
             value={text}
             onChange={(e) => onChange(e.target.value.replace(/\s/g, "").toLowerCase().slice(0, 5))}
-            placeholder="5 characters"
+            placeholder="Enter the 5 characters"
             aria-describedby={`${id}-status`}
             className="auth-input"
           />
@@ -68,10 +68,10 @@ export function CaptchaFields({
       <div className="auth-captcha-status">
         <span id={`${id}-status`} role="status" aria-live="polite">
           {busy && attempt > 1 ? `Trying another image (${attempt})…`
-            : loading ? "Loading captcha…"
             : solving ? "Reading the image…"
-            : autoSolved ? "Filled automatically. Tap to edit."
-            : !captcha ? "Refresh to load a new image." : "Enter the 5 characters."}
+            : autoSolved ? "Filled automatically. You can edit it."
+            : loading ? "Loading captcha…"
+            : "Type the characters above."}
         </span>
         {solving && captcha && !busy && (
           <button type="button" className="auth-captcha-manual" onClick={onManual}>Type it myself</button>

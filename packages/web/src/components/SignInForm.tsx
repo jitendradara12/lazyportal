@@ -151,7 +151,7 @@ export function SignInFields({ form, children }: { form: Form; children?: ReactN
           onKeyDown={e => {
             if (e.key === "Enter" && !challenge.autoSolved) { e.preventDefault(); challenge.inputRef.current?.focus(); }
           }}
-          placeholder={saved ? "Using saved password" : "Enter your password"}
+          placeholder={saved ? "Saved password — leave blank to use" : "password"}
           className="auth-input has-action"
         />
         <button type="button" className="auth-input-inline-btn" onClick={() => setShow(v => !v)}
@@ -181,7 +181,7 @@ export function SignInFields({ form, children }: { form: Form; children?: ReactN
         </svg>
       </span>
       <span className="auth-checkbox-text">
-        {reconnect ? "Remember password on this device" : "Remember me on this device"}
+        {reconnect ? "Remember password on this device" : "Remember me (only saved locally)"}
       </span>
     </label>
   );

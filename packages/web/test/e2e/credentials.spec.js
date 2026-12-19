@@ -107,8 +107,8 @@ test("new logins encrypt passwords and disabling remember removes them", async (
   await page.evaluate(() => localStorage.removeItem("juet.portal.session.v1"));
   await page.reload();
   await waitForLogin(page);
-  await page.getByText("Remember me on this device", { exact: true }).click();
-  await expect(page.getByLabel("Remember me on this device")).not.toBeChecked();
+  await page.getByText("Remember me (only saved locally)", { exact: true }).click();
+  await expect(page.getByLabel("Remember me (only saved locally)")).not.toBeChecked();
   await page.getByLabel("Captcha", { exact: true }).fill("abcde");
   await page.getByRole("button", { name: "Enter portal" }).click();
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();

@@ -1,5 +1,47 @@
 /* ==== Auth and login ==== */
 
+.auth-canvas {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding:
+    max(20px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    max(20px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  background: var(--surface);
+}
+
+.auth-card-container { width: 100%; max-width: 416px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+
+.auth-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px 22px;
+  background: var(--surfaceContainerLow);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-2);
+  animation: authFadeIn 0.3s var(--motion-standard) backwards;
+}
+
+@media (max-width: 639px) {
+  .auth-canvas {
+    justify-content: flex-start;
+    padding-top: max(20px, calc(env(safe-area-inset-top, 0px) + 16px));
+  }
+  .auth-card:not(.renew-modal-card) {
+    padding: 4px 0 8px;
+    background: transparent;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+
 .auth-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 2px; }
 .auth-header-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .auth-title { margin: 0; font-size: 28px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
@@ -15,12 +57,23 @@
   color: var(--primary);
   text-decoration: none;
 }
-.auth-calendar { align-self: center; padding: 0 16px; border-radius: var(--r-full); background: var(--primaryContainer); color: var(--onPrimaryContainer); }
+.auth-calendar { align-self: center; padding: 0 16px; border-radius: var(--r-full); background: var(--primaryContainer); color: var(--onPrimaryContainer); min-height: var(--tap); transition: border-radius 300ms var(--motion-spring), background-color 150ms var(--motion-standard); }
+.auth-calendar:active { border-radius: var(--r-md); background: var(--surfaceContainerHighest); }
 .auth-calendar svg { width: 18px; height: 18px; }
 .auth-calendar:hover { filter: brightness(.95); }
 .auth-return { background: none; border: none; padding: 0; cursor: pointer; align-self: flex-start; margin: env(safe-area-inset-top, 0px) var(--page-pad-x) 0; }
 .auth-return span { font-size: 20px; }
 .auth-return:hover { text-decoration: underline; }
+
+.auth-role-check {
+  width: 0;
+  height: 20px;
+  opacity: 0;
+  transform: scale(.65);
+  transition: width 220ms var(--motion-standard), margin 220ms var(--motion-standard),
+              transform 300ms var(--motion-spring), opacity 150ms var(--motion-standard);
+}
+.segmented-pill.active .auth-role-check { width: 20px; margin-right: 6px; opacity: 1; transform: none; }
 
 .auth-banner { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: var(--r-md); font-size: var(--fs-s); line-height: 1.4; font-weight: 500; }
 .auth-banner-warning { background: var(--warningContainer); border: 1px solid var(--warningOutline); color: var(--onWarningContainer); }
@@ -84,6 +137,26 @@
 .auth-field-card:focus-within {
   background: var(--surfaceContainerHigh);
   border-radius: var(--r-md);
+}
+
+.auth-canvas .auth-field-card:focus-within { box-shadow: inset 0 0 0 2px var(--primary); }
+.auth-canvas .auth-checkbox-row { margin-block: -6px; min-height: var(--tap); }
+.auth-canvas .auth-captcha-status { font-size: var(--fs-s); min-height: 36px; }
+.auth-canvas .auth-captcha-img, .auth-canvas .auth-captcha-placeholder { height: 48px; }
+.auth-canvas .auth-captcha-refresh { width: var(--tap); height: var(--tap); }
+.auth-canvas .auth-captcha-media-row { gap: 8px; }
+.auth-canvas .auth-captcha-media-card { padding-block: 10px; gap: 4px; }
+.auth-canvas .auth-input-inline-btn { position: absolute; width: var(--tap); height: var(--tap); }
+.auth-canvas .saved-profile-clear { position: relative; }
+.auth-canvas .saved-profile-clear::after { position: absolute; content: ""; inset: -12px -10px; }
+
+@media (max-height: 640px) and (max-width: 639px) {
+  .auth-canvas { padding-top: calc(10px + env(safe-area-inset-top)); }
+  .auth-canvas .auth-card { gap: 8px; padding-top: 0; }
+  .auth-canvas .auth-submit-btn { min-height: var(--tap); }
+  .auth-canvas .auth-captcha-status { min-height: 32px; }
+  .auth-canvas .auth-field-card { padding-block: 6px; }
+  .auth-canvas .auth-checkbox-row { margin-block: -4px; }
 }
 
 .auth-field-card:focus-within .auth-field-label {
@@ -271,6 +344,59 @@
 
 .auth-btn-spinner { width: 16px; height: 16px; border: 2px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; border-radius: 50%; animation: spin 0.8s linear infinite; }
 
+/* ==== Auth FAQ Section ==== */
+
+.auth-faq-disclosure {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.auth-faq-disclosure-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 16px;
+  background: var(--surfaceContainerLow);
+  border: 0;
+  border-radius: var(--r-lg);
+  color: var(--onSurfaceVariant);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms var(--motion-standard), border-radius 300ms var(--motion-spring);
+}
+.auth-faq-disclosure-summary svg { flex-shrink: 0; }
+.auth-faq-disclosure-summary:active { border-radius: var(--r-md); }
+.auth-faq-disclosure-summary[aria-expanded="true"] {
+  background: var(--primaryContainer);
+  color: var(--onPrimaryContainer);
+  border-radius: var(--r-lg) var(--r-lg) var(--r-xs) var(--r-xs);
+}
+.auth-faq-caret { margin-left: auto; transition: transform 300ms var(--motion-spring); }
+.auth-faq-disclosure-summary[aria-expanded="true"] .auth-faq-caret { transform: rotate(180deg); }
+.auth-faq-list { padding-top: var(--gap-list-rows); }
+.auth-faq-list.m3-stacked-sections > .m3-card:first-child,
+.auth-faq-list.m3-stacked-sections > :first-child .m3-list-item { border-radius: var(--r-xs); }
+.auth-faq-question {
+  min-height: var(--tap);
+  padding: 12px 16px;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.auth-faq-answer {
+  padding: 0 16px 14px;
+  color: var(--onSurfaceVariant);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
 /* ==== Renew session modal ==== */
 
 .renew-modal-card {
@@ -292,7 +418,7 @@
 .renew-form { display: flex; flex-direction: column; gap: 16px; width: 100%; }
 
 /* Capacitor resizes for the IME; browsers may shrink only the visual viewport. */
-:root[data-keyboard-open] .auth-canvas { min-height: var(--keyboard-viewport-height); padding-bottom: 45vh; }
+:root[data-keyboard-open] .auth-canvas { min-height: var(--keyboard-viewport-height); justify-content: flex-start; padding-top: max(12px, env(safe-area-inset-top, 0px)); padding-bottom: 45vh; }
 :root[data-keyboard-open] .modal-backdrop {
   top: var(--keyboard-viewport-top);
   bottom: auto;
@@ -349,3 +475,37 @@
   .renew-modal-card { max-width: 100%; margin: 0; border-radius: var(--r-xl) var(--r-xl) 0 0; padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); animation: sheetSlideUp 0.28s var(--motion-standard) backwards; }
   .renew-modal-card.closing { animation: sheetSlideDown 0.2s var(--motion-standard) forwards; }
 }
+
+/* ==== Footers ==== */
+
+.app-footer { display: flex; width: 100%; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 0 0 var(--page-pb); }
+@media (max-width: 359px) {
+  .app-footer { flex-direction: column; }
+}
+.footer-label { font-size: var(--fs-s); color: var(--onSurfaceVariant); opacity: 0.85; }
+
+.footer-gh {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 0 12px;
+  font-size: var(--fs-s);
+  font-weight: 500;
+  color: var(--onSurfaceVariant);
+  text-decoration: none;
+  background: var(--surfaceContainer);
+  border-radius: 20px;
+  transition: border-radius 0.3s var(--motion-spring), background-color 0.2s ease, color 0.2s ease;
+}
+
+.footer-gh svg { flex-shrink: 0; opacity: 0.7; transition: opacity 0.2s ease; }
+.footer-arrow { font-size: 11px; opacity: 0.4; transition: opacity 0.2s ease, transform 0.25s var(--motion-spring); }
+
+@media (hover: hover) {
+  .footer-gh:hover { color: var(--onSurface); background: var(--surfaceContainerHigh); }
+  .footer-gh:hover svg { opacity: 1; }
+  .footer-gh:hover .footer-arrow { opacity: 0.7; transform: translate(1px, -1px); }
+}
+
+.footer-gh:active { border-radius: 12px; }

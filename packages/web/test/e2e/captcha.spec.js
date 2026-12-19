@@ -99,7 +99,7 @@ for (const reconnect of [false, true]) test(`manual takeover keeps the visible c
   await page.getByRole("button", { name: "Type it myself" }).click();
   await page.getByLabel("Captcha", { exact: true }).fill("abcde");
   release();
-  await expect(page.getByText("Enter the 5 characters.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Type the characters above.", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Captcha", { exact: true })).toHaveValue("abcde");
   await expect(page.getByAltText("Captcha image")).toHaveAttribute("src", image);
   await expect(page.getByRole("button", { name: "Type it myself" })).toHaveCount(0);
@@ -146,9 +146,9 @@ test("manual fallback leaves the password field focused", async ({ page }) => {
   await page.goto("/");
   const password = page.getByLabel("Password", { exact: true });
   await password.fill("fixture-password");
-  await expect(page.getByText("Enter the 5 characters.")).toBeVisible();
+  await expect(page.getByText("Type the characters above.")).toBeVisible();
   await expect(password).toBeFocused();
-  await page.getByRole("radio", { name: "Parent" }).check();
+  await page.getByRole("radio", { name: "Parent" }).click();
   await expect(password).toBeEmpty();
 });
 
@@ -157,16 +157,20 @@ test("narrow sign-in supports keyboard FAQ navigation and reduced motion", async
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
   await mockPortal(page);
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Enter portal" })).toBeInViewport({ ratio: 1 });
+  const faq = page.getByRole("button", { name: "About JUET Lazyportal & FAQs" });
+  await faq.press("Enter");
+  await expect(faq).toHaveAttribute("aria-expanded", "true");
   const first = page.getByRole("button", { name: "What is JUET Lazyportal?" });
   const next = page.getByRole("button", { name: "Which password should I use?" });
   await first.press("Enter");
   await expect(first).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByText(/Lazyportal is an independent/)).toBeVisible();
+  await expect(page.getByText(/JUET Lazyportal is an open-source/)).toBeVisible();
   await next.press("Space");
   await expect(first).toHaveAttribute("aria-expanded", "false");
   await expect(next).toHaveAttribute("aria-expanded", "true");
   await next.press("Enter");
   await expect(next).toHaveAttribute("aria-expanded", "false");
+  await faq.press("Space");
+  await expect(first).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
