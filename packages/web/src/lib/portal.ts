@@ -27,7 +27,7 @@ export const transport = createPortalTransport({
     ? nativeHttp : undefined,
 });
 
-export type RefreshPage = keyof typeof features.featurePostEndpoints;
+export type RefreshPage = Extract<keyof typeof features.featurePostEndpoints, string>;
 
 export async function getRefreshThrottleMs(page: RefreshPage): Promise<number> {
   // Unknown/unavailable native capabilities keep the conservative proxy cooldown.

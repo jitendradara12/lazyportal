@@ -3,7 +3,7 @@
 import { features } from "@juet/core";
 import type { Semester } from "../types";
 
-export interface AttRow {
+export type AttRow = {
   subjectcode?: string;
   subjectid?: string | number;
   individualsubjectcode?: string;
@@ -15,7 +15,7 @@ export interface AttRow {
   Ppercentage?: string | number;
   LTpercantage?: string | number;
   LTpercentage?: string | number;
-}
+};
 
 export interface AttData {
   header: { stynumber?: string } | null;

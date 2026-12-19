@@ -29,6 +29,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - run: npm --workspace @juet/web run typecheck
       - run: npm test
       - run: npm --workspace @juet/web run build
       - id: playwright

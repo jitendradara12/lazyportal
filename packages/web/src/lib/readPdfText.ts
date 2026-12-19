@@ -1,3 +1,4 @@
+import type { TextContent } from "pdfjs-dist/types/src/display/api";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 
 // Start loading the decoder alongside the report. A failed preload is
@@ -11,14 +12,14 @@ export function preloadPdfDecoder() {
 export async function readPdfText(data: Uint8Array) {
   const { getDocument, GlobalWorkerOptions } = await loadDecoder();
   GlobalWorkerOptions.workerSrc = workerUrl;
-  const task = getDocument({ data, isEvalSupported: false, useSystemFonts: true });
+  const task = getDocument({ data, useSystemFonts: true });
   try {
     const pdf = await task.promise;
-    const pages = [];
+    const pages: { text: string; x: number; y: number; width: number }[][] = [];
     for (let index = 1; index <= pdf.numPages; index++) {
       // getTextContent() requires ReadableStream async iteration, absent in some WebKit runtimes.
       const reader = (await pdf.getPage(index)).streamTextContent().getReader();
-      const items = [];
+      const items: TextContent["items"] = [];
       try {
         while (true) {
           const { done, value } = await reader.read();

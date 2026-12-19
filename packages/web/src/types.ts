@@ -1,5 +1,6 @@
 export interface Session {
   token: string;
+  username?: string;
   name?: string;
   userid?: string;
   clientid?: string;
