@@ -113,7 +113,7 @@ export function useSignInForm({ account, saved, onMissing, onDone, reconnect = f
         setCaptchaText(value);
         setIsAutoSolved(false);
       },
-      onManual: () => { stopSolving(); captchaInputRef.current?.focus(); },
+      onManual: stopSolving,
       onRefresh: () => { setError(null); void load(); },
     },
   };
@@ -194,7 +194,7 @@ export function SignInFields({ form, children }: { form: Form; children?: ReactN
         {remember}
       </>
     )}
-    <CaptchaFields {...challenge} />
+    <CaptchaFields {...challenge} compact={!reconnect} />
   </>;
 }
 

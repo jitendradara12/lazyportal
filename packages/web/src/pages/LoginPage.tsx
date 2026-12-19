@@ -103,11 +103,9 @@ function SignIn({ onDone }: { onDone: (s: Session) => void }) {
         <form className="auth-card" onSubmit={form.submit}>
           {/* Card Header */}
           <div className="auth-header">
-            <div className="auth-header-text">
-              <h1 className="auth-title">Sign in</h1>
-              <p className="auth-subtitle">JUET Webkiosk</p>
-            </div>
+            <h1 className="auth-title">Sign in</h1>
             <a className="auth-calendar" href="#calendar"><CalendarIcon /> Calendar</a>
+            <p className="auth-subtitle">with your student portal (CampusLynx) account</p>
           </div>
 
           {/* Session Expiry Banner */}
@@ -189,7 +187,7 @@ function SignIn({ onDone }: { onDone: (s: Session) => void }) {
                 onKeyDown={(e) => {
                   if (e.key === "Enter") { e.preventDefault(); passRef.current?.focus(); }
                 }}
-                placeholder="e.g. 241b6969"
+                placeholder="e.g. 241B6969"
                 className="auth-input"
               />
             </div>

@@ -42,7 +42,9 @@ export async function openApp(page, { dashboard = false } = {}) {
 
 export async function waitForLogin(page) {
   await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
-  await expect(page.getByLabel("Captcha", { exact: true })).toBeEnabled();
+  const manual = page.getByRole("textbox", { name: "Captcha", exact: true });
+  const automatic = page.getByRole("button", { name: "Captcha filled automatically" });
+  await expect(manual.or(automatic)).toBeVisible();
 }
 
 export async function renewSession(page) {

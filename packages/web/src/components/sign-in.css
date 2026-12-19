@@ -43,6 +43,10 @@
 }
 
 .auth-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 2px; }
+.auth-canvas .auth-header { flex-wrap: wrap; align-items: center; row-gap: 2px; }
+.auth-canvas .auth-subtitle { flex-basis: 100%; text-wrap: pretty; }
+#auth-username:not(:placeholder-shown) { text-transform: uppercase; }
+
 .auth-header-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .auth-title { margin: 0; font-size: 28px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
 .auth-subtitle { margin: 0; font-size: 14px; line-height: 1.4; color: var(--onSurfaceVariant); }
@@ -141,7 +145,32 @@
 
 .auth-canvas .auth-field-card:focus-within { box-shadow: inset 0 0 0 2px var(--primary); }
 .auth-canvas .auth-checkbox-row { margin-block: -6px; min-height: var(--tap); }
-.auth-canvas .auth-captcha-status { font-size: var(--fs-s); min-height: 36px; }
+.auth-challenge { margin-block: -6px; }
+.auth-challenge .auth-captcha-group { padding-block: 6px; }
+.auth-challenge .auth-captcha-status { font-size: var(--fs-s); min-height: var(--tap); }
+.auth-challenge .m3-accordion-wrapper:not(.expanded) + .auth-captcha-status { justify-content: center; }
+.auth-captcha-toggle {
+  display: flex;
+  width: 100%;
+  min-height: var(--tap);
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--onSurfaceVariant);
+  font-size: var(--fs-s);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms var(--motion-standard), border-radius 300ms var(--motion-spring);
+}
+.auth-captcha-toggle:active { background: var(--surfaceContainer); border-radius: var(--r-md); }
+.auth-captcha-toggle svg { transition: transform 300ms var(--motion-spring); }
+.auth-captcha-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+@media (hover: hover) {
+  .auth-captcha-toggle:hover { background: var(--surfaceContainer); }
+}
 .auth-canvas .auth-captcha-img, .auth-canvas .auth-captcha-placeholder { height: 48px; }
 .auth-canvas .auth-captcha-refresh { width: var(--tap); height: var(--tap); }
 .auth-canvas .auth-captcha-media-row { gap: 8px; }
@@ -154,7 +183,7 @@
   .auth-canvas { padding-top: calc(10px + env(safe-area-inset-top)); }
   .auth-canvas .auth-card { gap: 8px; padding-top: 0; }
   .auth-canvas .auth-submit-btn { min-height: var(--tap); }
-  .auth-canvas .auth-captcha-status { min-height: 32px; }
+  .auth-challenge { margin-block: -4px; }
   .auth-canvas .auth-field-card { padding-block: 6px; }
   .auth-canvas .auth-checkbox-row { margin-block: -4px; }
 }

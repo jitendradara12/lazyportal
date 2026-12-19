@@ -58,6 +58,7 @@ test("a password error preserves the image and answer without retrying", async (
 test("editing a guess submits once and a rejection leaves a fresh image for manual entry", async ({ page }) => {
   const state = await setup(page, { reject: 8 });
   await openLogin(page);
+  await page.getByRole("button", { name: "Captcha filled automatically" }).click();
   await page.getByLabel("Captcha", { exact: true }).fill("ABCDE");
   await expect(page.getByLabel("Captcha", { exact: true })).toHaveValue("abcde");
   await page.getByRole("button", { name: "Enter portal", exact: true }).click();
@@ -173,4 +174,28 @@ test("narrow sign-in supports keyboard FAQ navigation and reduced motion", async
   await faq.press("Space");
   await expect(first).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+
+test("automatic captcha stays collapsed until opened and enrollment displays in uppercase", async ({ page }) => {
+  const state = await setup(page);
+  await page.goto("/");
+  await expect(page.getByText("with your student portal (CampusLynx) account")).toBeVisible();
+  const enrollment = page.getByLabel("Enrollment no", { exact: true });
+  await enrollment.fill("24aBc123");
+  await expect(enrollment).toHaveCSS("text-transform", "uppercase");
+  await expect(enrollment).toHaveValue("24aBc123");
+
+  const toggle = page.getByRole("button", { name: "Captcha filled automatically" });
+  const answer = page.getByLabel("Captcha", { exact: true });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(answer).toBeHidden();
+  await expect(page.getByAltText("Captcha image")).toBeHidden();
+  await toggle.tap();
+  await expect(answer).toBeVisible();
+  await expect(answer).toHaveValue("8ywx3");
+  await toggle.press("Enter");
+  await expect(answer).toBeHidden();
+  expect(state.fetches()).toBe(1);
+  expect(state.submitted).toHaveLength(0);
 });
