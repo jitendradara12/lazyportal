@@ -1,3 +1,5 @@
+import { lastSyncKey } from "./storageKeys.ts";
+import { attendanceSynced } from "./appEvents.ts";
 import { features } from "@juet/core";
 import { client } from "./portal";
 import { getCached, setCached, sessionCacheKey, getCacheGeneration, isCacheGenerationCurrent } from "./featureCache";
@@ -225,10 +227,10 @@ export async function syncAttendanceDetails({
 export function recordLastSync(syncedAt: number) {
   if (syncedAt <= 0) return;
   try {
-    const previous = Number(localStorage.getItem("juet.portal.last_sync"));
+    const previous = Number(localStorage.getItem(lastSyncKey));
     if (!Number.isFinite(previous) || syncedAt > previous) {
-      localStorage.setItem("juet.portal.last_sync", String(syncedAt));
-      window.dispatchEvent(new CustomEvent("juet:sync"));
+      localStorage.setItem(lastSyncKey, String(syncedAt));
+      attendanceSynced.emit();
     }
   } catch {}
 }

@@ -1,3 +1,4 @@
+import { resultsMode } from "../lib/storageKeys.ts";
 import "./results.css";
 import { usePageRefresh } from "../hooks/usePageRefresh";
 import { useId, useMemo, type ReactNode } from "react";
@@ -21,7 +22,7 @@ const MODES = [
 
 /** Results tab: in-semester marks or SGPA/CGPA + grades, behind one toggle. */
 export function MarksSection(props: SectionProps) {
-  const [stored, setMode] = usePersistentState("results.mode", "marks");
+  const [stored, setMode] = usePersistentState(resultsMode, "marks");
   const mode = stored === "cgpa" ? "cgpa" : "marks";
   const toggle = (
     <div className="segmented-pill-toggle results-toggle" role="radiogroup" aria-label="Results view">

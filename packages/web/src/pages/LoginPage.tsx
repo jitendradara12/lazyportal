@@ -1,3 +1,4 @@
+import { lastUserKey, lastUserTypeKey } from "../lib/storageKeys.ts";
 import { useEffect, useRef, useState } from "react";
 import { session } from "@juet/core";
 import { savedCredentials } from "../lib/portal";
@@ -7,7 +8,7 @@ import { SignInError, SignInFields, SignInSubmit, useSignInForm } from "../compo
 export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
   const [username, setUsername] = useState(() => {
     try {
-      return localStorage.getItem("juet.portal.last_user") ?? "";
+      return localStorage.getItem(lastUserKey) ?? "";
     } catch {
       return "";
     }
@@ -15,7 +16,7 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
   const [hasSavedProfile, setHasSavedProfile] = useState(false);
   const [usertype, setUsertype] = useState<"S" | "P">(() => {
     try {
-      return (localStorage.getItem("juet.portal.last_usertype") as "S" | "P") ?? "S";
+      return (localStorage.getItem(lastUserTypeKey) as "S" | "P") ?? "S";
     } catch {
       return "S";
     }
@@ -54,7 +55,7 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
     form.clearPassword();
     setHasSavedProfile(false);
     try {
-      localStorage.removeItem("juet.portal.last_user");
+      localStorage.removeItem(lastUserKey);
     } catch {}
     userRef.current?.focus();
   };

@@ -1,3 +1,4 @@
+import { lastUserKey, lastUserTypeKey } from "../lib/storageKeys.ts";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { auth } from "@juet/core";
 import { client, savedCredentials } from "../lib/portal";
@@ -75,8 +76,8 @@ export function useSignInForm({ account, saved, onMissing, onDone, reconnect = f
       if (signal.aborted) return;
       if (!reconnect) {
         try {
-          localStorage.setItem("juet.portal.last_user", account.username);
-          localStorage.setItem("juet.portal.last_usertype", account.usertype);
+          localStorage.setItem(lastUserKey, account.username);
+          localStorage.setItem(lastUserTypeKey, account.usertype);
         } catch {}
       }
       if (remember) await savedCredentials.save(loginPassword, account);

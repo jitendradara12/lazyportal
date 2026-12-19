@@ -1,3 +1,4 @@
+import { cacheUpdated } from "../lib/appEvents.ts";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { useCommitEffect } from "./useCommitEffect.ts";
 import {
@@ -124,13 +125,11 @@ export function useFeature<T>(options: UseFeatureOptions<T>) {
 
   useEffect(() => {
     if (!cacheKey) return;
-    const receive = (event: Event) => {
-      if ((event as CustomEvent<{ key: string }>).detail?.key !== cacheKey) return;
+    return cacheUpdated.subscribe(({ detail }) => {
+      if (detail?.key !== cacheKey) return;
       const { data, updatedAt } = getCached<T>(cacheKey);
       update({ data, updatedAt, error: null, loading: false });
-    };
-    window.addEventListener("juet:cache-updated", receive);
-    return () => window.removeEventListener("juet:cache-updated", receive);
+    });
   }, [cacheKey, update]);
 
   useEffect(() => {

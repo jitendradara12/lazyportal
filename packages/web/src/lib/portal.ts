@@ -1,3 +1,5 @@
+import { lastUserTypeKey } from "./storageKeys.ts";
+import { sessionRenewed } from "./appEvents.ts";
 // Wiring only. No crypto, no endpoint strings, no localStorage.clear().
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { auth, createClient, createPortalTransport, credentials, errors, features, session } from "@juet/core";
@@ -142,7 +144,7 @@ export const client = createClient({
         if (r.token) {
           const renewed = { ...s, token: r.token };
           store.save(renewed);
-          window.dispatchEvent(new CustomEvent("juet:renewed", { detail: renewed }));
+          sessionRenewed.emit(renewed);
         }
         return true;
       }
@@ -161,7 +163,7 @@ export const client = createClient({
     // before falling through to the manual reconnect modal. Network blips
     // retry too (without clearing the saved password).
     let usertype = s.membertype === "P" ? "P" : "S";
-    try { usertype = localStorage.getItem("juet.portal.last_usertype") || usertype; } catch {}
+    try { usertype = localStorage.getItem(lastUserTypeKey) || usertype; } catch {}
     const account = { username: String(s.username ?? s.enrollmentno), usertype };
     const savedPw = await savedCredentials.load(account);
     if (signal.aborted) return false;
@@ -220,7 +222,7 @@ export const client = createClient({
 
           if (signal.aborted) return false;
           store.save(newSession);
-          window.dispatchEvent(new CustomEvent("juet:renewed", { detail: newSession }));
+          sessionRenewed.emit(newSession);
           return true;
         } catch (e) {
           if (signal.aborted) return false;

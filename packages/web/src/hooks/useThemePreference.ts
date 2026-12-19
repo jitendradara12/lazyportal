@@ -1,3 +1,4 @@
+import { preferenceKey, themePreference } from "../lib/storageKeys.ts";
 import { usePersistentState } from "./usePersistentState";
 
 export const THEME_OPTIONS = [
@@ -10,7 +11,7 @@ export type ThemePreference = (typeof THEME_OPTIONS)[number]["value"];
 
 export function readStoredThemePreference(): ThemePreference {
   try {
-    const raw = globalThis.localStorage?.getItem("juet.portal.theme");
+    const raw = globalThis.localStorage?.getItem(preferenceKey(themePreference));
     if (raw === "light" || raw === "dark") return raw;
   } catch {
     /* storage blocked */
@@ -42,7 +43,7 @@ export function applyThemePreference(preference: ThemePreference = readStoredThe
 }
 
 export function useThemePreference(): [ThemePreference, (next: ThemePreference) => void] {
-  const [stored, setStored] = usePersistentState("theme", null);
+  const [stored, setStored] = usePersistentState(themePreference, null);
   const preference: ThemePreference = stored === "light" ? "light" : stored === "dark" ? "dark" : "system";
   const setPreference = (next: ThemePreference) => {
     setStored(next === "system" ? null : next);
