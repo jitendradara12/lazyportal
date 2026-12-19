@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:demo": "vite --config demo/vite.config.js",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
