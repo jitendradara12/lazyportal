@@ -202,7 +202,7 @@ export function createInstallPrompt({ now = Date.now }: { now?: () => number } =
     listen(win, "storage", onStorage as EventListener);
     listen(win, "focus", refresh);
     listen(win.document, "visibilitychange", onVisibilityChange);
-    if (displayMode?.addEventListener) {
+    if (typeof displayMode?.addEventListener === "function") {
       listen(displayMode, "change", refresh);
     } else if (displayMode?.addListener) {
       // Older iOS Safari supports only the legacy MediaQueryList API.

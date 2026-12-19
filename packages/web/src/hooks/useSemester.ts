@@ -10,7 +10,7 @@ export const isFutureSemester = features.isFutureSemester;
  */
 export function useSemester<T>(
   key: string,
-  semesters: T[] | undefined,
+  semesters: T[] | null | undefined,
   getId: (s: T) => unknown = (s) => (s as { registrationid?: unknown }).registrationid,
   preferredId?: unknown,
 ) {

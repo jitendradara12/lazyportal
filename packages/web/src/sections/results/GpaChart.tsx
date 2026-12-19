@@ -80,7 +80,7 @@ export const GpaChart = memo(function GpaChart({
   const allDots = [...actualDots, ...forecastDots];
   const hasForecasts = forecastDots.length > 0 || terms.some((t) => t.forecasted);
 
-  const ticks = [];
+  const ticks: number[] = [];
   for (let v = Math.ceil(min); v <= max; v += max - min > 4 ? 2 : 1) ticks.push(v);
 
   return (

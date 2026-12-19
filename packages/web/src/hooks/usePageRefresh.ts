@@ -32,6 +32,8 @@ export function useRefreshAttempt(page: RefreshPage, session: Session) {
   return { key, captureScope, tryStart };
 }
 
+const isOffline = () => navigator.onLine === false;
+
 export function usePageRefresh(
   page: RefreshPage,
   session: Session,
@@ -44,12 +46,12 @@ export function usePageRefresh(
   const { captureScope, tryStart } = useRefreshAttempt(page, session);
   const onRefresh = async () => {
     if (pending.current || busy || shell.isExpired || shell.isRecovering ||
-        navigator.onLine === false) return;
+        isOffline()) return;
     pending.current = true;
     const current = captureScope();
     try {
       const throttleMs = await getRefreshThrottleMs(page);
-      if (!current() || getSessionStatus() !== "authenticated" || navigator.onLine === false) return;
+      if (!current() || getSessionStatus() !== "authenticated" || isOffline()) return;
       if (!onRun || !tryStart(throttleMs)) return;
       setRefreshing(true);
       try { await onRun(); } catch {}
