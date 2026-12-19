@@ -7,6 +7,7 @@
     "packages/*"
   ],
   "scripts": {
+    "dev:demo": "npm --workspace @juet/web run dev:demo",
     "test": "npm --workspace @juet/core test && npm --workspace @juet/web test && node --test test/*.test.js",
     "test:attendance": "node --test packages/web/test/attendance*.test.js packages/web/test/usePersistentState.test.js packages/web/test/portalSchedule.test.js packages/core/test/attendance*.test.js",
     "test:attendance:sync": "node --test packages/web/test/attendanceSync.test.js packages/web/test/attendanceLifecycle.test.js packages/web/test/attendanceSnapshots.test.js packages/web/test/attendanceTransport.test.js packages/web/test/attendanceRecovery.test.js packages/web/test/attendanceRefresh.test.js packages/web/test/portalSchedule.test.js",
