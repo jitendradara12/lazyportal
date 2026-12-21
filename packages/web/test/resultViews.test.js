@@ -26,7 +26,7 @@ test("marks opening and semester-selection gaps show loading rather than No mark
     ],
   });
   const marksHtml = render(MarksSection);
-  assert.doesNotMatch(marksHtml, /Filter marks by test|role="tablist"|score-progress/);
+  assert.doesNotMatch(marksHtml, /app-bar-sub|Filter marks by test|role="tablist"|score-progress/);
   assert.equal((marksHtml.match(/class="score-card"/g) ?? []).length, 2);
   assert.equal((marksHtml.match(/aria-expanded="false"/g) ?? []).length, 1);
   assert.match(marksHtml, /<h2 class="score-group-title"[^>]*>Courses<\/h2>[\s\S]*Database Systems[\s\S]*<h2 class="score-group-title"[^>]*>Labs<\/h2>[\s\S]*Database Systems Lab/);

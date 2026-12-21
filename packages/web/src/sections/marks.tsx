@@ -66,7 +66,7 @@ function MarksPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactN
 
   return (
     <div className="page">
-      <TopBar title="Results" subtitle={semLabel || undefined} {...pageRefresh} refreshLabel="Refresh marks" />
+      <TopBar title="Results" {...pageRefresh} refreshLabel="Refresh marks" />
       <div className="page-body">
         <div className="page-toolbar">
           {modeToggle}
