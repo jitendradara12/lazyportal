@@ -59,7 +59,7 @@ export function TargetFab({ targets, target, setTarget }: {
     if (!closing) return;
     const timer = setTimeout(() => {
       setPhase("closed");
-    }, 160);
+    }, 180);
     return () => clearTimeout(timer);
   }, [closing]);
 

@@ -37,9 +37,9 @@
 .discreet-switch { display: flex; flex: none; flex-direction: column; align-items: center; gap: 5px; min-width: 52px; min-height: var(--tap); padding: 4px 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--onSurfaceVariant); cursor: pointer; }
 .m3-switch { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 52px; min-height: var(--tap); padding: 4px 0; border: 0; border-radius: var(--r-sm); background: transparent; cursor: pointer; }
 .m3-switch:disabled { opacity: 0.6; cursor: progress; }
-.discreet-switch-track { position: relative; width: 52px; height: 32px; border: 2px solid var(--outline); border-radius: var(--r-full); background: var(--surfaceContainerHighest); transition: background-color 0.2s var(--motion-standard), border-color 0.2s var(--motion-standard); }
-.discreet-switch-thumb { position: absolute; top: 2px; left: 2px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-full); background: var(--outline); color: var(--onPrimary); scale: 0.6667; transition: translate 0.25s var(--motion-spring), scale 0.2s var(--motion-standard), background-color 0.2s var(--motion-standard); }
-.discreet-switch-thumb svg { opacity: 0; transition: opacity 0.15s var(--motion-standard); }
+.discreet-switch-track { position: relative; width: 52px; height: 32px; border: 2px solid var(--outline); border-radius: var(--r-full); background: var(--surfaceContainerHighest); transition: background-color var(--motion-fast) var(--motion-standard), border-color var(--motion-fast) var(--motion-standard); }
+.discreet-switch-thumb { position: absolute; top: 2px; left: 2px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-full); background: var(--outline); color: var(--onPrimary); scale: 0.6667; transition: translate var(--motion-morph) var(--motion-spring), scale var(--motion-fast) var(--motion-spring), background-color var(--motion-fast) var(--motion-standard); }
+.discreet-switch-thumb svg { opacity: 0; transition: opacity var(--motion-fast) var(--motion-standard); }
 :is(.discreet-switch, .m3-switch)[aria-checked="true"] .discreet-switch-track { background: var(--primary); border-color: var(--primary); }
 :is(.discreet-switch, .m3-switch)[aria-checked="true"] .discreet-switch-thumb { translate: 20px; scale: 1; background: var(--onPrimary); color: var(--primary); }
 :is(.discreet-switch, .m3-switch)[aria-checked="true"] .discreet-switch-thumb svg { opacity: 1; }
@@ -173,7 +173,7 @@
   letter-spacing: -0.01em;
   text-decoration: none;
   cursor: pointer;
-  transition: border-radius 0.3s var(--motion-spring), background-color 0.15s ease;
+  transition: border-radius var(--motion-morph) var(--motion-spring), background-color var(--motion-fast) var(--motion-standard);
 }
 .more-action:first-child { border-radius: var(--r-lg) var(--r-lg) var(--r-xs) var(--r-xs); }
 .more-action:last-child { border-radius: var(--r-xs) var(--r-xs) var(--r-lg) var(--r-lg); }

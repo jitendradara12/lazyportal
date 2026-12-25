@@ -1,5 +1,5 @@
 import "./academic-calendar.css";
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useDeferredValue, useMemo, useRef, useState } from "react";
 import { TopBar } from "../components/AppBar";
 import { CalendarButton } from "../components/CalendarButton";
 import { CalendarAddIcon, ChevronDown, CloseIcon, GitHubIcon, SearchIcon } from "../components/icons";
@@ -49,7 +49,8 @@ export function AcademicCalendarPage() {
   const [search, setSearch] = useState("");
   const searchButton = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const query = search.trim();
+  const deferredSearch = useDeferredValue(search);
+  const query = deferredSearch.trim();
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const { firstMonth, lastMonth } = year;
@@ -121,7 +122,7 @@ export function AcademicCalendarPage() {
         <input ref={searchInput} id="academic-search" type="search" aria-label="Search calendar events" placeholder="Search events, dates…" value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); closeSearch(); } }} autoFocus />
         <button type="button" className="academic-search-close" aria-label="Close calendar search" title="Close calendar search" onClick={closeSearch}><CloseIcon /></button>
       </div>}
-      {lastMonth && <MonthGrid key={yearId} days={days} today={today} first={firstMonth} last={lastMonth} selected={activeDay} onSelect={setDay} month={month} onMonthChange={setMonth} />}
+      {lastMonth && <MonthGrid key={`grid:${yearId}`} days={days} today={today} first={firstMonth} last={lastMonth} selected={activeDay} onSelect={setDay} month={month} onMonthChange={setMonth} />}
       <div className="chip-row academic-filters" role="group" aria-label="Event categories">
         {filters.map(({ id, label }) => <button key={id} type="button" className={`chip-btn ${filter === id ? "active" : ""}`} aria-pressed={filter === id} onClick={() => selectFilter(id)}>{id !== "all" && <span className={`chip-dot tone-${id}`} aria-hidden="true" />}{label}</button>)}
       </div>
@@ -136,7 +137,7 @@ export function AcademicCalendarPage() {
           {filter !== "all" && <button type="button" onClick={() => { selectFilter("all"); searchInput.current?.focus(); }}>{query ? "Search all categories" : "Show all categories"}</button>}
         </div>
       </div>}
-      <AcademicSchedule key={`${yearId}:${filter}:${activeDay}`} year={year} groups={visible} now={now} activeDay={activeDay} query={query} />
+      <AcademicSchedule key={`schedule:${yearId}`} year={year} groups={visible} now={now} activeDay={activeDay} query={query} resetKey={`${filter}:${activeDay ?? ""}:${query}`} />
       <footer className="academic-contribute">
         <span>Something wrong in data?</span>
         <a href="https://github.com/jitendradara12/lazyportal/blob/master/packages/web/src/data/academic-calendars/README.md" target="_blank" rel="noopener noreferrer">
@@ -148,12 +149,13 @@ export function AcademicCalendarPage() {
   </div>;
 }
 
-const AcademicSchedule = memo(function AcademicSchedule({ year, groups, now, activeDay, query }: {
+const AcademicSchedule = memo(function AcademicSchedule({ year, groups, now, activeDay, query, resetKey }: {
   year: AcademicYear;
   groups: ReturnType<typeof groupAcademicEvents>;
   now: number;
   activeDay: string | null;
   query: string;
+  resetKey: string;
 }) {
   const { past, upcoming, guidance } = groups;
   const currentSemester = currentAcademicCalendar(calendars, now).startsOn;
@@ -178,7 +180,7 @@ const AcademicSchedule = memo(function AcademicSchedule({ year, groups, now, act
   return <>
     {(upcoming.length > 0 || past.length > 0) && <Timeline label="Academic schedule" className="academic-timeline">
       {schedule(upcoming)}
-      {past.length > 0 && <TimelineGroup resetKey={query} label="Past events" count={past.length} defaultOpen={Boolean(query || activeDay)}>{schedule(past, true)}</TimelineGroup>}
+      {past.length > 0 && <TimelineGroup resetKey={resetKey} label="Past events" count={past.length} defaultOpen={Boolean(query || activeDay)}>{schedule(past, true)}</TimelineGroup>}
     </Timeline>}
     {shownGuidance.length > 0 && <section className="academic-guidance" aria-labelledby="academic-guidance">
       <h2 className="page-subhead" id="academic-guidance">Date guidance</h2>
@@ -187,19 +189,35 @@ const AcademicSchedule = memo(function AcademicSchedule({ year, groups, now, act
   </>;
 });
 
-const AcademicEventCard = memo(function AcademicEventCard({ year, event, holidays = [], featured = false, state, now }: { year: AcademicYear; event: AcademicEvent; holidays?: AcademicEvent[]; featured?: boolean; state?: string; now?: number }) {
-  const startDateObj = event.startDate ? new Date(`${event.startDate}T00:00:00+05:30`) : null;
+const eventDisplayCache = new WeakMap<AcademicEvent, {
+  day?: string;
+  month: string;
+  weekday: string | null;
+  duration: string | null;
+  uncertain: boolean;
+}>();
+
+function getEventDisplay(event: AcademicEvent) {
+  let cached = eventDisplayCache.get(event);
+  if (cached) return cached;
+  const uncertain = Boolean(event.dateRule || event.status);
+  const startDateObj = !uncertain && event.startDate ? new Date(`${event.startDate}T00:00:00+05:30`) : null;
   const day = event.startDate?.slice(8);
   const month = event.startDate ? monthShort(new Date(`${event.startDate}T00:00:00Z`)) : "TBA";
   const weekday = startDateObj ? weekdayIst(startDateObj) : null;
-  const exportEvent = academicCalendarEvent(year, event);
-  const uncertain = Boolean(event.dateRule || event.status);
-
   let duration: string | null = null;
   if (event.startDate && event.endDate && event.endDate !== event.startDate) {
     const days = Math.round((Date.parse(event.endDate) - Date.parse(event.startDate)) / 86_400_000) + 1;
     if (days > 1) duration = `${days} days`;
   }
+  cached = { day, month, weekday, duration, uncertain };
+  eventDisplayCache.set(event, cached);
+  return cached;
+}
+
+const AcademicEventCard = memo(function AcademicEventCard({ year, event, holidays = [], featured = false, state, now }: { year: AcademicYear; event: AcademicEvent; holidays?: AcademicEvent[]; featured?: boolean; state?: string; now?: number }) {
+  const { day, month, weekday, duration, uncertain } = getEventDisplay(event);
+  const exportEvent = academicCalendarEvent(year, event);
 
   let countdownLabel: string | null = null;
   if (now && event.startDate && !uncertain) {

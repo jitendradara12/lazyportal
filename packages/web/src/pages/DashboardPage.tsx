@@ -71,13 +71,14 @@ export function DashboardPage({
     { id: "more", label: "More", Icon: MoreIcon },
   ];
   const scrollByTab = useRef<Record<string, number>>({});
+  const skipScrollRestore = useRef(true);
   // Mount a tab on its first visit, in the same render that selects it.
   const [{ tab, visited }, setNavigation] = useState(() => {
     const tab = tabFromHash();
     return { tab, visited: new Set([tab]) };
   });
-  const visit = useCallback((tab: string) => {
-    setNavigation((prev) => prev.tab === tab ? prev : { tab, visited: new Set(prev.visited).add(tab) });
+  const visit = useCallback((next: string) => {
+    setNavigation((prev) => prev.tab === next ? prev : { tab: next, visited: new Set(prev.visited).add(next) });
   }, []);
 
   const goHome = useCallback(() => {
@@ -94,12 +95,17 @@ export function DashboardPage({
       return;
     }
     if (source === "tap") selectionHaptic();
-    scrollByTab.current[current] = window.scrollY;
+    const currentScroll = window.scrollY;
+    scrollByTab.current[current] = currentScroll;
     if (next === HOME) {
       if (source === "tap" && (history.state?.juetTab || history.state?.juetOverlay)) history.back();
-      else goHome();
+      else {
+        skipScrollRestore.current = (scrollByTab.current[HOME] ?? 0) === currentScroll;
+        goHome();
+      }
       return;
     }
+    skipScrollRestore.current = (scrollByTab.current[next] ?? 0) === currentScroll;
     const hash = `#${next}`;
     if (current !== HOME) history.replaceState(history.state, "", hash);
     else if (history.state?.juetOverlay) {
@@ -141,6 +147,10 @@ export function DashboardPage({
   useEffect(prefetchIdle, []);
 
   useCommitEffect(() => {
+    if (skipScrollRestore.current) {
+      skipScrollRestore.current = false;
+      return;
+    }
     window.scrollTo({ top: scrollByTab.current[tab] ?? 0, behavior: "instant" });
   }, [tab]);
 

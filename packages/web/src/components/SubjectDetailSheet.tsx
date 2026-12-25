@@ -31,7 +31,7 @@ export function SubjectDetailSheet({
   const [flippedOrder, setFlippedOrder] = useState<number[]>([]);
   const [unbackedWronglyAbsent, setUnbackedWronglyAbsent] = useState(0);
   const [isCalcOpen, setIsCalcOpen] = useState(false);
-  const { name, badge } = subjectName(row.subjectcode);
+  const { name, badge } = useMemo(() => subjectName(row.subjectcode), [row.subjectcode]);
   const rawCode = row.individualsubjectcode ? String(row.individualsubjectcode).trim() : "";
   const sheetCode = badge || (rawCode && rawCode.toLowerCase() !== name.toLowerCase() ? rawCode : "");
   const attInfo = useMemo(() => combinedAttendance(row, activeDetail, savedBreakdown),
@@ -80,16 +80,17 @@ export function SubjectDetailSheet({
   const canSimulate = attInfo.totalClasses > 0;
   const isSimulated = canSimulate && (attendCount > 0 || bunkCount > 0 || wronglyAbsentCount > 0);
 
-  const baseSim = simulateAttendance(attInfo.totalPresent, attInfo.totalClasses, 0, 0, target / 100, 99, 0);
-  const sim = simulateAttendance(
-    attInfo.totalPresent,
-    attInfo.totalClasses,
-    attendCount,
-    bunkCount,
-    target / 100,
-    99,
-    wronglyAbsentCount,
+  const baseSim = useMemo(
+    () => simulateAttendance(attInfo.totalPresent, attInfo.totalClasses, 0, 0, target / 100, 99, 0),
+    [attInfo.totalPresent, attInfo.totalClasses, target],
   );
+  const sim = useMemo(
+    () => isSimulated
+      ? simulateAttendance(attInfo.totalPresent, attInfo.totalClasses, attendCount, bunkCount, target / 100, 99, wronglyAbsentCount)
+      : baseSim,
+    [isSimulated, baseSim, attInfo.totalPresent, attInfo.totalClasses, attendCount, bunkCount, target, wronglyAbsentCount],
+  );
+  const handleToggleCalc = useCallback(() => setIsCalcOpen((prev) => !prev), []);
 
   const handleResetSimulation = useCallback(() => {
     selectionHaptic();
@@ -239,7 +240,7 @@ export function SubjectDetailSheet({
             onAbsentChange={setBunkCount}
             onWronglyAbsentChange={handleWronglyAbsentChange}
             isOpen={isCalcOpen}
-            onToggleOpen={() => setIsCalcOpen((prev) => !prev)}
+            onToggleOpen={handleToggleCalc}
           />
         )}
       </div>

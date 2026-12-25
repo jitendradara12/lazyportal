@@ -11,10 +11,10 @@
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
   overscroll-behavior: contain;
-  animation: fadeIn 0.22s var(--motion-standard) backwards;
+  animation: fadeIn var(--motion-medium) var(--motion-standard) backwards;
 }
 
-.att-sheet-backdrop.closing { pointer-events: none; animation: authFadeOut 0.22s var(--motion-standard) forwards; }
+.att-sheet-backdrop.closing { pointer-events: none; animation: authFadeOut var(--motion-medium) var(--motion-standard) forwards; }
 
 .att-sheet-card {
   width: 100%;
@@ -28,14 +28,14 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  scroll-behavior: smooth;
   scrollbar-width: thin;
   scrollbar-color: var(--outlineVariant) transparent;
   background: var(--surface);
   border-radius: var(--r-xl) var(--r-xl) 0 0;
   box-shadow: var(--shadow-sheet);
   translate: 0 0;
-  transition: translate 220ms var(--motion-standard);
+  will-change: translate;
+  transition: translate var(--motion-medium) var(--motion-standard);
 }
 
 @starting-style {
@@ -55,8 +55,8 @@
 
 @media (min-width: 640px) {
   .att-sheet-backdrop { align-items: center; padding: 24px; }
-  .att-sheet-card { transition: none; max-width: 540px; max-height: 85vh; padding: 0 28px 24px; border-radius: var(--r-xl); box-shadow: var(--shadow-3); animation: modalScaleIn 0.24s var(--motion-standard) backwards; }
-  .att-sheet-card.closing { translate: none; animation: modalScaleOut 0.2s var(--motion-standard) forwards; }
+  .att-sheet-card { transition: none; max-width: 540px; max-height: 85vh; padding: 0 28px 24px; border-radius: var(--r-xl); box-shadow: var(--shadow-3); animation: modalScaleIn var(--motion-medium) var(--motion-standard) backwards; }
+  .att-sheet-card.closing { translate: none; animation: modalScaleOut var(--motion-medium) var(--motion-standard) forwards; }
   .att-sheet-top { margin: 0 -28px -8px; padding: 24px 28px 12px; }
   .att-sheet-handle { display: none; }
 }

@@ -91,8 +91,14 @@ export const SubjectHistory = memo(function SubjectHistory({
 
   const base = { registrationid, registrationcode };
   const detail = useSubjectDetail(session, row, base);
-  const entry = getCachedSubjectDetailEntry(session.username ?? "", registrationid, row, session.instituteid);
-  const needsFetch = doesSubjectNeedDeepFetch(row, entry.data, entry.updatedAt, entry.checksum, Date.now(), entry.provisional);
+  const entry = useMemo(
+    () => getCachedSubjectDetailEntry(session.username ?? "", registrationid, row, session.instituteid),
+    [session.username, session.instituteid, registrationid, row, detail.data, detail.updatedAt],
+  );
+  const needsFetch = useMemo(
+    () => doesSubjectNeedDeepFetch(row, entry.data, entry.updatedAt, entry.checksum, Date.now(), entry.provisional),
+    [row, entry.data, entry.updatedAt, entry.checksum, entry.provisional],
+  );
   const pending = detail.loading || detail.refreshing || (!detail.error && needsFetch);
   useEffect(() => {
     if (visible && pending) return pauseAttendanceSync();
@@ -113,7 +119,7 @@ export const SubjectHistory = memo(function SubjectHistory({
   const handleClose = useCallback(() => {
     if (closeTimer.current !== null) return;
     setIsClosing(true);
-    closeTimer.current = setTimeout(onClose, prefersReducedMotion() ? 0 : 220);
+    closeTimer.current = setTimeout(onClose, prefersReducedMotion() ? 0 : 180);
   }, [onClose]);
 
   useAppBack(true, handleClose);

@@ -250,10 +250,11 @@ test("missing, redirected, HTML or mismatched resources cannot install a broken 
   await assert.rejects(worker({ network: serve, failWrites: true }).install());
 });
 
-test("build includes tab chunks but excludes the PDF decoder and worker", () => {
+test("build includes tab chunks but excludes the PDF decoders and worker", () => {
   const chunk = (name, path) => ({ name, type: "chunk", fileName: path.slice(1) });
   const bundle = [
     chunk("index", js), chunk("marks", tab), chunk("pdf", "/assets/pdf-12345678.js"),
+    chunk("pdfTextFast", "/assets/pdfTextFast-12345678.js"),
     { type: "asset", fileName: css.slice(1) }, { type: "asset", fileName: "assets/pdf.worker.min-12345678.mjs" },
   ];
   const manifest = shellManifest(bundle, html);

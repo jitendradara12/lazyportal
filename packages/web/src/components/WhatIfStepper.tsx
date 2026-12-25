@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from "react";
+import { memo, useEffect, useRef, useCallback } from "react";
 import { selectionHaptic } from "../lib/nativeInteractions";
 
 function TickValue({ value }: { value: number }) {
@@ -14,7 +14,7 @@ interface ConnectedStepperProps {
   isOpen: boolean;
 }
 
-function ConnectedStepper({
+const ConnectedStepper = memo(function ConnectedStepper({
   label,
   count,
   onChange,
@@ -113,7 +113,7 @@ function ConnectedStepper({
       </button>
     </div>
   );
-}
+});
 
 interface WhatIfStepperProps {
   presentCount: number;
@@ -128,7 +128,7 @@ interface WhatIfStepperProps {
   max?: number;
 }
 
-export function WhatIfStepper({
+export const WhatIfStepper = memo(function WhatIfStepper({
   presentCount,
   absentCount,
   wronglyAbsentCount,
@@ -252,4 +252,4 @@ export function WhatIfStepper({
       </div>
     </section>
   );
-}
+});

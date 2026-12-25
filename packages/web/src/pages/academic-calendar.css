@@ -16,11 +16,11 @@
 .academic-sem select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: inherit; font: inherit; padding: 10px 20px 10px 0; margin-block: -10px; min-height: 44px; cursor: pointer; }
 .academic-sem select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
 .academic-sem svg { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 14px; height: 14px; pointer-events: none; }
-.month-grid { padding: 4px 8px 12px; border-radius: var(--r-lg); background: var(--surfaceContainer); }
+.month-grid { padding: 6px 8px 12px; border-radius: var(--r-lg); background: var(--surfaceContainer); contain: layout style paint; }
 .mg-head { display: flex; align-items: center; justify-content: space-between; }
 .mg-title { font-weight: 600; font-size: var(--fs-m); }
 .mg-title span { color: var(--onSurfaceVariant); font-weight: 500; }
-.mg-nav { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--onSurface); cursor: pointer; transition: background-color 0.2s, transform 0.3s var(--motion-spring); }
+.mg-nav { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--onSurface); cursor: pointer; transition: background-color var(--motion-fast) var(--motion-standard), transform var(--motion-morph) var(--motion-spring); }
 .mg-nav svg { width: 20px; height: 20px; }
 .mg-nav:hover:not(:disabled) { background: color-mix(in srgb, currentColor 10%, transparent); }
 .mg-nav:active:not(:disabled) { transform: scale(0.88); }
@@ -31,7 +31,7 @@ button.mg-day:focus-visible { outline: none; }
 .mg-weekday { display: grid; place-items: center; height: 32px; color: var(--onSurfaceVariant); font-size: var(--fs-xs); font-weight: 600; }
 .mg-day { --tone: var(--primary); position: relative; display: grid; place-items: center; height: 40px; padding: 0; border: 0; background: none; color: var(--onSurface); font: inherit; font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
 button.mg-day { cursor: pointer; }
-.mg-day > span { position: relative; z-index: 1; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; transition: transform 0.35s var(--motion-spring), box-shadow 0.2s; }
+.mg-day > span { position: relative; z-index: 1; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; transition: transform var(--motion-morph) var(--motion-spring), box-shadow var(--motion-fast) var(--motion-standard); }
 .tone-exam { --tone: var(--warning); }
 .tone-break { --tone: var(--success); }
 .tone-deadline { --tone: var(--error); }
@@ -58,7 +58,8 @@ button.mg-day { cursor: pointer; }
 .academic-schedule-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 12px 0 8px; }
 .academic-schedule-heading .page-subhead { margin: 0; }
 .academic-schedule-heading > span { flex: none; color: var(--onSurfaceVariant); font-size: var(--fs-xs); }
-.academic-event { display: block; border-radius: var(--r-lg); }
+.academic-month-group { contain: style; }
+.academic-event { display: block; border-radius: var(--r-lg); contain: style; }
 .academic-event-main { display: flex; align-items: flex-start; gap: 12px; }
 .academic-event-main .exam-body { overflow-wrap: anywhere; }
 .academic-event.has-date-guidance .academic-event-dates { font-weight: 600; font-size: 16px; }
