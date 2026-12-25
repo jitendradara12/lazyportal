@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { nextDate, prevDate, type AcademicDay } from "../lib/academicCalendar";
 import { dateFormatter } from "../lib/dateFormat";
 
@@ -12,7 +13,7 @@ const shares = (a?: AcademicDay, b?: AcademicDay) => Boolean(a && b && a.tone ==
 const Chevron = ({ back }: { back?: boolean }) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={back ? "m15 6-6 6 6 6" : "m9 6 6 6-6 6"} /></svg>;
 
 /** Month view. Multi-day events read as one band with solid ends, like Material's range picker. */
-export function MonthGrid({ days, today, first, last, selected, onSelect, month, onMonthChange }: {
+export const MonthGrid = memo(function MonthGrid({ days, today, first, last, selected, onSelect, month, onMonthChange }: {
   days: Map<string, AcademicDay>;
   today: string;
   /** Earliest and latest browsable month, YYYY-MM. */
@@ -53,4 +54,4 @@ export function MonthGrid({ days, today, first, last, selected, onSelect, month,
       })}
     </div>
   </section>;
-}
+});

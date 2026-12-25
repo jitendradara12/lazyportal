@@ -13,13 +13,14 @@
   background: var(--surfaceContainerLow);
   border-radius: var(--score-radius);
   overflow: hidden;
-  transition: border-radius 0.3s var(--motion-spring);
+  contain: layout style paint;
+  transition: border-radius var(--motion-morph) var(--motion-spring);
 }
 .score-list > .score-card:first-child { --score-radius: var(--r-lg) var(--r-lg) var(--r-xs) var(--r-xs); }
 .score-list > .score-card:last-child { --score-radius: var(--r-xs) var(--r-xs) var(--r-lg) var(--r-lg); }
 .score-list > .score-card:only-child { --score-radius: var(--r-lg); }
 .score-list > .score-card:has(> .score-course > button.score-header:active) { --score-radius: var(--r-md); }
-.score-course { border-radius: inherit; background: var(--surfaceContainerLow); transition: border-radius 0.3s var(--motion-spring), background 0.24s var(--motion-standard); }
+.score-course { border-radius: inherit; background: var(--surfaceContainerLow); transition: border-radius var(--motion-morph) var(--motion-spring), background-color var(--motion-fast) var(--motion-standard); }
 .score-course.is-open {
   background: color-mix(in srgb, var(--primary) 6%, var(--surfaceContainerLow));
 }
@@ -37,7 +38,7 @@
   color: inherit;
   font: inherit;
   text-align: left;
-  transition: border-radius 0.3s var(--motion-spring), background 0.18s var(--motion-standard);
+  transition: border-radius var(--motion-morph) var(--motion-spring), background-color var(--motion-fast) var(--motion-standard);
 }
 button.score-header { cursor: pointer; }
 button.score-header:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
@@ -65,7 +66,7 @@ button.score-header:focus-visible { outline: 2px solid var(--primary); outline-o
   font-weight: 700;
   letter-spacing: -0.03em;
   color: var(--onSurface);
-  transition: color 0.24s var(--motion-standard);
+  transition: color var(--motion-fast) var(--motion-standard);
 }
 .score-value[data-band="good"] strong { color: var(--success); }
 .score-value[data-band="neutral"] strong { color: var(--onSurface); }
@@ -104,8 +105,8 @@ button.score-header:focus-visible { outline: 2px solid var(--primary); outline-o
   margin-left: 4px;
   color: var(--outline);
   transform: rotate(90deg);
-  transition: transform 0.28s var(--motion-spring),
-              color 0.2s var(--motion-standard);
+  transition: transform var(--motion-morph) var(--motion-spring),
+              color var(--motion-fast) var(--motion-standard);
 }
 .score-chevron svg { width: 14px; height: 14px; }
 .score-course.is-open .score-chevron {
@@ -116,7 +117,7 @@ button.score-header:focus-visible { outline: 2px solid var(--primary); outline-o
   display: grid;
   grid-template-rows: 0fr;
   visibility: hidden;
-  transition: grid-template-rows 220ms var(--motion-standard), visibility 0s linear 220ms;
+  transition: grid-template-rows var(--motion-medium) var(--motion-standard), visibility 0s linear var(--motion-medium);
 }
 .score-course.is-open .score-expansion { grid-template-rows: 1fr; visibility: visible; transition-delay: 0s; }
 .score-expansion-inner {
@@ -124,7 +125,7 @@ button.score-header:focus-visible { outline: 2px solid var(--primary); outline-o
   overflow: hidden;
   opacity: 0;
   transform: translateY(-6px);
-  transition: opacity 160ms var(--motion-standard), transform 220ms var(--motion-standard);
+  transition: opacity var(--motion-fast) var(--motion-standard), transform var(--motion-medium) var(--motion-standard);
 }
 .score-course.is-open .score-expansion-inner { opacity: 1; transform: translateY(0); }
 @media (prefers-reduced-motion: reduce) {
@@ -144,7 +145,8 @@ button.score-header:focus-visible { outline: 2px solid var(--primary); outline-o
 [data-discreet] .score-value[data-band] strong { color: var(--onSurface); }
 
 /* ── Results › CGPA ─────────────────────────────────────────────── */
-.cgpa-page { --font-paper: "Iowan Old Style", "Charter", "Source Serif 4", "Source Serif Pro", "Noto Serif", "DejaVu Serif", "Liberation Serif", Georgia, "Times New Roman", serif; }
+.score-list { contain: layout style; }
+.cgpa-page { --font-paper: serif; }
 .results-toggle .segmented-pill { min-width: 76px; }
 
 .cgpa-hero { padding: 8px 4px 0; }
@@ -221,7 +223,7 @@ button.gpa-col.is-future:hover .gpa-bar { opacity: 0.95; border-color: var(--pri
   font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--primary);
   background: color-mix(in srgb, var(--surface) 85%, transparent);
   padding: 1px 4px; border-radius: 4px; z-index: 2;
-  opacity: 0; transition: opacity 120ms ease; pointer-events: none;
+  opacity: 0; transition: opacity var(--motion-fast) var(--motion-standard); pointer-events: none;
 }
 .gpa-col.is-active .gpa-bar-value { opacity: 1; }
 .gpa-label { height: var(--label-h); display: grid; place-items: end center; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--onSurfaceVariant); }
@@ -231,7 +233,7 @@ button.gpa-col.is-future:hover .gpa-bar { opacity: 0.95; border-color: var(--pri
 @media (hover: hover) {
   .gpa-col:not(.is-future):not(.is-forecast):not(.is-active):hover .gpa-bar { background: color-mix(in srgb, var(--primary) 35%, var(--secondaryContainer)); }
 }
-@media (prefers-reduced-motion: no-preference) { .gpa-bar { transition: transform 220ms var(--motion-standard), background-color 160ms ease; } }
+@media (prefers-reduced-motion: no-preference) { .gpa-bar { transition: transform var(--motion-medium) var(--motion-standard), background-color var(--motion-fast) var(--motion-standard); } }
 .gpa-line svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .gpa-line path { fill: none; stroke: var(--onSurface); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .gpa-line path.is-forecast { stroke: var(--primary); }
@@ -281,7 +283,7 @@ button.gpa-col.is-future:hover .gpa-bar { opacity: 0.95; border-color: var(--pri
   display: grid; place-items: center;
   background: var(--surfaceContainerHigh); color: var(--onSurface);
   font-size: 16px; font-weight: 600; line-height: 1; cursor: pointer;
-  transition: background-color 0.15s ease, transform 0.15s var(--motion-spring);
+  transition: background-color var(--motion-fast) var(--motion-standard), transform var(--motion-fast) var(--motion-spring);
 }
 .cgpa-step-btn:active:not(:disabled) { transform: scale(0.9); }
 .cgpa-step-btn:disabled { opacity: 0.35; cursor: default; }
@@ -364,7 +366,7 @@ button.gpa-col.is-future:hover .gpa-bar { opacity: 0.95; border-color: var(--pri
   width: 100%; min-height: 38px; border: 1px dashed var(--outlineVariant);
   border-radius: var(--r-md); background: transparent; color: var(--primary);
   font-size: 13px; font-weight: 600; cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition: background-color var(--motion-fast) var(--motion-standard), border-color var(--motion-fast) var(--motion-standard);
 }
 @media (hover: hover) {
   .planner-add-btn:hover { background: var(--surfaceContainerLow); border-color: var(--primary); }

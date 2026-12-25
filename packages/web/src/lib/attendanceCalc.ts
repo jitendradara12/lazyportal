@@ -76,9 +76,14 @@ export interface CombinedAttResult {
   countsMismatch?: boolean;
 }
 
+const NEEDS_CLEAN_DATETIME_RE = /:[AP]M|[()\-]|\s\s/i;
+
 export function cleanDateTime(dt?: string): string {
   if (!dt) return "—";
-  return dt
+  const trimmed = dt.trim();
+  if (!trimmed) return "—";
+  if (!NEEDS_CLEAN_DATETIME_RE.test(trimmed)) return trimmed;
+  return trimmed
     .replace(/:([AP]M)/gi, " $1")
     .replace(/[()]/g, " ")
     .replace(/\s*-\s*/g, " – ")
@@ -204,6 +209,8 @@ function presence(item: Record<string, unknown>): boolean | null {
   // JUET also sends "Current"/"Previous" in attendancestatus. Those describe
   // the record, never whether the student attended.
   const value = item.present ?? item.attendance ?? item.status ?? item.attendancestatus;
+  if (value === "Y") return true;
+  if (value === "N") return false;
   switch (String(value).trim().toUpperCase()) {
     case "Y": case "YES": case "PRESENT": case "P": case "1": case "TRUE": return true;
     case "N": case "NO": case "ABSENT": case "A": case "AB": case "0": case "FALSE": return false;
@@ -320,29 +327,36 @@ function combinedCounts(row: Record<string, unknown>, { L, T, P }: Components) {
   };
 }
 
+function compareCountsAgainstOverview(
+  total: number,
+  present: number,
+  expectedTotal: number | null,
+  expectedPresent: number | null,
+  rawPercentage: unknown,
+): boolean | null {
+  if ((expectedTotal !== null && total !== expectedTotal) ||
+    (expectedPresent !== null && present !== expectedPresent)) return false;
+  let known = expectedTotal !== null || expectedPresent !== null;
+  if (expectedTotal !== null && expectedPresent !== null) return true;
+  const percentage = pct(rawPercentage);
+  if (percentage !== null && percentage >= 0 && percentage <= 100) {
+    if (total === 0) {
+      if (percentage > 0) return false;
+      // A portal 0% can mean either no classes or all classes missed.
+    } else {
+      if (!matchesPercentage({ total, present }, rawPercentage)) return false;
+      known = true;
+    }
+  }
+  return known ? true : null;
+}
+
 /** True/false means agreement/disagreement; null means the overview cannot verify the history. */
 export function subjectDetailMatchesOverview(
   row: Record<string, unknown>,
   detail?: Record<string, unknown> | null,
 ): boolean | null {
   if (!detail) return false;
-  const compare = (total: number, present: number, expectedTotal: number | null, expectedPresent: number | null, rawPercentage: unknown): boolean | null => {
-    if ((expectedTotal !== null && total !== expectedTotal) ||
-      (expectedPresent !== null && present !== expectedPresent)) return false;
-    let known = expectedTotal !== null || expectedPresent !== null;
-    if (expectedTotal !== null && expectedPresent !== null) return true;
-    const percentage = pct(rawPercentage);
-    if (percentage !== null && percentage >= 0 && percentage <= 100) {
-      if (total === 0) {
-        if (percentage > 0) return false;
-        // A portal 0% can mean either no classes or all classes missed.
-      } else {
-        if (!matchesPercentage({ total, present }, rawPercentage)) return false;
-        known = true;
-      }
-    }
-    return known ? true : null;
-  };
   let known = false;
   let exactComponents = true;
   const parts: Components = {};
@@ -353,7 +367,7 @@ export function subjectDetailMatchesOverview(
     const { total, attended: present } = parsed;
     parts[type] = { total, present };
     const [expectedTotal, expectedPresent] = overviewCounts(row, type);
-    const result = compare(total, present, expectedTotal, expectedPresent, row[`${type}percentage`]);
+    const result = compareCountsAgainstOverview(total, present, expectedTotal, expectedPresent, row[`${type}percentage`]);
     if (result === false) return false;
     known ||= result === true;
     exactComponents &&= expectedTotal !== null && expectedPresent !== null;
@@ -361,87 +375,58 @@ export function subjectDetailMatchesOverview(
   if (parts.L || parts.T || parts.P) {
     const { total, present } = combinedCounts(row, parts);
     const percentage = exactComponents ? undefined : isLabRow(row) ? row.Ppercentage : row.LTpercantage ?? row.LTpercentage;
-    const result = compare(total, present, ...overviewCounts(row), percentage);
+    const result = compareCountsAgainstOverview(total, present, ...overviewCounts(row), percentage);
     if (result === false) return false;
     known ||= result === true;
   }
   return known ? true : null;
 }
 
-function hasExplicitOverviewPercentage(r: Record<string, unknown>): boolean {
-  // Mirror the percentage sources used by the overview calculation below.
-  return [
-    r.Lpercentage,
-    r.Tpercentage,
-    r.Ppercentage,
-    isLabRow(r) ? null : r.LTpercantage ?? r.LTpercentage,
-  ].some((value) => pct(value) !== null);
+function historyMatchesOverviewParsed(
+  row: Record<string, unknown>,
+  expected: Record<"L" | "T" | "P", boolean>,
+  overviewPairs: Record<"L" | "T" | "P", [number | null, number | null]>,
+  history: Components,
+  overallPair: [number | null, number | null],
+  lab: boolean,
+): boolean | null {
+  let known = false;
+  let exactComponents = true;
+  const parts: Components = {};
+  for (const type of ["L", "T", "P"] as const) {
+    if (!expected[type]) continue;
+    const part = history[type];
+    if (!part) return false;
+    parts[type] = part;
+    const [expectedTotal, expectedPresent] = overviewPairs[type];
+    const result = compareCountsAgainstOverview(part.total, part.present, expectedTotal, expectedPresent, row[`${type}percentage`]);
+    if (result === false) return false;
+    known ||= result === true;
+    exactComponents &&= expectedTotal !== null && expectedPresent !== null;
+  }
+  if (parts.L || parts.T || parts.P) {
+    const { total, present } = combinedCounts(row, parts);
+    const percentage = exactComponents ? undefined : lab ? row.Ppercentage : row.LTpercantage ?? row.LTpercentage;
+    const result = compareCountsAgainstOverview(total, present, overallPair[0], overallPair[1], percentage);
+    if (result === false) return false;
+    known ||= result === true;
+  }
+  return known ? true : null;
 }
 
-export function combinedAttendance(
+function overviewFallbackAttendance(
   r: Record<string, unknown>,
-  detail?: Record<string, Record<string, unknown>> | null,
-  preferOverviewPercentage = false,
+  isLab: boolean,
+  summary: { total: number; present: number; includesPractical: boolean } | null,
 ): CombinedAttResult {
-  const isLab = isLabRow(r);
-  const [total, present] = overviewCounts(r);
-  const overview: Components = {};
-  const history: Components = {};
-  let complete = Boolean(detail);
-  let incompleteCounts = false;
-  for (const type of ["L", "T", "P"] as const) {
-    const [held, attended] = overviewCounts(r, type);
-    const expected = features.getAttendanceComponentIds(r[`${type}subjectcomponentid`]).length > 0;
-    if (held != null && attended != null && attended <= held) {
-      overview[type] = { total: held, present: attended };
-    } else if (expected || held != null || attended != null) {
-      incompleteCounts = true;
-    }
-    if (!detail) continue;
-    const parsed = readComponent(detail[type], type, false);
-    if (parsed) history[type] = { total: parsed.total, present: parsed.attended };
-    else if (expected) complete = false;
-  }
-
-  // Never splice the numerator of a component into a different summary.
-  const parts = combinedCounts(r, overview);
-  const summary = total != null && present != null && present <= total
-    ? { total, present, includesPractical: parts.includesPractical, ambiguous: false }
-    : incompleteCounts ? null : parts;
-  const logs = combinedCounts(r, history);
-  const saved = preferOverviewPercentage && logs.total > 0;
-  const useHistory = complete && logs.total > 0 && logs.total >= (summary?.total ?? 0);
-  const counts = saved || useHistory ? logs : summary;
-  // 8/10 lectures and 8/10 practicals both give 80%, as does 16/20.
-  // Without a denominator, keep the log and percentage but withhold advice.
-  if (counts?.ambiguous) {
-    const value = total != null && present != null && total > 0 && present <= total
-      ? present / total * 100 : pct(r.LTpercantage ?? r.LTpercentage);
+  if (summary && summary.total > 0) {
+    const val = (summary.present / summary.total) * 100;
     return {
-      pct: value === null ? "—" : `${value.toFixed(1)}%`, pctNum: value,
-      isShort: value !== null && value < 70, colorClass: getColorClass(value),
-      totalClasses: 0, totalPresent: 0, hasHeldClasses: true, includesPractical: false,
-    };
-  }
-  if (counts && counts.total > 0) {
-    const val = (counts.present / counts.total) * 100;
-    const result = {
       pct: `${val.toFixed(1)}%`, pctNum: val, isShort: val < 70, colorClass: getColorClass(val),
-      totalClasses: counts.total, totalPresent: counts.present, hasHeldClasses: true,
-      includesPractical: counts.includesPractical,
-    };
-    if (!saved) return result;
-    const fresh = combinedAttendance(r);
-    const mismatch = subjectDetailMatchesOverview(r, detail) === false;
-    if (fresh.pctNum === null && !hasExplicitOverviewPercentage(r) && total !== 0) {
-      return { ...result, countsMismatch: mismatch };
-    }
-    return {
-      ...result, pct: fresh.pct, pctNum: fresh.pctNum, isShort: fresh.isShort, colorClass: fresh.colorClass,
-      countsMismatch: mismatch || fresh.pct !== result.pct || (fresh.hasHeldClasses && fresh.totalClasses !== result.totalClasses),
+      totalClasses: summary.total, totalPresent: summary.present, hasHeldClasses: true,
+      includesPractical: summary.includesPractical,
     };
   }
-
   // Fallback when component percentages or official overall percentage are available without class count breakdown
   const officialPct = isLab
     ? pct(r.Ppercentage)
@@ -481,4 +466,91 @@ export function combinedAttendance(
     hasHeldClasses: false,
     includesPractical: false,
   };
+}
+
+function hasExplicitOverviewPercentage(r: Record<string, unknown>, isLab = isLabRow(r)): boolean {
+  // Mirror the percentage sources used by the overview calculation below.
+  return [
+    r.Lpercentage,
+    r.Tpercentage,
+    r.Ppercentage,
+    isLab ? null : r.LTpercantage ?? r.LTpercentage,
+  ].some((value) => pct(value) !== null);
+}
+
+export function combinedAttendance(
+  r: Record<string, unknown>,
+  detail?: Record<string, Record<string, unknown>> | null,
+  preferOverviewPercentage = false,
+): CombinedAttResult {
+  const isLab = isLabRow(r);
+  const overallPair = overviewCounts(r);
+  const [total, present] = overallPair;
+  const overview: Components = {};
+  const history: Components = {};
+  const expected: Record<"L" | "T" | "P", boolean> = { L: false, T: false, P: false };
+  const overviewPairs: Record<"L" | "T" | "P", [number | null, number | null]> = {
+    L: [null, null], T: [null, null], P: [null, null],
+  };
+  let complete = Boolean(detail);
+  let incompleteCounts = false;
+  for (const type of ["L", "T", "P"] as const) {
+    const pair = overviewCounts(r, type);
+    overviewPairs[type] = pair;
+    const [held, attended] = pair;
+    const isExpected = features.getAttendanceComponentIds(r[`${type}subjectcomponentid`]).length > 0;
+    expected[type] = isExpected;
+    if (held != null && attended != null && attended <= held) {
+      overview[type] = { total: held, present: attended };
+    } else if (isExpected || held != null || attended != null) {
+      incompleteCounts = true;
+    }
+    if (!detail) continue;
+    const parsed = readComponent(detail[type], type, false);
+    if (parsed) history[type] = { total: parsed.total, present: parsed.attended };
+    else if (isExpected) complete = false;
+  }
+
+  // Never splice the numerator of a component into a different summary.
+  const parts = combinedCounts(r, overview);
+  const summary = total != null && present != null && present <= total
+    ? { total, present, includesPractical: parts.includesPractical, ambiguous: false }
+    : incompleteCounts ? null : parts;
+  const logs = detail ? combinedCounts(r, history) : { total: 0, present: 0, includesPractical: false, ambiguous: false };
+  const saved = preferOverviewPercentage && logs.total > 0;
+  const useHistory = complete && logs.total > 0 && logs.total >= (summary?.total ?? 0);
+  const counts = saved || useHistory ? logs : summary;
+  // 8/10 lectures and 8/10 practicals both give 80%, as does 16/20.
+  // Without a denominator, keep the log and percentage but withhold advice.
+  if (counts?.ambiguous) {
+    const value = total != null && present != null && total > 0 && present <= total
+      ? present / total * 100 : pct(r.LTpercantage ?? r.LTpercentage);
+    return {
+      pct: value === null ? "—" : `${value.toFixed(1)}%`, pctNum: value,
+      isShort: value !== null && value < 70, colorClass: getColorClass(value),
+      totalClasses: 0, totalPresent: 0, hasHeldClasses: true, includesPractical: false,
+    };
+  }
+  if (counts && counts.total > 0) {
+    const val = (counts.present / counts.total) * 100;
+    const result = {
+      pct: `${val.toFixed(1)}%`, pctNum: val, isShort: val < 70, colorClass: getColorClass(val),
+      totalClasses: counts.total, totalPresent: counts.present, hasHeldClasses: true,
+      includesPractical: counts.includesPractical,
+    };
+    if (!saved) return result;
+    const fresh = summary?.ambiguous
+      ? combinedAttendance(r)
+      : overviewFallbackAttendance(r, isLab, summary);
+    const mismatch = historyMatchesOverviewParsed(r, expected, overviewPairs, history, overallPair, isLab) === false;
+    if (fresh.pctNum === null && !hasExplicitOverviewPercentage(r, isLab) && total !== 0) {
+      return { ...result, countsMismatch: mismatch };
+    }
+    return {
+      ...result, pct: fresh.pct, pctNum: fresh.pctNum, isShort: fresh.isShort, colorClass: fresh.colorClass,
+      countsMismatch: mismatch || fresh.pct !== result.pct || (fresh.hasHeldClasses && fresh.totalClasses !== result.totalClasses),
+    };
+  }
+
+  return overviewFallbackAttendance(r, isLab, summary);
 }

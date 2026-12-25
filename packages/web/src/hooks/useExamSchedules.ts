@@ -49,11 +49,11 @@ export function useExamSchedules(session: Session, semester: string | null, even
     }
   }, [sources, read]);
 
-  const schedules = sources.map(source => {
+  const schedules = useMemo(() => sources.map(source => {
     const { data } = getCached<ExamRow[]>(source.key);
     const request = requests[source.key];
     return { ...source, data, error: request?.error, pending: request?.pending || (data === null && !request?.error) };
-  });
+  }), [sources, requests]);
   return {
     schedules,
     refreshing: schedules.some(s => s.pending),

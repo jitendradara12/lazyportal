@@ -48,7 +48,7 @@ export function ReconnectModal({
     stopSolving();
     hideKeyboard();
     setIsClosing(true);
-    closeTimer.current = setTimeout(onClose, prefersReducedMotion() ? 0 : 200);
+    closeTimer.current = setTimeout(onClose, prefersReducedMotion() ? 0 : 180);
   };
 
   useAppBack(true, handleClose, 200);

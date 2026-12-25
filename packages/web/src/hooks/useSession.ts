@@ -12,8 +12,12 @@ function restore(): Session | null {
 }
 
 export function useSession() {
-  const [session, setSession] = useState<Session | null>(restore);
-  const [status, setStatus] = useState<SessionStatus>(() => (restore() ? getSessionStatus() : "expired"));
+  const [initial] = useState(() => {
+    const loaded = restore();
+    return { session: loaded, status: (loaded ? getSessionStatus() : "expired") as SessionStatus };
+  });
+  const [session, setSession] = useState<Session | null>(initial.session);
+  const [status, setStatus] = useState<SessionStatus>(initial.status);
 
   const save = useCallback((s: Session) => {
     clearOfficialPortal();

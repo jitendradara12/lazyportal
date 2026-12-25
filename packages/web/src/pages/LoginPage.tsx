@@ -16,7 +16,7 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
   useEffect(() => {
     const onHash = () => {
       setCalendar(location.hash === "#calendar" ? "from-login" : null);
-      window.scrollTo(0, 0);
+      window.scrollTo({ top: 0, behavior: "instant" });
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -27,7 +27,7 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
     else {
       history.replaceState(null, "", location.pathname + location.search);
       setCalendar(null);
-      window.scrollTo(0, 0);
+      window.scrollTo({ top: 0, behavior: "instant" });
     }
   }
   useAppBack(!!calendar && Capacitor.isNativePlatform(), returnToLogin, 0);

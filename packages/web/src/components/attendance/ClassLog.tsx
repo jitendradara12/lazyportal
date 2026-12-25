@@ -3,20 +3,41 @@ import { parseIndianDateTime } from "../DataViews";
 import { cleanDateTime, parseClassLogs, type ClassRecord } from "../../lib/attendanceCalc";
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const INDIAN_DT_RE = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s+(\d{1,2}):(\d{2})\s*(AM|PM)?)?$/i;
 
-function formatClassDateTime(ms: number, dt?: string): string {
-  if (!dt) return "—";
-  if (!ms) return cleanDateTime(dt);
+function parseAndFormatClassDateTime(dt?: string): { ts: number; dateLabel: string } {
+  if (!dt) return { ts: 0, dateLabel: "—" };
+  const m = INDIAN_DT_RE.exec(dt);
+  if (m) {
+    const day = parseInt(m[1], 10);
+    const month = parseInt(m[2], 10);
+    const year = parseInt(m[3], 10);
+    let hours = 0;
+    let minutes = 0;
+    if (m[4]) {
+      hours = parseInt(m[4], 10);
+      minutes = parseInt(m[5], 10);
+      const ampm = m[6]?.toUpperCase();
+      if (ampm === "PM" && hours < 12) hours += 12;
+      if (ampm === "AM" && hours === 12) hours = 0;
+    }
+    const ts = new Date(year, month - 1, day, hours, minutes).getTime();
+    const ampmOut = hours >= 12 ? "PM" : "AM";
+    const h12 = hours % 12 || 12;
+    const minStr = minutes < 10 ? `0${minutes}` : String(minutes);
+    return { ts, dateLabel: `${day} ${MONTH_NAMES[month - 1] ?? month}, ${h12}:${minStr} ${ampmOut}` };
+  }
+  const ms = parseIndianDateTime(dt) ?? 0;
+  if (!ms) return { ts: 0, dateLabel: cleanDateTime(dt) };
   const d = new Date(ms);
   const day = d.getDate();
   const month = MONTH_NAMES[d.getMonth()];
   let hours = d.getHours();
   const minutes = d.getMinutes();
   const ampm = hours >= 12 ? "PM" : "AM";
-  hours = hours % 12;
-  if (hours === 0) hours = 12;
+  hours = hours % 12 || 12;
   const minStr = minutes < 10 ? `0${minutes}` : String(minutes);
-  return `${day} ${month}, ${hours}:${minStr} ${ampm}`;
+  return { ts: ms, dateLabel: `${day} ${month}, ${hours}:${minStr} ${ampm}` };
 }
 
 type IndexedClassRecord = ClassRecord & { index: number; dateLabel: string; counted: boolean };
@@ -32,7 +53,7 @@ export function buildCombinedClassLog(data: Record<string, unknown> | null | und
   if (!data) return { total: 0, attended: 0, absent: 0, allClasses: [] };
   let tot = 0;
   let att = 0;
-  const classes: { record: ClassRecord; ts: number }[] = [];
+  const classes: { record: ClassRecord; ts: number; dateLabel: string }[] = [];
 
   for (const [type, raw] of Object.entries(data)) {
     const stats = parseClassLogs(raw, type);
@@ -40,7 +61,8 @@ export function buildCombinedClassLog(data: Record<string, unknown> | null | und
     tot += stats.total;
     att += stats.attended;
     for (const c of stats.classes) {
-      classes.push({ record: c, ts: parseIndianDateTime(c.datetime) ?? 0 });
+      const parsed = parseAndFormatClassDateTime(c.datetime);
+      classes.push({ record: c, ts: parsed.ts, dateLabel: parsed.dateLabel });
     }
   }
 
@@ -50,8 +72,8 @@ export function buildCombinedClassLog(data: Record<string, unknown> | null | und
     total: tot,
     attended: att,
     absent: tot - att,
-    allClasses: classes.map(({ record, ts }, index) => ({
-      ...record, index, dateLabel: formatClassDateTime(ts, record.datetime),
+    allClasses: classes.map(({ record, dateLabel }, index) => ({
+      ...record, index, dateLabel,
       counted: record.type !== "P" || includesPractical,
     })),
   };
