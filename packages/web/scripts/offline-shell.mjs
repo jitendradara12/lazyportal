@@ -6,7 +6,7 @@ import { crc32 } from "node:zlib";
 // after a successful online report read, never to display saved marks.
 export function shellManifest(bundle, html) {
   const files = Object.values(bundle).filter(file =>
-    file.type === "chunk" ? file.name !== "pdf" : file.fileName.endsWith(".css")
+    file.type === "chunk" ? file.name !== "pdf" && file.name !== "pdfTextFast" : file.fileName.endsWith(".css")
   ).map(file => "/" + file.fileName).sort();
   const required = files.filter(path => html.includes(path));
   if (!required.some(path => path.endsWith(".js")) || !required.some(path => path.endsWith(".css"))) {
