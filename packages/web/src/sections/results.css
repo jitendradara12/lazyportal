@@ -146,7 +146,7 @@ button.score-header:focus-visible { outline: 2px solid var(--primary); outline-o
 
 /* ── Results › CGPA ─────────────────────────────────────────────── */
 .score-list { contain: layout style; }
-.cgpa-page { --font-paper: serif; }
+.cgpa-page { --font-paper: "Iowan Old Style", "Charter", "Source Serif 4", "Source Serif Pro", "Noto Serif", "DejaVu Serif", "Liberation Serif", Georgia, "Times New Roman", serif; }
 .results-toggle .segmented-pill { min-width: 76px; }
 
 .cgpa-hero { padding: 8px 4px 0; }
