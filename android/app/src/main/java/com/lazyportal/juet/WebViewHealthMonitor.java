@@ -178,10 +178,16 @@ final class WebViewHealthMonitor {
         return beginReplacement(nowMs);
     }
 
+    void beginOfflineFallback() {
+        awaitingCommit = false;
+        openingSaved = false;
+        retriedWithCleanCache = false;
+        state = LoadState.OFFLINE;
+    }
+
     PageStartAction onPageStarted(String url, String errorUrl, long nowMs) {
         if (isOfflineUrl(url, errorUrl)) {
-            state = LoadState.OFFLINE;
-            openingSaved = false;
+            beginOfflineFallback();
             return PageStartAction.CANCEL_FOR_OFFLINE;
         }
         return beginLoad(nowMs);
@@ -190,9 +196,7 @@ final class WebViewHealthMonitor {
     PageLoadAction onPageLoaded(String url, String errorUrl) {
         onPageCommitVisible();
         if (isOfflineUrl(url, errorUrl)) {
-            state = LoadState.OFFLINE;
-            openingSaved = false;
-            retriedWithCleanCache = false;
+            beginOfflineFallback();
             return PageLoadAction.CLEAR_FOR_OFFLINE;
         }
         if (state != LoadState.MOUNTED) {
@@ -234,7 +238,7 @@ final class WebViewHealthMonitor {
         state = LoadState.IDLE;
         if (!hasErrorUrl) return RecoveryAction.NONE;
         if (!openingSaved) return RecoveryAction.TRY_SAVED_LAUNCH;
-        state = LoadState.OFFLINE;
+        beginOfflineFallback();
         return RecoveryAction.LOAD_OFFLINE_FALLBACK;
     }
 
@@ -243,7 +247,7 @@ final class WebViewHealthMonitor {
             hasStartedOnce = true;
             return WarmStartDecision.of(WarmStartAction.NONE);
         }
-        if (!awaitingCommit && isOfflineUrl(url, errorUrl)) {
+        if (state == LoadState.OFFLINE || (!awaitingCommit && isOfflineUrl(url, errorUrl))) {
             state = LoadState.OFFLINE;
             return WarmStartDecision.of(WarmStartAction.NONE);
         }
@@ -259,6 +263,7 @@ final class WebViewHealthMonitor {
     }
 
     boolean onWarmReadinessEvaluated(String url, String errorUrl, String evalResult) {
+        if (awaitingCommit || state == LoadState.OFFLINE) return false;
         retriedWithCleanCache = false;
         return !confirmReady(url, errorUrl, evalResult);
     }

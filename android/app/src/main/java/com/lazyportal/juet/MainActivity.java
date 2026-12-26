@@ -2,6 +2,7 @@ package com.lazyportal.juet;
 
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
@@ -64,11 +65,6 @@ public class MainActivity extends BridgeActivity {
         screen.attach(this::handleManualRetry);
 
         webViewListener = new WebViewListener() {
-            @Override
-            public void onPageStarted(WebView view) {
-                handlePageStarted(view);
-            }
-
             @Override
             public void onPageCommitVisible(WebView view, String url) {
                 handlePageCommitVisible(view, url);
@@ -156,6 +152,13 @@ public class MainActivity extends BridgeActivity {
         }
 
         @Override
+        public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            super.onPageStarted(view, url, favicon);
+            // getUrl() can still describe the previous offline page during a retry.
+            handlePageStarted(view, url);
+        }
+
+        @Override
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
             if (destroyed) return;
             String fallback = savedLaunch.fallbackUrl(request, error.getErrorCode());
@@ -220,12 +223,11 @@ public class MainActivity extends BridgeActivity {
         reloadWithCleanCache(webView, getAppUrl());
     }
 
-    private void handlePageStarted(WebView view) {
+    private void handlePageStarted(WebView view, String url) {
         if (destroyed || view == null) {
             return;
         }
         cancelPendingChecks();
-        String url = view.getUrl();
         String errorUrl = getErrorUrl();
         WebViewHealthMonitor.PageStartAction action = healthMonitor.onPageStarted(
             url,
@@ -460,6 +462,7 @@ public class MainActivity extends BridgeActivity {
         restoreDefaultCacheMode(view);
         String errorUrl = getErrorUrl();
         if (errorUrl != null && !errorUrl.isEmpty()) {
+            healthMonitor.beginOfflineFallback();
             view.stopLoading();
             view.loadUrl(errorUrl);
         }

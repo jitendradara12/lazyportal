@@ -47,6 +47,8 @@ public class WebViewHealthMonitorTest {
         String url = APP_URL + path + "?retry=1#top";
         assertFalse(monitor.isOfflineUrl("https://other.example/" + path, ERROR_URL));
         assertFalse(monitor.isOfflineUrl(APP_URL + path + ".bak", ERROR_URL));
+        assertFalse(monitor.isOfflineUrl(APP_URL + "__saved__/index.html", ERROR_URL));
+        assertTrue(monitor.isOfflineUrl(APP_URL + path + "#top", ERROR_URL));
         assertEquals(WebViewHealthMonitor.PageLoadAction.CLEAR_FOR_OFFLINE,
             monitor.onPageLoaded(url, ERROR_URL));
         monitor.onEarlyMountConfirmed(url, ERROR_URL);
@@ -368,6 +370,7 @@ public class WebViewHealthMonitorTest {
             WebViewHealthMonitor.WarmStartAction.LOAD_APP_URL,
             monitor.onStart("about:blank", ERROR_URL, 2_000L).action
         );
+        assertFalse(monitor.canProbeMount());
         assertFalse(monitor.hasRetriedWithCleanCache());
 
         // In-flight load within stall window re-arms watchdog for remaining duration.
@@ -398,5 +401,33 @@ public class WebViewHealthMonitorTest {
         assertTrue(monitor.onWarmReadinessEvaluated(APP_URL, ERROR_URL, "false"));
         assertTrue(monitor.onWarmReadinessEvaluated(APP_URL, ERROR_URL, null));
         assertFalse(monitor.hasRetriedWithCleanCache());
+    }
+
+    @Test
+    public void offlineStartEndsReplacementBeforeResume() {
+        monitor.onStart(APP_URL, ERROR_URL, 0);
+        monitor.onManualRetry(1);
+        assertEquals(WebViewHealthMonitor.WarmStartAction.REARM_STALL_WATCHDOG,
+            monitor.onStart(ERROR_URL, ERROR_URL, 2).action);
+        assertFalse(monitor.onWarmReadinessEvaluated(APP_URL, ERROR_URL, "true"));
+        assertFalse(monitor.onWarmReadinessEvaluated(ERROR_URL, ERROR_URL, null));
+        assertFalse(monitor.canProbeMount());
+        monitor.onPageStarted(ERROR_URL, ERROR_URL, 3);
+        assertTrue(monitor.canProbeMount());
+        assertEquals(WebViewHealthMonitor.WarmStartAction.NONE, monitor.onStart(ERROR_URL, ERROR_URL, 4).action);
+        assertEquals(WebViewHealthMonitor.LoadState.OFFLINE, monitor.getState());
+    }
+
+    @Test
+    public void failedSavedLaunchRemainsOfflineEvenBeforeUrlChanges() {
+        monitor.onStart(APP_URL, ERROR_URL, 0);
+        for (String result : new String[] { "true", null }) {
+            assertTrue(monitor.startSavedLaunch(1));
+            assertEquals(WebViewHealthMonitor.RecoveryAction.LOAD_OFFLINE_FALLBACK,
+                monitor.onReadinessEvaluated(APP_URL, ERROR_URL, result));
+            assertTrue(monitor.canProbeMount());
+            assertEquals(WebViewHealthMonitor.WarmStartAction.NONE, monitor.onStart(APP_URL, ERROR_URL, 2).action);
+            assertFalse(monitor.onWarmReadinessEvaluated(APP_URL, ERROR_URL, "false"));
+        }
     }
 }
