@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +28,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -91,10 +96,10 @@ fun AttendanceScreen(
     var targetExpanded by remember { mutableStateOf(false) }
     var selectedSubject by remember { mutableStateOf<SubjectAttendance?>(null) }
 
-    val shortCount = remember(snapshot.subjects) { snapshot.subjects.count { it.isShort } }
-    val visibleSubjects = remember(snapshot.subjects, showShortOnly) {
-        if (showShortOnly) snapshot.subjects.filter { it.isShort } else snapshot.subjects
+    val shortSubjects = remember(snapshot.subjects, target) {
+        snapshot.subjects.filter { subject -> subject.pctNum?.let { it < target } == true }
     }
+    val visibleSubjects = if (showShortOnly) shortSubjects else snapshot.subjects
 
     val subtitle = remember(snapshot, refreshing) {
         when {
@@ -134,7 +139,7 @@ fun AttendanceScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     HeaderIconPill(
-                        label = if (dynamicColor) "Use Lazyportal palette" else "Use Material You colors",
+                        label = "Material You colors",
                         active = dynamicColor,
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -142,7 +147,7 @@ fun AttendanceScreen(
                         },
                     ) { tint -> PaletteGlyph(tint) }
                     HeaderIconPill(
-                        label = if (discreet) "Show attendance colors" else "Enable discreet mode",
+                        label = "Discreet mode",
                         active = discreet,
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -169,37 +174,34 @@ fun AttendanceScreen(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 item(key = "toolbar") {
-                    Column(modifier = Modifier.padding(bottom = 12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TargetSelectorPill(
-                                target = target,
-                                expanded = targetExpanded,
-                                onToggle = {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TargetSelectorPill(
+                            target = target,
+                            expanded = targetExpanded,
+                            onToggle = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                targetExpanded = !targetExpanded
+                            },
+                            onSelect = { chosen ->
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onTargetChange(chosen)
+                                targetExpanded = false
+                            },
+                        )
+                        if (shortSubjects.isNotEmpty() || showShortOnly) {
+                            FilterSegmentToggle(
+                                allCount = snapshot.subjects.size,
+                                shortCount = shortSubjects.size,
+                                shortOnly = showShortOnly,
+                                onChange = {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    targetExpanded = !targetExpanded
-                                },
-                                onSelect = { chosen ->
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onTargetChange(chosen)
-                                    targetExpanded = false
+                                    showShortOnly = it
                                 },
                             )
-                            Spacer(modifier = Modifier.weight(1f))
-                            if (shortCount > 0) {
-                                FilterSegmentToggle(
-                                    allCount = snapshot.subjects.size,
-                                    shortCount = shortCount,
-                                    shortOnly = showShortOnly,
-                                    onChange = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        showShortOnly = it
-                                    },
-                                )
-                            }
                         }
                     }
                 }
@@ -419,7 +421,7 @@ private fun TargetSelectorPill(
         tonalElevation = 2.dp,
     ) {
         Row(
-            modifier = Modifier.padding(4.dp),
+            modifier = Modifier.padding(4.dp).horizontalScroll(rememberScrollState()).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -431,7 +433,7 @@ private fun TargetSelectorPill(
                     modifier = Modifier
                         .height(36.dp)
                         .clip(CircleShape)
-                        .clickable(role = Role.RadioButton) { onSelect(option) },
+                        .selectable(selected = active, role = Role.RadioButton) { onSelect(option) },
                 ) {
                     Box(modifier = Modifier.padding(horizontal = 11.dp), contentAlignment = Alignment.Center) {
                         Text(
@@ -456,7 +458,7 @@ private fun FilterSegmentToggle(
     shortOnly: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         SegmentPill(
             text = "All $allCount",
             active = !shortOnly,
@@ -487,7 +489,7 @@ private fun SegmentPill(text: String, active: Boolean, isFirst: Boolean, onClick
         modifier = Modifier
             .height(40.dp)
             .clip(shape)
-            .clickable(role = Role.Tab, onClick = onClick),
+            .selectable(selected = active, role = Role.Tab, onClick = onClick),
     ) {
         Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
             Text(
@@ -635,8 +637,8 @@ private fun SubjectDetailSheetContent(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf(70, 75, 80, 85, 90).forEach { opt ->
+                    Row(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        AttendanceStore.TARGETS.forEach { opt ->
                             val active = opt == initialTarget
                             Surface(
                                 color = if (active) MaterialTheme.colorScheme.primary
@@ -646,7 +648,7 @@ private fun SubjectDetailSheetContent(
                                     .weight(1f)
                                     .height(34.dp)
                                     .clip(CircleShape)
-                                    .clickable(role = Role.RadioButton) {
+                                    .selectable(selected = active, role = Role.RadioButton) {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onTargetChange(opt)
                                     },
@@ -741,7 +743,7 @@ private fun SubjectDetailSheetContent(
 
         if (subject.classes.isNotEmpty()) {
             item(key = "history-head") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("ALL" to "All (${subject.classes.size})", "PRESENT" to "Present", "ABSENT" to "Absent")
                         .forEach { (id, label) ->
                             val active = activeFilter == id
@@ -755,7 +757,7 @@ private fun SubjectDetailSheetContent(
                                 modifier = Modifier
                                     .height(34.dp)
                                     .clip(CircleShape)
-                                    .clickable { activeFilter = id },
+                                    .selectable(selected = active, role = Role.Tab) { activeFilter = id },
                             ) {
                                 Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                                     Text(
@@ -802,7 +804,7 @@ private fun WhatIfStepperRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            StepperCircleButton(label = "−", enabled = canDecrease) { onChange(-1) }
+            StepperCircleButton("−", "Decrease $label", enabled = canDecrease) { onChange(-1) }
             Text(
                 text = if (value > 0) "+$value" else value.toString(),
                 fontSize = 15.sp,
@@ -812,20 +814,21 @@ private fun WhatIfStepperRow(
                 modifier = Modifier.width(34.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-            StepperCircleButton(label = "+", enabled = canIncrease) { onChange(1) }
+            StepperCircleButton("+", "Increase $label", enabled = canIncrease) { onChange(1) }
         }
     }
 }
 
 @Composable
-private fun StepperCircleButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun StepperCircleButton(label: String, description: String, enabled: Boolean, onClick: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (enabled) 1f else 0.45f),
         shape = CircleShape,
         modifier = Modifier
             .size(36.dp)
             .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
@@ -903,7 +906,7 @@ private fun HeaderIconPill(
         modifier = Modifier
             .size(40.dp)
             .clip(CircleShape)
-            .clickable(role = Role.Switch, onClick = onClick)
+            .toggleable(value = active, role = Role.Switch) { onClick() }
             .semantics { contentDescription = label },
     ) {
         Box(contentAlignment = Alignment.Center) {
