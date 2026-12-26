@@ -51,6 +51,7 @@ test("mismatched recovery CORS permission fails safely without navigating", asyn
 // origin, with no Vite proxy or external portal connectivity.
 for (const platform of ["browser", "Android", "legacy Android"]) test(`${platform} production shell uses the supported offline policy`, async ({ page, context, browserName }) => {
   test.skip(browserName !== "chromium", "Playwright service worker inspection requires Chromium");
+  test.slow(); // Includes a minified production build before the browser checks.
   const { build, preview } = await import("vite");
   const { mkdtemp, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
@@ -221,6 +222,7 @@ test("a failed background tab download leaves attendance open and preserves relo
 
 test("APK fallback works without a worker and a reload returns to the hosted build", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "Android WebView fallback");
+  test.slow(); // Builds the packaged shell with the APK base path.
   const { build } = await import("vite");
   const { mkdtemp, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
