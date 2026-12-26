@@ -4,6 +4,26 @@ Targets `minSdk 24 / compileSdk 36 / targetSdk 36` (Node 22+, JDK 21, Android SD
 
 The app module supports Kotlin and Java targeting JVM 21. Run `npm run cap:sync` before native builds, then `./gradlew testDebugUnitTest assembleDebug` from `android/`.
 
+## Native attendance preview
+
+After `npm run cap:sync`, run these commands from `android/` with a device or emulator connected.
+
+```sh
+./gradlew :app:installDebug
+adb shell am start -W -n com.lazyportal.juet/.nativeui.AttendancePreviewActivity
+```
+
+The debug-only activity opens the Compose screen with five sample subjects. The normal launcher still opens Capacitor. The preview ignores intent data, leaves saved attendance and widget preferences alone, and simulates a half-second refresh offline. Target and color choices survive rotation. Close the activity with Back and reopen it to reset them.
+
+Check the **Preview data** label, switch between All and Short, then open Operating Systems. Attending one more class should change 25/38 to 26/39. Reset should restore 65.8%. To run the interaction tests alone, use
+
+```sh
+./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.lazyportal.juet.nativeui.AttendancePreviewTest
+```
+
+The preview measures rendering and interaction with local data. Its launch time excludes authentication, network reads and WebView startup.
+
 ## Routing & Compatibility
 
 | Target | Base URL | Mechanism |
