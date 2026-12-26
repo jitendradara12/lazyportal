@@ -1,6 +1,12 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { createBackHandlers } from "./backHandlers";
 
+export interface WidgetAttendance {
+  subjects: { name: string; present: number; total: number; pct: number }[];
+  target: number;
+  discreet: boolean;
+}
+
 const nativeInteractions = registerPlugin<{
   addListener(event: "back", callback: () => void): Promise<PluginListenerHandle>;
   removeAllListeners(): Promise<void>;
@@ -8,6 +14,8 @@ const nativeInteractions = registerPlugin<{
   defaultBack(): Promise<void>;
   haptic(): Promise<void>;
   hideKeyboard(): Promise<void>;
+  syncWidgetAttendance(options: WidgetAttendance): Promise<void>;
+  clearWidgetAttendance(): Promise<void>;
   screenMounted(): Promise<void>;
   getAppVersion(): Promise<{ version: string; offlineShell?: boolean }>;
 }>("NativeInteractions");
@@ -99,4 +107,13 @@ export function selectionHaptic() {
 export function hideKeyboard() {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   if (available()) void nativeInteractions.hideKeyboard().catch(() => {});
+}
+
+// Older APKs reject unknown methods. Never make attendance or logout wait on a widget.
+export function syncWidgetAttendance(snapshot: WidgetAttendance) {
+  if (available()) void nativeInteractions.syncWidgetAttendance(snapshot).catch(() => {});
+}
+
+export function clearWidgetAttendance() {
+  if (available()) void nativeInteractions.clearWidgetAttendance().catch(() => {});
 }

@@ -4,6 +4,14 @@ Targets `minSdk 24 / compileSdk 36 / targetSdk 36` (Node 22+, JDK 21, Android SD
 
 The app module supports Kotlin and Java targeting JVM 21. Run `npm run cap:sync` before native builds, then `./gradlew testDebugUnitTest assembleDebug` from `android/`.
 
+## Attendance home-screen widget
+
+Add the JUET Portal widget from the Android launcher, then open Attendance in the app. The widget shows the number of subjects below your default target and the two lowest percentages. Class margins appear when exact counts are available. Tap the widget to open the app.
+
+The widget updates when the app loads attendance or you change the target or discreet mode. It makes no background portal requests. The launcher can show the last saved summary while the app is closed. Discreet mode replaces all subject details with a prompt to open the app. Logging out or switching institutes clears the previous summary.
+
+Android stores only the displayed fields in private preferences. The bridge accepts up to 40 subjects and an integer target from 1 through 99. Older APKs can continue using the hosted app without widget support. The release widget uses Android RemoteViews and has no Compose dependency at runtime.
+
 ## Native attendance preview
 
 After `npm run cap:sync`, run these commands from `android/` with a device or emulator connected.

@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from "react";
+import { clearWidgetAttendance } from "../lib/nativeInteractions";
 import { savedCredentials, store } from "../lib/portal";
 
 export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -18,6 +19,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
           <button onClick={() => location.reload()}>Reload</button>{" "}
           <button
             onClick={() => {
+              clearWidgetAttendance();
               store.clear();
               savedCredentials.clear();
               location.reload();

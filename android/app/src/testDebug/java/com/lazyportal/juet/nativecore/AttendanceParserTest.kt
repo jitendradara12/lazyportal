@@ -1,6 +1,5 @@
 package com.lazyportal.juet.nativecore
 
-import com.lazyportal.juet.widget.WidgetSummary
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -89,26 +88,9 @@ class AttendanceParserTest {
     }
 
     @Test
-    fun roundTripsSnapshotJsonAndBuildsWidgetSummary() {
+    fun roundTripsSnapshotJson() {
         val original = AttendanceStore.sampleSnapshot(nowMillis = 1_766_760_000_000L)
         val restored = AttendanceParser.snapshotFromJson(AttendanceParser.snapshotToJson(original))
         assertEquals(original, restored)
-
-        val emptySummary = WidgetSummary.build(null, target = 70)
-        assertEquals("Sign in", emptySummary.badgeText)
-        assertEquals("Open JUET Portal", emptySummary.rows[0].name)
-        assertEquals("", emptySummary.rows[0].pct)
-
-        val sampleSummary = WidgetSummary.build(original, target = 70)
-        assertEquals("Sign in", sampleSummary.badgeText)
-        assertEquals(1, sampleSummary.rows.size)
-
-        val live = original.copy(isSample = false)
-        val summary = WidgetSummary.build(live, target = 70)
-        assertEquals("2 short", summary.badgeText)
-        assertEquals("Operating Systems", summary.rows[0].name)
-        assertEquals("Need 6 classes", summary.rows[0].meta)
-        assertEquals("65.8%", summary.rows[0].pct)
-        assertEquals("Compiler Design", summary.rows[1].name)
     }
 }

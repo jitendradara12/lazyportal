@@ -2,6 +2,7 @@ import { memo, useId, useCallback, useState, useEffect, useMemo } from "react";
 import type { Session } from "../types";
 import { computeBunkMargin, isSubjectDetailComplete, rowSubId, subjectName, type AttRow } from "../lib/attendanceCalc";
 import { useAttendanceTargets } from "../hooks/useAttendanceTargets";
+import { useWidgetAttendance } from "../hooks/attendance/useWidgetAttendance";
 import { useAttendance } from "../hooks/attendance/useAttendance";
 import { useSubjectHistoryPending, type SubjectState } from "../hooks/attendance/useSubjectSnapshots";
 import { SectionError, ListSkeleton, formatLastSync } from "../components/DataViews";
@@ -14,9 +15,11 @@ import { TargetFab } from "../components/TargetFab";
 
 export function AttendancePage({
   session,
+  discreet = false,
   isExpired,
 }: {
   session: Session;
+  discreet?: boolean;
   isExpired?: boolean;
   isRecovering?: boolean;
 }) {
@@ -26,6 +29,8 @@ export function AttendancePage({
     rows, initial, loading, sem, subjectStates, detailAvailable,
     syncState, syncingHistory, isSyncing, lastSync, notice, error, retry, handleRefresh, throttled,
   } = useAttendance(session, Boolean(isExpired), shell.isRecovering);
+  useWidgetAttendance(session, subjectStates, defaultTarget, discreet,
+    Boolean(initial && !isSyncing && !isExpired && !shell.isRecovering));
   // A tap during dismissal starts a new sheet, even for the same subject.
   const [selection, setSelection] = useState<{ row: SubjectState["row"]; key: number } | null>(null);
   const selectSubject = useCallback((row: SubjectState["row"]) => {

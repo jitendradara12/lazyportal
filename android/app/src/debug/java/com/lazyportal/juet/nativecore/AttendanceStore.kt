@@ -1,13 +1,9 @@
 package com.lazyportal.juet.nativecore
 
 import android.content.Context
-import com.lazyportal.juet.widget.AttendanceWidgetProvider
 import org.json.JSONObject
 
-/**
- * Private on-device snapshot & preference store for the native Compose attendance screen
- * and home-screen widget. Covered by android:allowBackup="false" in AndroidManifest.xml.
- */
+/** Local preferences and fixtures for the debug Compose screen. */
 object AttendanceStore {
     private const val PREFS_NAME = "lazyportal_native_attendance"
     private const val KEY_SNAPSHOT = "snapshot_json"
@@ -27,7 +23,6 @@ object AttendanceStore {
         prefs(context).edit()
             .putString(KEY_SNAPSHOT, AttendanceParser.snapshotToJson(snapshot).toString())
             .apply()
-        AttendanceWidgetProvider.refreshAll(context)
     }
 
     fun loadTarget(context: Context): Int {
@@ -38,7 +33,6 @@ object AttendanceStore {
     fun saveTarget(context: Context, target: Int) {
         val safe = if (target in TARGETS) target else 70
         prefs(context).edit().putInt(KEY_TARGET, safe).apply()
-        AttendanceWidgetProvider.refreshAll(context)
     }
 
     fun loadDiscreet(context: Context): Boolean = prefs(context).getBoolean(KEY_DISCREET, false)
@@ -47,7 +41,7 @@ object AttendanceStore {
         prefs(context).edit().putBoolean(KEY_DISCREET, discreet).apply()
     }
 
-    /** Offline sample dataset so the standalone Compose preview & unconfigured widget render immediately. */
+    /** Offline sample dataset so the standalone Compose preview renders immediately. */
     fun sampleSnapshot(nowMillis: Long = System.currentTimeMillis()): AttendanceSnapshot = AttendanceSnapshot(
         semester = Semester(registrationId = "sample", registrationCode = "2026ODDSEM", styNumber = "5"),
         updatedAtMillis = nowMillis,

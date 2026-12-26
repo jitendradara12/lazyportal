@@ -2,12 +2,13 @@ import { test, expect } from "@playwright/test";
 import { computeSubjectRowChecksum } from "../../src/lib/portalSchedule.ts";
 import { mockPortal, SESSION, waitForLogin } from "./helpers.js";
 
-async function mockNative(page) {
-  await page.addInitScript(() => {
-    window.__native = { enabled: false, haptics: 0, hides: 0, mounts: [] };
+async function mockNative(page, widget = false) {
+  await page.addInitScript(widget => {
+    window.__native = { enabled: false, haptics: 0, hides: 0, mounts: [], widget: [] };
     window.androidBridge = {};
     window.Capacitor = {
       PluginHeaders: [{ name: "NativeInteractions", methods: [
+        ...(widget ? ["syncWidgetAttendance", "clearWidgetAttendance"].map(name => ({ name, rtype: "promise" })) : []),
         { name: "addListener", rtype: "callback" },
         ...["removeAllListeners", "removeListener", "setBackEnabled", "defaultBack", "haptic", "hideKeyboard", "screenMounted"].map((name) => ({ name, rtype: "promise" })),
       ] }],
@@ -16,6 +17,8 @@ async function mockNative(page) {
         return "test-listener";
       },
       async nativePromise(_plugin, method, options) {
+        if (method === "syncWidgetAttendance") window.__native.widget.push(options);
+        if (method === "clearWidgetAttendance") window.__native.widget.push(null);
         if (method === "setBackEnabled") window.__native.enabled = options.enabled;
         if (method === "haptic") window.__native.haptics++;
         if (method === "hideKeyboard") window.__native.hides++;
@@ -25,12 +28,12 @@ async function mockNative(page) {
         });
       },
     };
-  });
+  }, widget);
 }
 
-async function dashboard(page) {
+async function dashboard(page, { widget = false, session = SESSION } = {}) {
   await mockPortal(page);
-  await mockNative(page);
+  await mockNative(page, widget);
   const row = { subjectid: "subject1", subjectcode: "TEST SUBJECT(CS101)", Psubjectcomponentid: "p1", Ppercentage: 100 };
   await page.addInitScript(({ session, row, checksum }) => {
     localStorage.setItem("juet.portal.session.v1", JSON.stringify(session));
@@ -45,10 +48,68 @@ async function dashboard(page) {
     cache("exams.events", [{ exameventid: "event1" }], ["sem1"]);
     cache("exams.rows", [{ subjectdesc: "TEST EXAM (CS101)", datetime: "01/12/2099", datetimefrom: "09:00 AM", datetimeupto: "12:00 PM" }], ["sem1", "event1"]);
     cache("att.subject", { P: { student_attdsummarylist: [{ datetime: "1/10/2026 09:00 AM", present: "Y" }] } }, ["sem1", "subject1"], { checksum });
-  }, { session: SESSION, row, checksum: computeSubjectRowChecksum(row) });
+  }, { session, row, checksum: computeSubjectRowChecksum(row) });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Attendance", exact: true })).toBeVisible();
 }
+
+test("widget receives the committed summary, follows saved preferences and clears on logout", async ({ page }) => {
+  await dashboard(page, { widget: true });
+  const latest = () => page.evaluate(() => window.__native.widget.at(-1));
+  const subjects = [{ name: "Test Subject", pct: 100, present: 1, total: 1 }];
+  await expect.poll(latest).toEqual({ subjects, target: 70, discreet: false });
+  await page.getByRole("navigation", { name: "Main" }).getByText("More").click();
+  await page.getByRole("button", { name: "Edit target choices" }).click();
+  await page.getByRole("textbox", { name: "Target choice 1" }).fill("67");
+  await page.getByRole("button", { name: "Save target choices" }).click();
+  await expect.poll(latest).toEqual({ subjects, target: 67, discreet: false });
+  const discreet = page.getByRole("switch", { name: "Discreet mode" });
+  await discreet.click();
+  await expect.poll(latest).toEqual({ subjects: [], target: 67, discreet: true });
+  await discreet.click();
+  await expect.poll(latest).toEqual({ subjects, target: 67, discreet: false });
+  await page.getByRole("button", { name: "Logout", exact: true }).click();
+  await waitForLogin(page);
+  expect(await latest()).toBeNull();
+});
+
+test("changing institute clears the previous widget before publishing new subjects", async ({ page }) => {
+  const institutelist = [{ value: SESSION.instituteid, label: "First" }, { value: "second", label: "Second" }];
+  await dashboard(page, { widget: true, session: { ...SESSION, institutelist } });
+  await expect.poll(() => page.evaluate(() => window.__native.widget.at(-1)?.subjects.length)).toBe(1);
+  await page.getByRole("navigation", { name: "Main" }).getByText("More").click();
+  await page.evaluate(() => { window.__native.widget = []; });
+  await page.getByRole("combobox", { name: "Select institute" }).selectOption("second");
+  await expect.poll(() => page.evaluate(() => window.__native.widget[0])).toBeNull();
+  expect(await page.evaluate(() => window.__native.widget.some(data => data?.subjects.length))).toBe(false);
+});
+
+test("signed-out startup clears any widget left by an interrupted logout", async ({ page }) => {
+  await mockPortal(page);
+  await mockNative(page, true);
+  await page.goto("/");
+  await waitForLogin(page);
+  await expect.poll(() => page.evaluate(() => window.__native.widget.at(-1))).toBeNull();
+});
+
+test("demo attendance stays out of the widget", async ({ page }) => {
+  await dashboard(page, { widget: true, session: { ...SESSION, token: "demo-token" } });
+  await expect(page.getByRole("button", { name: /Test Subject, .*attendance/i })).toBeVisible();
+  await page.getByRole("navigation", { name: "Main" }).getByText("More").click();
+  await page.getByRole("switch", { name: "Discreet mode" }).click();
+  expect(await page.evaluate(() => window.__native.widget)).toEqual([null]);
+});
+
+test("an older APK without widget methods can display attendance and log out", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await dashboard(page);
+  await expect(page.getByRole("button", { name: /Test Subject, .*attendance/i })).toBeVisible();
+  await page.getByRole("navigation", { name: "Main" }).getByText("More").click();
+  await page.getByRole("button", { name: "Logout", exact: true }).click();
+  await waitForLogin(page);
+  expect(errors).toEqual([]);
+});
 
 test("native mount waits for the login chunk and skips the boot spinner", async ({ page }) => {
   await mockPortal(page);

@@ -10,6 +10,8 @@ import androidx.webkit.WebViewFeature;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
+import com.lazyportal.juet.widget.WidgetStore;
+import org.json.JSONArray;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -35,6 +37,38 @@ public class NativeInteractionsPluginTest {
         @Override protected void notifyListeners(String event, JSObject data) {
             assertEquals("back", event);
             backs++;
+        }
+    }
+
+    @Test
+    public void widgetSyncRedactsThenClearsAndIgnoresLateCalls() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                activity.getBridge().getWebView().stopLoading();
+                TestPlugin plugin = new TestPlugin(activity);
+                JSObject row = new JSObject().put("name", "Networks").put("pct", 75)
+                    .put("present", 30).put("total", 40);
+                JSObject data = new JSObject().put("target", 77).put("discreet", false)
+                    .put("subjects", new JSONArray().put(row));
+                try {
+                    plugin.clearWidgetAttendance(new Call(new JSObject()));
+                    assertEquals("Sign in", WidgetStore.read(activity).getBadgeText());
+                    Call sync = new Call(data);
+                    plugin.syncWidgetAttendance(sync);
+                    assertTrue(sync.resolved);
+                    assertEquals("1 short", WidgetStore.read(activity).getBadgeText());
+                    assertEquals("Networks", WidgetStore.read(activity).getRows().get(0).getName());
+                    plugin.syncWidgetAttendance(new Call(data.put("discreet", true)));
+                    assertEquals("Discreet", WidgetStore.read(activity).getBadgeText());
+                    assertFalse(WidgetStore.read(activity).toString().contains("Networks"));
+                    plugin.clearWidgetAttendance(new Call(new JSObject()));
+                    plugin.handleOnDestroy();
+                    plugin.syncWidgetAttendance(new Call(data.put("discreet", false)));
+                    assertEquals("Sign in", WidgetStore.read(activity).getBadgeText());
+                } finally {
+                    WidgetStore.clear(activity);
+                }
+            });
         }
     }
 
