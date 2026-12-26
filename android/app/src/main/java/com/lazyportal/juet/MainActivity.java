@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public class MainActivity extends BridgeActivity {
     private static final AtomicLong lastRendererRecoveryMs = new AtomicLong(0L);
 
-    private final WebViewHealthMonitor healthMonitor = new WebViewHealthMonitor();
+    private WebViewHealthMonitor healthMonitor;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private WebViewListener webViewListener;
     private LaunchScreen screen;
@@ -60,6 +60,7 @@ public class MainActivity extends BridgeActivity {
 
         applyWebViewTheme();
 
+        healthMonitor = new WebViewHealthMonitor(getAppUrl());
         screen.attach(this::handleManualRetry);
 
         webViewListener = new WebViewListener() {
@@ -96,7 +97,7 @@ public class MainActivity extends BridgeActivity {
         // the user on an empty screen.
         WebView initialWebView = getActiveWebView();
         String initialUrl = initialWebView != null ? initialWebView.getUrl() : null;
-        if (WebViewHealthMonitor.isOfflineUrl(initialUrl, getErrorUrl())) {
+        if (healthMonitor.isOfflineUrl(initialUrl, getErrorUrl())) {
             healthMonitor.onPageLoaded(initialUrl, getErrorUrl());
             markAppReadyForReveal();
         } else {
@@ -245,8 +246,11 @@ public class MainActivity extends BridgeActivity {
         if (destroyed || view == null) {
             return;
         }
+        healthMonitor.onPageCommitVisible();
         String effectiveUrl = url != null && !url.isEmpty() ? url : view.getUrl();
-        if (WebViewHealthMonitor.isOfflineUrl(effectiveUrl, getErrorUrl())) {
+        if (healthMonitor.isOfflineUrl(effectiveUrl, getErrorUrl())) {
+            cancelPendingChecks();
+            healthMonitor.onPageLoaded(effectiveUrl, getErrorUrl());
             restoreDefaultCacheMode(view);
             markAppReadyForReveal();
             return;
@@ -328,6 +332,7 @@ public class MainActivity extends BridgeActivity {
             case NONE:
                 break;
             case LOAD_APP_URL:
+                cancelPendingChecks();
                 screen.show("Connecting…");
                 armStallWatchdog(WebViewHealthMonitor.STALL_TIMEOUT_MS);
                 String appUrl = getAppUrl();
@@ -343,6 +348,7 @@ public class MainActivity extends BridgeActivity {
                         return;
                     }
                     if (healthMonitor.onWarmReadinessEvaluated(current.getUrl(), getErrorUrl(), result)) {
+                        cancelPendingChecks();
                         screen.show("Reconnecting…");
                         healthMonitor.onManualRetry(SystemClock.uptimeMillis());
                         armStallWatchdog(WebViewHealthMonitor.STALL_TIMEOUT_MS);
@@ -357,13 +363,16 @@ public class MainActivity extends BridgeActivity {
 
     // The bridge message is a hint. Check the current document before disarming recovery.
     void onScreenMounted() {
-        if (!isInactive() && screen.waitingForReveal()) mountPoller.start();
+        if (!isInactive() && healthMonitor.canProbeMount() && screen.waitingForReveal()) mountPoller.start();
     }
 
     private void probeMount(java.util.function.Consumer<Boolean> result) {
         WebView view = getActiveWebView();
-        if (view == null || !screen.waitingForReveal()) return;
-        if (WebViewHealthMonitor.isOfflineUrl(view.getUrl(), getErrorUrl())) {
+        if (view == null || !healthMonitor.canProbeMount() || !screen.waitingForReveal()) {
+            mountPoller.cancel();
+            return;
+        }
+        if (healthMonitor.isOfflineUrl(view.getUrl(), getErrorUrl())) {
             result.accept(true);
             return;
         }
@@ -393,7 +402,12 @@ public class MainActivity extends BridgeActivity {
         }
         String url = webView.getUrl();
         String errorUrl = getErrorUrl();
-        if (WebViewHealthMonitor.isOfflineUrl(url, errorUrl)) {
+        if (!healthMonitor.canProbeMount()) {
+            // The replacement itself stalled. Do not evaluate the previous document.
+            applyRecoveryAction(webView, healthMonitor.onReadinessEvaluated(url, errorUrl, null));
+            return;
+        }
+        if (healthMonitor.isOfflineUrl(url, errorUrl)) {
             healthMonitor.onPageLoaded(url, errorUrl);
             markAppReadyForReveal();
             return;
@@ -415,6 +429,8 @@ public class MainActivity extends BridgeActivity {
                 markAppReadyForReveal();
                 break;
             case RETRY_WITH_CLEAN_CACHE:
+                cancelPendingChecks();
+                healthMonitor.beginReplacement(SystemClock.uptimeMillis());
                 screen.retrying();
                 armStallWatchdog(WebViewHealthMonitor.STALL_TIMEOUT_MS);
                 reloadWithCleanCache(view, getAppUrl());

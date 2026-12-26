@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 
 /** The signed APK is a last resort. Normal launches always request the hosted app. */
 final class SavedLaunch {
-    private static final String BASE = "/__saved__/";
+    static final String BASE = "/__saved__/";
     private static final Pattern ASSET = Pattern.compile("assets/[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*\\.(js|css|mjs)");
     private final Bridge bridge;
     private final String appUrl;
