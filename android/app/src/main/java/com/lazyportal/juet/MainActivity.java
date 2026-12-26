@@ -29,7 +29,6 @@ import java.net.InetAddress;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class MainActivity extends BridgeActivity {
-    private static final long[] EARLY_MOUNT_POLL_DELAYS_MS = { 0L, 120L, 300L, 600L, 1_000L };
     private static final AtomicLong lastRendererRecoveryMs = new AtomicLong(0L);
 
     private final WebViewHealthMonitor healthMonitor = new WebViewHealthMonitor();
@@ -40,8 +39,9 @@ public class MainActivity extends BridgeActivity {
     private final Runnable stallCheck = this::runReadinessCheckAndRecover;
     private final Runnable postLoadCheck = this::runReadinessCheckAndRecover;
     private ReadinessProbe activeProbe;
-    private Runnable activeEarlyPoll;
-    private int earlyPollGeneration;
+    private final MountPoller mountPoller = new MountPoller(
+        mainHandler::postDelayed, mainHandler::removeCallbacks, this::probeMount, this::confirmMount
+    );
     private boolean bypassCacheForCurrentLoad;
     private boolean rendererDead;
     private boolean destroyed;
@@ -108,7 +108,7 @@ public class MainActivity extends BridgeActivity {
             if (initialWebView != null
                 && initialWebView.getProgress() == 100
                 && !WebViewHealthMonitor.isBlankUrl(initialUrl)) {
-                startEarlyMountPolls(0);
+                mountPoller.start();
             }
         }
     }
@@ -252,7 +252,7 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         if (screen.waitingForReveal()) {
-            startEarlyMountPolls(0);
+            mountPoller.start();
         }
     }
 
@@ -271,7 +271,7 @@ public class MainActivity extends BridgeActivity {
         }
         if (action == WebViewHealthMonitor.PageLoadAction.SCHEDULE_POST_LOAD_CHECK) {
             if (screen.waitingForReveal()) {
-                startEarlyMountPolls(0);
+                mountPoller.start();
             }
             mainHandler.postDelayed(postLoadCheck, WebViewHealthMonitor.POST_LOAD_GRACE_MS);
         }
@@ -355,46 +355,30 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private void startEarlyMountPolls(int index) {
-        cancelEarlyPolls();
-        if (destroyed || !screen.waitingForReveal() || index >= EARLY_MOUNT_POLL_DELAYS_MS.length) {
+    // The bridge message is a hint. Check the current document before disarming recovery.
+    void onScreenMounted() {
+        if (!isInactive() && screen.waitingForReveal()) mountPoller.start();
+    }
+
+    private void probeMount(java.util.function.Consumer<Boolean> result) {
+        WebView view = getActiveWebView();
+        if (view == null || !screen.waitingForReveal()) return;
+        if (WebViewHealthMonitor.isOfflineUrl(view.getUrl(), getErrorUrl())) {
+            result.accept(true);
             return;
         }
-        final int pollGen = earlyPollGeneration;
-        activeEarlyPoll = () -> {
-            activeEarlyPoll = null;
-            if (isInactive() || pollGen != earlyPollGeneration || !screen.waitingForReveal()) {
-                return;
-            }
-            WebView webView = getActiveWebView();
-            if (webView == null) {
-                return;
-            }
-            String url = webView.getUrl();
-            String errorUrl = getErrorUrl();
-            if (WebViewHealthMonitor.isOfflineUrl(url, errorUrl)) {
-                restoreDefaultCacheMode(webView);
-                healthMonitor.onEarlyMountConfirmed(url, errorUrl);
-                markAppReadyForReveal();
-                return;
-            }
-            webView.evaluateJavascript(WebViewHealthMonitor.READINESS_CHECK_JS, value -> {
-                if (isInactive() || pollGen != earlyPollGeneration) {
-                    return;
-                }
-                if (WebViewHealthMonitor.isMountedResult(value)) {
-                    WebView current = getActiveWebView();
-                    String currentUrl = current != null ? current.getUrl() : url;
-                    restoreDefaultCacheMode(current != null ? current : webView);
-                    healthMonitor.onEarlyMountConfirmed(currentUrl, getErrorUrl());
-                    cancelPendingChecks();
-                    markAppReadyForReveal();
-                } else {
-                    startEarlyMountPolls(index + 1);
-                }
-            });
-        };
-        mainHandler.postDelayed(activeEarlyPoll, EARLY_MOUNT_POLL_DELAYS_MS[index]);
+        view.evaluateJavascript(WebViewHealthMonitor.READINESS_CHECK_JS, value -> {
+            if (view == getActiveWebView()) result.accept(WebViewHealthMonitor.isMountedResult(value));
+        });
+    }
+
+    private void confirmMount() {
+        WebView view = getActiveWebView();
+        if (view == null || !screen.waitingForReveal()) return;
+        restoreDefaultCacheMode(view);
+        healthMonitor.onEarlyMountConfirmed(view.getUrl(), getErrorUrl());
+        cancelPendingChecks();
+        markAppReadyForReveal();
     }
 
     private void armStallWatchdog(long delayMs) {
@@ -519,23 +503,15 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void markAppReadyForReveal() {
-        cancelEarlyPolls();
+        mountPoller.cancel();
         screen.reveal();
     }
 
     private void cancelPendingChecks() {
-        cancelEarlyPolls();
+        mountPoller.cancel();
         mainHandler.removeCallbacks(stallCheck);
         mainHandler.removeCallbacks(postLoadCheck);
         cancelProbe();
-    }
-
-    private void cancelEarlyPolls() {
-        earlyPollGeneration++;
-        if (activeEarlyPoll != null) {
-            mainHandler.removeCallbacks(activeEarlyPoll);
-            activeEarlyPoll = null;
-        }
     }
 
     private boolean isInactive() {

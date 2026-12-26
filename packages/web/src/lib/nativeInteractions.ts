@@ -8,6 +8,7 @@ const nativeInteractions = registerPlugin<{
   defaultBack(): Promise<void>;
   haptic(): Promise<void>;
   hideKeyboard(): Promise<void>;
+  screenMounted(): Promise<void>;
   getAppVersion(): Promise<{ version: string; offlineShell?: boolean }>;
 }>("NativeInteractions");
 
@@ -75,6 +76,14 @@ export function initializeNativeInteractions() {
     await nativeInteractions.setBackEnabled({ enabled: appBack.enabled });
   })().catch(() => { listening = false; initialization = undefined; });
   return initialization;
+}
+
+let mountReported = false;
+export function reportScreenMounted() {
+  if (mountReported || !available()) return;
+  mountReported = true;
+  // Older APKs only have the WebView readiness probe.
+  void nativeInteractions.screenMounted().catch(() => {});
 }
 
 let lastHaptic = -Infinity;

@@ -1,7 +1,7 @@
 import { preferenceKey, themePreference } from "./lib/storageKeys.ts";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useLayoutEffect } from "react";
 import { Capacitor } from "@capacitor/core";
 import { Analytics } from "@vercel/analytics/react";
 import { useSession } from "./hooks/useSession";
@@ -10,7 +10,7 @@ import { LoginPage } from "./lazy";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { InstallBanner } from "./components/InstallBanner";
 import "./styles.css";
-import { getNativeAppInfo, initializeNativeInteractions, hideKeyboard } from "./lib/nativeInteractions";
+import { getNativeAppInfo, initializeNativeInteractions, hideKeyboard, reportScreenMounted } from "./lib/nativeInteractions";
 import { useKeyboardViewport } from "./hooks/useKeyboardViewport";
 import { applyThemePreference } from "./hooks/useThemePreference";
 
@@ -18,6 +18,12 @@ import { applyThemePreference } from "./hooks/useThemePreference";
 // shared links on the hosted URL, including when connectivity returns.
 const packaged = import.meta.env.BASE_URL === "/__saved__/";
 if (packaged) history.replaceState(history.state, "", "/" + location.search + location.hash);
+
+// Only the resolved Suspense tree commits this effect, never the boot spinner.
+function ScreenMounted() {
+  useLayoutEffect(reportScreenMounted, []);
+  return null;
+}
 
 function App() {
   const { session, isExpired, isRecovering, save, logout } = useSession();
@@ -53,6 +59,7 @@ function App() {
         />
       )}
       <InstallBanner />
+      <ScreenMounted />
     </Suspense>
   );
 }

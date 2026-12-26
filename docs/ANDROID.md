@@ -2,6 +2,8 @@
 
 Targets `minSdk 24 / compileSdk 36 / targetSdk 36` (Node 22+, JDK 21, Android SDK API 36).
 
+The app module supports Kotlin and Java targeting JVM 21. Run `npm run cap:sync` before native builds, then `./gradlew testDebugUnitTest assembleDebug` from `android/`.
+
 ## Routing & Compatibility
 
 | Target | Base URL | Mechanism |
@@ -18,6 +20,8 @@ Targets `minSdk 24 / compileSdk 36 / targetSdk 36` (Node 22+, JDK 21, Android SD
 ## Offline and slow launches
 
 Android starts at the hosted URL. Deploy UI and calculation changes there as usual. On WebViews with document-start scripts, the service worker can also install a web build after an online visit. A normal launch gives the network 200 ms before trying that installed build. An explicit reload waits for the network. Data Saver skips optional files, so unopened tabs may need a connection on this path.
+
+React signals `NativeInteractions.screenMounted()` once the first screen commits. The signal carries no account data. Android immediately checks the active document before revealing it. The spinner lives outside the React root, so a stalled sign-in download still triggers recovery. Older APKs ignore the signal. The Kotlin `MountPoller` keeps polling for older web builds and drops pending callbacks on navigation or stop.
 
 Android tries the build bundled by `npm run cap:sync` when the hosted entry page fails to connect, returns HTTP 5xx, or stalls for eight seconds without mounting. A completed page that fails to mount gets one clean-cache retry first. If the bundled build also fails to mount, Android shows the retry page. It uses the same HTTPS origin under `/__saved__/` so the app can read its existing session and account-scoped records even without a service worker. The worker ignores that path. The APK serves only entry documents and build scripts and styles. API calls, other origins and certificate failures stay on their existing paths. Without a saved session the retry screen appears.
 

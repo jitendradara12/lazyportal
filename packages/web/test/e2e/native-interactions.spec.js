@@ -4,12 +4,12 @@ import { mockPortal, SESSION, waitForLogin } from "./helpers.js";
 
 async function mockNative(page) {
   await page.addInitScript(() => {
-    window.__native = { enabled: false, haptics: 0, hides: 0 };
+    window.__native = { enabled: false, haptics: 0, hides: 0, mounts: [] };
     window.androidBridge = {};
     window.Capacitor = {
       PluginHeaders: [{ name: "NativeInteractions", methods: [
         { name: "addListener", rtype: "callback" },
-        ...["removeAllListeners", "removeListener", "setBackEnabled", "defaultBack", "haptic", "hideKeyboard"].map((name) => ({ name, rtype: "promise" })),
+        ...["removeAllListeners", "removeListener", "setBackEnabled", "defaultBack", "haptic", "hideKeyboard", "screenMounted"].map((name) => ({ name, rtype: "promise" })),
       ] }],
       nativeCallback(_plugin, method, _options, callback) {
         if (method === "addListener") window.__native.back = callback;
@@ -19,6 +19,10 @@ async function mockNative(page) {
         if (method === "setBackEnabled") window.__native.enabled = options.enabled;
         if (method === "haptic") window.__native.haptics++;
         if (method === "hideKeyboard") window.__native.hides++;
+        if (method === "screenMounted") window.__native.mounts.push({
+          heading: document.querySelector("#root h1")?.textContent,
+          fields: Object.keys(options ?? {}),
+        });
       },
     };
   });
@@ -45,6 +49,33 @@ async function dashboard(page) {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Attendance", exact: true })).toBeVisible();
 }
+
+test("native mount waits for the login chunk and skips the boot spinner", async ({ page }) => {
+  await mockPortal(page);
+  await mockNative(page);
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route("**/pages/LoginPage.tsx*", async route => {
+    await pending;
+    await route.continue();
+  });
+  try {
+    await page.goto("/", { waitUntil: "commit" });
+    await expect(page.locator(".boot-fallback")).toBeVisible();
+    expect(await page.evaluate(() => window.__native.mounts)).toEqual([]);
+  } finally {
+    release();
+  }
+  await waitForLogin(page);
+  expect(await page.evaluate(() => window.__native.mounts)).toEqual([{ heading: "Sign in", fields: [] }]);
+});
+
+test("native mount reports the signed-in screen only once across tab switches", async ({ page }) => {
+  await dashboard(page);
+  await page.getByRole("navigation", { name: "Main" }).getByText("More").click();
+  await expect(page.getByRole("heading", { name: "More", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => window.__native.mounts)).toEqual([{ heading: "Attendance", fields: [] }]);
+});
 
 const back = async (page) => {
   await expect.poll(() => page.evaluate(() => window.__native.enabled)).toBe(true);

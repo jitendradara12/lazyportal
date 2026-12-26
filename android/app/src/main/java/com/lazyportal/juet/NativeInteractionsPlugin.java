@@ -59,6 +59,16 @@ public class NativeInteractionsPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void screenMounted(PluginCall call) {
+        if (!destroyed && getActivity() instanceof MainActivity activity) {
+            activity.runOnUiThread(() -> {
+                if (!destroyed) activity.onScreenMounted();
+            });
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
     public void getAppVersion(PluginCall call) {
         Activity activity = getActivity();
         if (destroyed || activity == null) {
