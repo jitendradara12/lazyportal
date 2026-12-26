@@ -74,10 +74,6 @@ function MarksPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactN
             <SemesterPicker semesters={semesters} value={semId} onChange={setSemId} disabled={loading && !pending} format={formatSemester} />
           )}
         </div>
-        <AlertsPromptBanner />
-        {pending && <p className="muted page-note" role="status">
-          {saved?.rows?.length ? "Latest marks shown with saved scores. Checking full report…" : "Latest marks only. Loading earlier exams…"}
-        </p>}
         {loading && rawRows.length === 0 && <ListSkeleton rows={4} label="Loading…" />}
         {courses.length > 0 && (
           <ScoreGroup
@@ -100,6 +96,10 @@ function MarksPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactN
         {saved && rawRows.length === 0 && !error && !loading && (
           <p className="muted page-note">No marks records found for {semLabel || "this semester"}. They show up here once faculty upload them.</p>
         )}
+        <AlertsPromptBanner />
+        {pending && <p className="muted page-note" role="status">
+          {saved?.rows?.length ? "Latest marks shown with saved scores. Checking full report…" : "Latest marks only. Loading earlier exams…"}
+        </p>}
         {error && <SectionError label="Marks" error={error} retry={retry} />}
       </div>
     </div>

@@ -151,6 +151,10 @@ button.score-header:focus-visible { outline: 2px solid var(--primary); outline-o
 
 .cgpa-hero { padding: 8px 4px 0; }
 .cgpa-hero p { margin: 0; }
+.cgpa-placeholder { animation: skeletonPulse 1.5s var(--motion-standard) infinite; }
+.cgpa-placeholder .m3-skeleton-bar { width: 112px; }
+.cgpa-placeholder .m3-skeleton-bar + span { width: 148px; height: 46px; margin-top: 12px; border-radius: var(--r-sm); }
+.cgpa-placeholder .gpa-plot { background: var(--surfaceContainerLow); border-radius: var(--r-md); }
 .cgpa-hero, .cgpa-empty { min-height: 104px; }
 .cgpa-actions { float: right; display: flex; align-items: center; gap: 4px; }
 .cgpa-actions button {

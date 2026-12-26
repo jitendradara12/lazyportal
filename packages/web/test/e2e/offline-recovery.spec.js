@@ -64,6 +64,23 @@ for (const platform of ["browser", "Android", "legacy Android"]) test(`${platfor
     });
     const origin = "http://127.0.0.1:" + server.httpServer.address().port;
     await context.route("**/api/**", route => route.fulfill({ json: { response: { semlist: [] } } }));
+    if (platform === "browser") {
+      // Block React so these links can only come from the production head.
+      // Only signed-out visits need a separate screen chunk.
+      const probe = await context.newPage();
+      await probe.route("**/assets/**", route => route.abort());
+      await probe.goto(origin);
+      const preloads = probe.locator('head link[rel="modulepreload"]');
+      const login = preloads.and(probe.locator('[href*="/assets/LoginPage-"]'));
+      const dashboard = preloads.and(probe.locator('[href*="/assets/DashboardPage-"]'));
+      await expect(login).toHaveCount(1);
+      await expect(dashboard).toHaveCount(0);
+      await probe.evaluate(() => localStorage.setItem("juet.portal.session.v1", "session"));
+      await probe.reload();
+      await expect(login).toHaveCount(0);
+      await expect(dashboard).toHaveCount(0);
+      await probe.close();
+    }
     if (platform !== "browser") {
       await context.route("https://api.github.com/**", route => route.abort());
       await context.addInitScript(offlineShell => {
@@ -149,6 +166,26 @@ for (const platform of ["browser", "Android", "legacy Android"]) test(`${platfor
     await server?.close();
     await rm(outDir, { recursive: true, force: true });
   }
+});
+
+test("the WebView readiness probe stays false until sign-in has mounted", async ({ page }) => {
+  const { mockPortal } = await import("./helpers.js");
+  await mockPortal(page);
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route("**/pages/LoginPage.tsx*", async route => {
+    await pending;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  try {
+    await expect(page.locator(".boot-fallback")).toBeVisible();
+    expect(await page.locator("#root").evaluate(root => root.childElementCount)).toBe(0);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.locator(".boot-fallback")).toHaveCount(0);
 });
 
 test("a failed background tab download leaves attendance open and preserves reload recovery for an actual tap", async ({ page }) => {

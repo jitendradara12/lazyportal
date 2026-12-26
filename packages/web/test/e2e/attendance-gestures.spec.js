@@ -138,3 +138,20 @@ test("pulls and calculator edits do not read back the saved class history", asyn
   await expect(dialog.getByRole("button", { name: "All (28)" })).toBeVisible();
   expect(await page.evaluate(() => window.historyReads)).toBe(0);
 });
+
+test("Escape releases pointer capture during a drag", async ({ page }) => {
+  const handle = page.locator(".att-sheet-handle");
+  const box = await handle.boundingBox();
+  await handle.evaluate(el => el.addEventListener("lostpointercapture", () => {
+    document.body.dataset.released = "true";
+  }, { once: true }));
+  await page.mouse.move(box.x + 30, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 30, box.y + 80);
+  await expect(page.getByRole("dialog")).toHaveAttribute("data-dragging", "");
+  await page.keyboard.press("Escape");
+  await page.mouse.move(box.x + 30, box.y + 90);
+  await expect(page.locator("body")).toHaveAttribute("data-released", "true");
+  await page.mouse.up();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});

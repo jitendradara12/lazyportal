@@ -1,4 +1,5 @@
 import { preferenceKey, themePreference } from "./lib/storageKeys.ts";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Suspense, useEffect } from "react";
 import { Capacitor } from "@capacitor/core";
@@ -27,17 +28,16 @@ function App() {
   }, [session]);
   if (packaged && !session) return null;
   return (
-    <>
+    // The WebView reveals the app as soon as #root has a child. Keep
+    // loading feedback outside that readiness signal until a screen mounts.
+    <Suspense fallback={createPortal(
+      <div className="boot-fallback" role="status" aria-label="Loading">
+        <div className="boot-spinner" aria-hidden="true" />
+      </div>,
+      document.body,
+    )}>
       {!session ? (
-        <Suspense
-          fallback={
-            <div className="boot-fallback" role="status" aria-label="Loading">
-              <div className="boot-spinner" aria-hidden="true" />
-            </div>
-          }
-        >
-          <LoginPage onDone={save} />
-        </Suspense>
+        <LoginPage onDone={save} />
       ) : (
         <DashboardPage
           session={session}
@@ -53,7 +53,7 @@ function App() {
         />
       )}
       <InstallBanner />
-    </>
+    </Suspense>
   );
 }
 

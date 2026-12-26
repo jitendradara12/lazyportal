@@ -1,4 +1,4 @@
-import { memo, useCallback, useState, useEffect, useMemo } from "react";
+import { memo, useId, useCallback, useState, useEffect, useMemo } from "react";
 import type { Session } from "../types";
 import { computeBunkMargin, isSubjectDetailComplete, rowSubId, subjectName, type AttRow } from "../lib/attendanceCalc";
 import { useAttendanceTargets } from "../hooks/useAttendanceTargets";
@@ -76,7 +76,7 @@ export function AttendancePage({
     <div className="page att-page">
       <TopBar
         title="Attendance"
-        subtitle={status}
+        subtitle={status ?? <span />}
         busy={isSyncing}
         onRefresh={() => void handleRefresh()}
         refreshLabel="Refresh attendance"
@@ -91,6 +91,9 @@ export function AttendancePage({
 
       <div className="page-body">
         <AppUpdatePromptBanner />
+        {loading && rows.length === 0 && (
+          <div className="att-loading-target" aria-hidden="true" />
+        )}
         {rows.length > 0 && (
           <div className="page-toolbar">
             <TargetFab targets={targets} target={defaultTarget} setTarget={setDefaultTarget} />
@@ -109,7 +112,7 @@ export function AttendancePage({
 
         {/* Subject List Items */}
         <section className="att-list" aria-label="Subject list">
-          {loading && filteredRows.length === 0 && (
+          {loading && rows.length === 0 && (
             <ListSkeleton rows={5} label="Loading attendance records…" />
           )}
 
@@ -172,6 +175,7 @@ const SubjectRow = memo(function SubjectRow({ subject, queued, target, isSyncing
   isSyncing: boolean;
   onSelect: (row: SubjectState["row"]) => void;
 }) {
+  const detailsId = useId();
   const historyPending = useSubjectHistoryPending(subject, queued);
   const { row, attendance: attInfo } = subject;
   const { name, badge } = subjectName(row.subjectcode);
@@ -181,12 +185,19 @@ const SubjectRow = memo(function SubjectRow({ subject, queued, target, isSyncing
     <button
       type="button"
       className={`att-subject-row ${attInfo.isShort ? "is-short-row" : ""}`}
-      onClick={() => onSelect(row)}
+      onClick={event => {
+        // Safari does not focus a tapped button. Remember the correct return
+        // target even when another subject sheet is finishing its exit.
+        event.currentTarget.focus?.({ preventScroll: true });
+        onSelect(row);
+      }}
       aria-label={`${name}, ${attInfo.pct} attendance`}
+      aria-describedby={detailsId}
+      aria-haspopup="dialog"
     >
       <div className="att-subject-info">
         <span className="att-subject-name">{name}</span>
-        <span className="att-subject-supporting">
+        <span className="att-subject-supporting" id={detailsId}>
           {attInfo.totalClasses > 0 ? (
             <>
               <span>{`${subject.saved ? "Saved " : ""}${attInfo.totalPresent}/${attInfo.totalClasses} classes`}</span>

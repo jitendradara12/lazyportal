@@ -3,10 +3,11 @@ import type { RefObject } from "react";
 import type { Captcha } from "../types";
 
 export function CaptchaFields({
-  id, captcha, text, loading, solving, autoSolved, busy, attempt,
+  id, captcha, text, loading, solving, autoSolved, busy, attempt, reconnect,
   inputRef, onChange, onRefresh, onManual,
 }: {
   id: string;
+  reconnect: boolean;
   captcha: Captcha | null;
   text: string;
   loading: boolean;
@@ -23,7 +24,7 @@ export function CaptchaFields({
     <div className="auth-challenge">
       <div className="auth-captcha-group">
         <div className="auth-captcha-media-card">
-          <label htmlFor={id} className="auth-field-label">Captcha</label>
+          <label htmlFor={id} className={reconnect ? "auth-field-label" : "sr-only"}>Captcha</label>
           <div className="auth-captcha-media-row">
             {captcha ? (
               <img src={captcha.imageDataUrl} alt="Captcha image" className="auth-captcha-img" />
@@ -59,7 +60,7 @@ export function CaptchaFields({
             enterKeyHint="done"
             value={text}
             onChange={(e) => onChange(e.target.value.replace(/\s/g, "").toLowerCase().slice(0, 5))}
-            placeholder="Enter the 5 characters"
+            placeholder={reconnect ? "Enter the 5 characters" : "Captcha"}
             aria-describedby={`${id}-status`}
             className="auth-input"
           />

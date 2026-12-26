@@ -7,9 +7,13 @@ import { CalendarPage } from "../sections";
 import { session } from "@juet/core";
 import { savedCredentials } from "../lib/portal";
 import type { Session } from "../types";
-import { SignInError, SignInFields, SignInSubmit, useSignInForm } from "../components/SignInForm";
+import { SignInFields, SignInSubmit, useSignInForm } from "../components/SignInForm";
 
-export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
+interface LoginProps {
+  onDone: (s: Session) => void;
+}
+
+export function LoginPage(props: LoginProps) {
   const [calendar, setCalendar] = useState<"direct" | "from-login" | null>(
     () => location.hash === "#calendar" ? "direct" : null,
   );
@@ -38,10 +42,10 @@ export function LoginPage({ onDone }: { onDone: (s: Session) => void }) {
       <CalendarPage />
     </main>
   );
-  return <SignIn onDone={onDone} />;
+  return <SignIn {...props} />;
 }
 
-function SignIn({ onDone }: { onDone: (s: Session) => void }) {
+function SignIn({ onDone }: LoginProps) {
   const [username, setUsername] = useState(() => {
     try {
       return localStorage.getItem(lastUserKey) ?? "";
@@ -120,8 +124,6 @@ function SignIn({ onDone }: { onDone: (s: Session) => void }) {
             </div>
           )}
 
-          <SignInError error={form.error} />
-
           {/* Role Selector: Segmented Pill Toggle */}
           <div className="auth-field-group">
             <div className="segmented-pill-toggle" role="radiogroup" aria-label="User role">
@@ -131,6 +133,14 @@ function SignIn({ onDone }: { onDone: (s: Session) => void }) {
                   type="button"
                   role="radio"
                   aria-checked={usertype === role}
+                  tabIndex={usertype === role ? 0 : -1}
+                  onKeyDown={event => {
+                    if (!["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"].includes(event.key)) return;
+                    event.preventDefault();
+                    const target = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('[aria-checked="false"]');
+                    target?.focus();
+                    target?.click();
+                  }}
                   className={`segmented-pill ${usertype === role ? "active" : ""}`}
                   disabled={form.busy}
                   onClick={() => {
@@ -239,7 +249,7 @@ function LoginFaq() {
                 <div key={question} className={`m3-card ${open ? "open" : ""}`}>
                   <h2 className="m3-card-header">
                     <button type="button" className="m3-list-item m3-card-toggle-btn auth-faq-question"
-                      aria-expanded={open} aria-controls={id} onClick={() => setActive(open ? null : index)}>
+                      tabIndex={expanded ? 0 : -1} aria-expanded={open} aria-controls={id} onClick={() => setActive(open ? null : index)}>
                       {question}
                       <span className={`m3-trailing-chevron ${open ? "open" : ""}`} aria-hidden="true">
                         <ChevronRight />

@@ -12,6 +12,7 @@ import { portalTlsOptions } from "../../shared/portal-tls.js";
 // Same-origin via proxy => no preflight, no ACAO check.
 export default defineConfig({
   plugins: [react(), offlinePage(), preloadLogin(), offlineShell()],
+  build: { minify: "terser" },
   server: {
     port: 5173,
     proxy: {

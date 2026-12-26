@@ -1,80 +1,178 @@
-// Cold/warm load benchmark against `vite preview` (build first).
-//   npm --workspace @juet/web run build
-//   npm --workspace @juet/web exec vite preview -- --port 4173 &
-//   CHROME=/path/to/chrome node packages/web/scripts/bench-load.mjs [runs]
-// Mocked portal, 4x CPU throttle, ~Fast 4G. Reports medians per scenario.
+// Run after a production build. DIST may point to a saved build for comparison.
 import { chromium } from "@playwright/test";
+import { images } from "../test/fixtures/captcha.js";
+import { preview } from "vite";
+import { fileURLToPath } from "node:url";
 
-const BASE = process.env.BASE ?? "http://127.0.0.1:4173";
-const RUNS = Number(process.argv[2] ?? 5);
+const RUNS = Number(process.argv.slice(2).find(arg => arg !== "--check") ?? 5);
 const SESSION = { token: "t", username: "bench", name: "Bench", instituteid: "i" };
 const png = "iVBORw0KGgoAAAANSUhEUgAAATYAAAA8CAIAAABjMgEsAAAAyElEQVR4nO3TMQEAMAyAsPo33TrYO45EAQ+zQNj8DgBeLAppFoU0i0KaRSHNopBmUUizKKRZFNIsCmkWhTSLQppFIc2ikGZRSLMopFkU0iwKaRaFNItCmkUhzaKQZlFIsyikWRTSLAppFoU0i0KaRSHNopBmUUizKKRZFNIsCmkWhTSLQppFIc2ikGZRSLMopFkU0iwKaRaFNItCmkUhzaKQZlFIsyikWRTSLAppFoU0i0KaRSHNopBmUUizKKRZFNIsCmkWhbQDlfEqwDC7A+kAAAAASUVORK5CYII=";
 
 const rows = Array.from({ length: 8 }, (_, i) => ({
   subjectcode: `S${i}`, subjectid: String(i), individualsubjectcode: `CS${i}`,
-  Lsubjectcomponentid: `l${i}`, Lpercentage: 70 + i * 3, LTpercentage: 70 + i * 3,
+  Lsubjectcomponentid: `l${i}`, Lpercentage: 63 + i * 4, LTpercentage: 63 + i * 4,
 }));
 
-function mock(url) {
+function mock(url, auto) {
   const ok = (response) => ({ status: { responseStatus: "Success" }, response });
   if (url.includes("getstudentInforegistrationforattendence")) {
     return ok({ headerlist: [{ stynumber: "1" }], semlist: [{ registrationid: "1", registrationcode: "26E" }] });
   }
   if (url.includes("getstudentattendancedetail")) return ok({ studentattendancelist: rows });
-  if (url.includes("captcha")) return ok({ captcha: { hidden: "x", image: png } });
+  if (url.includes("captcha")) return ok({ captcha: { hidden: "x", image: auto ? images[0] : png } });
   return ok({});
 }
 
-const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+if (!Number.isSafeInteger(RUNS) || RUNS < 1) throw new Error("Expected a positive run count");
 
-async function once(browser, scenario, warm) {
-  const context = warm?.context ?? await browser.newContext({ viewport: { width: 412, height: 915 }, serviceWorkers: "block" });
-  const page = await context.newPage();
-  await page.route("**/api/**", (r) => r.fulfill({ json: mock(r.request().url()) }));
-  await page.route("**/_vercel/**", (r) => r.fulfill({ status: 204 }));
-  await page.route("https://va.vercel-scripts.com/**", (r) => r.fulfill({ contentType: "application/javascript", body: "" }));
-  if (scenario === "dashboard" && !warm) {
-    await page.addInitScript((s) => { if (!localStorage.getItem("juet.portal.session.v1")) localStorage.setItem("juet.portal.session.v1", JSON.stringify(s)); }, SESSION);
-  }
-  // Time of first render of the target heading, observed in-page so polling cost is not measured.
-  await page.addInitScript((target) => {
-    const t = target.toLowerCase();
-    const check = () => [...document.querySelectorAll("h1,h2")].some((h) => h.textContent.trim().toLowerCase().startsWith(t));
-    const mo = new MutationObserver(() => { if (window.__ready === undefined && check()) { window.__ready = performance.now(); mo.disconnect(); } });
-    mo.observe(document, { childList: true, subtree: true });
-  }, scenario === "dashboard" ? "Attendance" : "Sign in");
-  const cdp = await context.newCDPSession(page);
-  await cdp.send("Network.enable");
-  if (!warm) await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
-  await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 150, downloadThroughput: (1.6 * 1024 * 1024) / 8, uploadThroughput: (750 * 1024) / 8 });
-  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
-  let bytes = 0, jsBytes = 0, requests = 0;
-  cdp.on("Network.loadingFinished", (e) => { bytes += e.encodedDataLength; requests++; });
-  const types = new Map();
-  cdp.on("Network.responseReceived", (e) => types.set(e.requestId, e.type));
-  cdp.on("Network.loadingFinished", (e) => { if (types.get(e.requestId) === "Script") jsBytes += e.encodedDataLength; });
-  await page.goto(BASE + "/", { waitUntil: "commit" });
-  const marker = scenario === "dashboard"
-    ? page.getByRole("heading", { name: "Attendance", exact: true })
-    : page.getByRole("heading", { name: "Sign in", exact: true });
-  await marker.waitFor({ timeout: 60_000 });
-  const m = await page.evaluate(async () => {
-    const ready = window.__ready ?? -1;
-    await new Promise((r) => setTimeout(r, 1500));
-    const nav = performance.getEntriesByType("navigation")[0];
-    const fcp = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? 0;
-    return { fcp, ready, load: nav.loadEventEnd, dcl: nav.domContentLoadedEventEnd };
+// Playwright routing disables HTTP caching. Mock inside Vite instead, with
+// production cache headers and no dev proxy or access to the live portal.
+const server = await preview({
+  configFile: false, root: fileURLToPath(new URL("../", import.meta.url)),
+  build: { outDir: process.env.DIST ?? "dist" },
+  preview: { host: "127.0.0.1", port: 0, open: false },
+  plugins: [{
+    name: "benchmark-fixtures",
+    configurePreviewServer({ middlewares }) {
+      middlewares.use((req, res, next) => {
+        if (req.url.startsWith("/api/")) {
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          const body = JSON.stringify(mock(req.url, req.headers.cookie === "fixture=auto"));
+          const timer = setTimeout(() => res.end(body), req.url.includes("attend") ? 300 : 0);
+          res.on("close", () => clearTimeout(timer));
+        } else if (req.url.startsWith("/_vercel/")) {
+          res.writeHead(204).end();
+        } else {
+          res.setHeader("Cache-Control", req.url.startsWith("/assets/") ? "public,max-age=31536000,immutable" : "no-cache");
+          next();
+        }
+      });
+    },
+  }],
+});
+
+function observe(scenario) {
+  const dashboard = scenario === "attendance";
+  const content = dashboard ? ".att-subject-row" : scenario === "login" ? "#auth-password" : "#auth-captcha-input:enabled";
+  const metrics = window.bench = { cls: 0, lcp: 0, event: 0 };
+  const watch = (type, record, options = {}) => {
+    new PerformanceObserver(list => list.getEntries().forEach(record)).observe({ type, buffered: true, ...options });
+  };
+  let first = 0, last = 0, score = 0;
+  watch("layout-shift", e => {
+    if (e.hadRecentInput) return;
+    if (!score || e.startTime - last >= 1000 || e.startTime - first >= 5000) {
+      first = e.startTime;
+      score = 0;
+    }
+    last = e.startTime;
+    score += e.value;
+    metrics.cls = Math.max(metrics.cls, score);
   });
-  await page.close();
-  if (!warm) await context.close();
-  return { ...m, bytes, jsBytes, requests };
+  watch("largest-contentful-paint", e => metrics.lcp = e.startTime);
+  watch("event", e => {
+    if (e.interactionId) metrics.event = Math.max(metrics.event, e.duration);
+  }, { durationThreshold: 16 });
+  const observer = new MutationObserver(() => {
+    if (!metrics.screen && document.querySelector(dashboard ? ".att-page" : "#auth-password")) {
+      metrics.screen = performance.now();
+    }
+    if (document.querySelector(content)) {
+      metrics.content = performance.now();
+      observer.disconnect();
+    }
+  });
+  observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ["--no-sandbox"] });
-for (const scenario of ["login", "dashboard"]) {
-  const runs = [];
-  for (let i = 0; i < RUNS; i++) runs.push(await once(browser, scenario));
-  const pick = (k) => Math.round(median(runs.map((r) => r[k])));
-  console.log(`${scenario.padEnd(10)} FCP ${pick("fcp")}ms  ready ${pick("ready")}ms  DCL ${pick("dcl")}ms  load ${pick("load")}ms  transferred ${(pick("bytes") / 1024).toFixed(0)}KB (JS ${(pick("jsBytes") / 1024).toFixed(0)}KB, ${pick("requests")} reqs)`);
+async function measure(browser, scenario) {
+  const dashboard = scenario === "attendance";
+  const context = await browser.newContext({
+    viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, serviceWorkers: "block",
+  });
+  const origin = server.resolvedUrls.local[0];
+  if (scenario === "login") await context.addCookies([{ url: origin, name: "fixture", value: "auto" }]);
+  if (dashboard) await context.addInitScript(session => {
+    localStorage.setItem("juet.portal.session.v1", JSON.stringify(session));
+  }, SESSION);
+  await context.addInitScript(observe, scenario);
+  const results = [];
+  for (const cache of ["cold", "warm"]) {
+    const page = await context.newPage();
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Network.enable");
+    await cdp.send("Network.setBlockedURLs", { urls: ["https://*"] });
+    await cdp.send("Network.emulateNetworkConditions", {
+      offline: false, latency: 150, downloadThroughput: 1.6 * 1024 * 1024 / 8, uploadThroughput: 750 * 1024 / 8,
+    });
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+    await page.goto(origin);
+    await page.waitForFunction(() => window.bench.content, null, { timeout: 15000 });
+    if (dashboard && cache === "cold" && !await page.evaluate(() => JSON.parse(localStorage.getItem("juet.cache.att.initial:bench:i"))?.data?.rows?.length)) {
+      throw new Error("Missing cached attendance from cold visit");
+    }
+    await page.waitForTimeout(1500);
+    if (scenario === "login" && await page.locator("#auth-captcha-input, .auth-retry").count()) {
+      throw new Error("Automatic captcha unexpectedly fell back to manual entry");
+    }
+    const metrics = await page.evaluate(() => {
+      const resources = performance.getEntriesByType("resource").filter(r => r.name.startsWith(location.origin + "/assets/"));
+      return {
+        ...window.bench, fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime,
+        assetKiB: resources.reduce((n, r) => n + r.transferSize, 0) / 1024,
+      };
+    });
+    if (!metrics.lcp || !metrics.fcp) throw new Error("Missing paint samples");
+    if (scenario === "login") {
+      // Check that our fixture really was solved. Type only after sampling
+      // because the first interaction ends LCP observation.
+      await page.locator("#auth-username").fill("bench");
+      await page.locator("#auth-password").fill("fixture");
+      await page.locator(".auth-submit-btn:enabled").waitFor({ timeout: 5000 });
+    }
+    if (dashboard && cache === "warm") {
+      const nav = page.getByRole("navigation", { name: "Main" });
+      for (const name of ["More", "Attendance", "More"]) {
+        await nav.getByRole("button", { name }).tap();
+        await page.locator(name === "More" ? ".profile" : ".att-subject-row").first().waitFor();
+      }
+      await page.waitForTimeout(300);
+      metrics.event = await page.evaluate(() => window.bench.event);
+      metrics.sessionCls = await page.evaluate(() => window.bench.cls);
+    } else delete metrics.event;
+    results.push({ scenario: scenario + " " + cache, ...metrics });
+    await page.close();
+  }
+  await context.close();
+  return results;
 }
-await browser.close();
+
+let browser;
+try {
+  browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+  const samples = [];
+  for (let i = 0; i < RUNS; i++) {
+    for (const scenario of ["login", "manual", "attendance"]) samples.push(...await measure(browser, scenario));
+  }
+  for (const scenario of new Set(samples.map(r => r.scenario))) {
+    const runs = samples.filter(r => r.scenario === scenario);
+    const result = { scenario };
+    for (const key of Object.keys(runs[0]).filter(k => k !== "scenario")) {
+      const values = runs.map(r => r[key]).sort((a, b) => a - b);
+      result[key] = +((values[Math.floor(RUNS / 2)] + values[Math.floor((RUNS - 1) / 2)]) / 2).toFixed(key.toLowerCase().endsWith("cls") ? 4 : 1);
+    }
+    console.log(JSON.stringify(result));
+    // Keep variable runner timings informational. Guard layout and bytes instead.
+    if (process.argv.includes("--check")) {
+      const maxCLS = scenario.startsWith("manual") ? 0.05 : 0.02;
+      const maxKiB = scenario.endsWith("warm") ? 5 : scenario.startsWith("attendance") ? 171 : 119;
+      if (result.cls > maxCLS || result.assetKiB > maxKiB) {
+        console.error(`${scenario} exceeds budget (CLS ${maxCLS}, assets ${maxKiB} KiB)`);
+        process.exitCode = 1;
+      }
+    }
+  }
+} finally {
+  await browser?.close();
+  await server.close();
+}

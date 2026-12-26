@@ -25,7 +25,23 @@ const HOME = "attendance";
 // Hidden tabs stay mounted; memo keeps them from re-rendering on every tab switch or badge update.
 const HomePage = memo(AttendancePage);
 const MorePage = memo(LazyMorePage);
-const TabLoading = <ListSkeleton rows={4} label="Loading…" />;
+function TabLoading({ title, calendar = false }: { title: string; calendar?: boolean }) {
+  return (
+    <div className={calendar ? "page academic-calendar-page" : "page"}>
+      <header className="app-bar">
+        <div className="app-bar-titles">
+          <div className="app-bar-title" aria-hidden="true">{title}</div>
+          {calendar && <div className="app-bar-sub" />}
+        </div>
+        {calendar && <div className="calendar-loading-actions" aria-hidden="true" />}
+      </header>
+      <div className="page-body">
+        <ListSkeleton rows={4} label={`Loading ${title}…`} />
+      </div>
+    </div>
+  );
+}
+
 const tabs = TABS.filter((t) => t.enabled !== false);
 const ids = new Set([HOME, ...tabs.map((t) => t.id), "more"]);
 const tabFromHash = () => {
@@ -163,11 +179,11 @@ export function DashboardPage({
               <HomePage session={session} isExpired={isExpired} isRecovering={isRecovering} />
             </TabActive.Provider>
           </div>
-          {tabs.map(({ id, Component }) =>
+          {tabs.map(({ id, label, Component }) =>
             visited.has(id) ? (
               <div key={`${id}:${String(session.instituteid ?? "")}`} className="tab-panel" hidden={tab !== id}>
                 <TabActive.Provider value={tab === id}>
-                  <Suspense fallback={TabLoading}>
+                  <Suspense fallback={<TabLoading title={id === "calendar" ? "Academic calendar" : label} calendar={id === "calendar"} />}>
                     <Component session={session} onLogout={onLogout} />
                   </Suspense>
                 </TabActive.Provider>
@@ -177,7 +193,7 @@ export function DashboardPage({
           {visited.has("more") && (
             <div className="tab-panel" hidden={tab !== "more"}>
               <TabActive.Provider value={tab === "more"}>
-                <Suspense fallback={TabLoading}>
+                <Suspense fallback={<TabLoading title="More" />}>
                   <MorePage
                     session={session}
                     onLogout={onLogout}

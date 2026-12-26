@@ -74,6 +74,16 @@ export function TargetFab({ targets, target, setTarget }: {
               type="button"
               role="radio"
               aria-checked={target === t}
+              tabIndex={target === t ? 0 : -1}
+              onKeyDown={(event) => {
+                if (closing || !["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"].includes(event.key)) return;
+                event.preventDefault();
+                clearTimeout(closeDelay.current);
+                const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
+                const next = (targets.indexOf(t) + step + targets.length) % targets.length;
+                setTarget(targets[next]);
+                root.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+              }}
               className={`target-fab-opt ${target === t ? "active" : ""}`}
               onClick={() => {
                 setTarget(t);

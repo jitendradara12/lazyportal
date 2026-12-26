@@ -1,14 +1,8 @@
 import { test, expect } from "@playwright/test";
-import { readFileSync } from "node:fs";
-import { gunzipSync } from "node:zlib";
 import sharp from "sharp";
+import { images } from "../fixtures/captcha.js";
 import { mockPortal, SESSION } from "./helpers.js";
 
-const pixels = gunzipSync(readFileSync(new URL("../../../core/test/fixtures/captcha/pixels.rgba.gz", import.meta.url)));
-const imageBytes = 310 * 60 * 4;
-const images = await Promise.all([0, 1].map(async i => (await sharp(pixels.subarray(i * imageBytes, (i + 1) * imageBytes), {
-  raw: { width: 310, height: 60, channels: 4 },
-}).png().toBuffer()).toString("base64")));
 const response = image => ({ status: { responseStatus: "Success" }, response: { captcha: { hidden: image === images[0] ? "first" : "fresh", image } } });
 
 async function setup(page, { reject = 0, passwordError = false } = {}) {
@@ -174,6 +168,14 @@ test("narrow sign-in supports keyboard FAQ navigation and reduced motion", async
   await mockPortal(page);
   await page.goto("/");
   const faq = page.getByRole("button", { name: "About JUET Lazyportal & FAQs" });
+  const student = page.getByRole("radio", { name: "Student" });
+  const parent = page.getByRole("radio", { name: "Parent" });
+  await student.press("ArrowRight");
+  await expect(parent).toBeChecked();
+  await expect(parent).toBeFocused();
+  await parent.press("ArrowLeft");
+  await expect(student).toBeChecked();
+  await expect(student).toBeFocused();
   await faq.press("Enter");
   await expect(faq).toHaveAttribute("aria-expanded", "true");
   const first = page.getByRole("button", { name: "What is JUET Lazyportal?" });
@@ -225,3 +227,41 @@ test("an unavailable image offers refresh and a successful retry hides the chall
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByAltText("Captcha image")).toHaveCount(0);
 });
+
+for (const { width, height, manualLimit } of [
+  { width: 320, height: 568, manualLimit: 150 },
+  { width: 412, height: 915, manualLimit: 110 },
+  { width: 1280, height: 960, manualLimit: 100 },
+]) {
+  for (const unavailable of [false, true]) {
+    test(`login at ${width}px keeps credentials in place when captcha ${unavailable ? "fails" : "needs manual entry"}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await mockPortal(page);
+      let release;
+      const pending = new Promise(resolve => { release = resolve; });
+      await page.route("**/api/token/getcaptcha", async route => {
+        await pending;
+        if (unavailable) await route.fulfill({ status: 429, body: "" });
+        else await route.fallback();
+      });
+      const password = page.getByLabel("Password", { exact: true });
+      const submit = page.getByRole("button", { name: "Enter portal" });
+      let initial, submitTop;
+      try {
+        await page.goto("/");
+        await submit.waitFor();
+        initial = await password.boundingBox();
+        submitTop = (await submit.boundingBox()).y;
+      } finally {
+        release();
+      }
+      await expect(page.getByText(unavailable ? "Captcha unavailable" : "Type the characters above.")).toBeVisible();
+      expect(await password.boundingBox()).toEqual(initial);
+      const displacement = Math.abs((await submit.boundingBox()).y - submitTop);
+      expect(displacement).toBeLessThanOrEqual(unavailable ? 96 : manualLimit);
+      await expect(submit).toBeInViewport({ ratio: 1 });
+      if (unavailable) await expect(page.getByRole("textbox", { name: "Captcha" })).toHaveCount(0);
+    });
+  }
+}
