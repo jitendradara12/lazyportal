@@ -1,32 +1,40 @@
 import { test, expect } from "@playwright/test";
+import { portalApiPolicy } from "../../../core/src/portalTransport.js";
 import { computeSubjectRowChecksum } from "../../src/lib/portalSchedule.ts";
 import { mockPortal, SESSION, waitForLogin } from "./helpers.js";
 
-async function mockNative(page) {
-  await page.addInitScript(() => {
-    window.__native = { enabled: false, haptics: 0, hides: 0 };
+async function mockNative(page, widget = false) {
+  await page.addInitScript(widget => {
+    window.__native = { enabled: false, haptics: 0, hides: 0, mounts: [], widget: [] };
     window.androidBridge = {};
     window.Capacitor = {
       PluginHeaders: [{ name: "NativeInteractions", methods: [
+        ...(widget ? ["syncWidgetAttendance", "clearWidgetAttendance"].map(name => ({ name, rtype: "promise" })) : []),
         { name: "addListener", rtype: "callback" },
-        ...["removeAllListeners", "removeListener", "setBackEnabled", "defaultBack", "haptic", "hideKeyboard"].map((name) => ({ name, rtype: "promise" })),
+        ...["removeAllListeners", "removeListener", "setBackEnabled", "defaultBack", "haptic", "hideKeyboard", "screenMounted"].map((name) => ({ name, rtype: "promise" })),
       ] }],
       nativeCallback(_plugin, method, _options, callback) {
         if (method === "addListener") window.__native.back = callback;
         return "test-listener";
       },
       async nativePromise(_plugin, method, options) {
+        if (method === "syncWidgetAttendance") window.__native.widget.push(options);
+        if (method === "clearWidgetAttendance") window.__native.widget.push(null);
         if (method === "setBackEnabled") window.__native.enabled = options.enabled;
         if (method === "haptic") window.__native.haptics++;
         if (method === "hideKeyboard") window.__native.hides++;
+        if (method === "screenMounted") window.__native.mounts.push({
+          heading: document.querySelector("#root h1")?.textContent,
+          fields: Object.keys(options ?? {}),
+        });
       },
     };
-  });
+  }, widget);
 }
 
-async function dashboard(page) {
+async function dashboard(page, { widget = false, session = SESSION } = {}) {
   await mockPortal(page);
-  await mockNative(page);
+  await mockNative(page, widget);
   const row = { subjectid: "subject1", subjectcode: "TEST SUBJECT(CS101)", Psubjectcomponentid: "p1", Ppercentage: 100 };
   await page.addInitScript(({ session, row, checksum }) => {
     localStorage.setItem("juet.portal.session.v1", JSON.stringify(session));
@@ -41,10 +49,173 @@ async function dashboard(page) {
     cache("exams.events", [{ exameventid: "event1" }], ["sem1"]);
     cache("exams.rows", [{ subjectdesc: "TEST EXAM (CS101)", datetime: "01/12/2099", datetimefrom: "09:00 AM", datetimeupto: "12:00 PM" }], ["sem1", "event1"]);
     cache("att.subject", { P: { student_attdsummarylist: [{ datetime: "1/10/2026 09:00 AM", present: "Y" }] } }, ["sem1", "subject1"], { checksum });
-  }, { session: SESSION, row, checksum: computeSubjectRowChecksum(row) });
+  }, { session, row, checksum: computeSubjectRowChecksum(row) });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Attendance", exact: true })).toBeVisible();
 }
+
+test("widget receives the committed summary, follows saved preferences and clears on logout", async ({ page }) => {
+  await dashboard(page, { widget: true });
+  const latest = () => page.evaluate(() => window.__native.widget.at(-1));
+  const model = target => ({
+    version: 1, title: `Attendance · ${target}%`, badge: "All safe",
+    rows: [{ name: "Test Subject", pct: "100.0%", meta: "Cannot bunk more" }],
+  });
+  await expect.poll(latest).toEqual(model(70));
+  await page.getByRole("navigation", { name: "Main" }).getByText("More").click();
+  await page.getByRole("button", { name: "Edit target choices" }).click();
+  await page.getByRole("textbox", { name: "Target choice 1" }).fill("67");
+  await page.getByRole("button", { name: "Save target choices" }).click();
+  await expect.poll(latest).toEqual(model(67));
+  const discreet = page.getByRole("switch", { name: "Discreet mode" });
+  await discreet.click();
+  await expect.poll(latest).toEqual({
+    version: 1, title: "Attendance", badge: "Discreet",
+    rows: [{ name: "Open JUET Portal", pct: "", meta: "View attendance in the app" }],
+  });
+  await discreet.click();
+  await expect.poll(latest).toEqual(model(67));
+  await page.getByRole("button", { name: "Logout", exact: true }).click();
+  await waitForLogin(page);
+  expect(await latest()).toBeNull();
+});
+
+async function delayedHistory(page) {
+  await mockPortal(page);
+  await mockNative(page, true);
+  await page.addInitScript(({ session, policy }) => {
+    localStorage.setItem("juet.portal.session.v1", JSON.stringify(session));
+    const key = ["att.initial", session.username, session.instituteid].map(encodeURIComponent).join(":");
+    const data = {
+      semesters: [{ registrationid: "sem1", registrationcode: "2026ODDSEM" }],
+      rows: [{ subjectid: "subject1", subjectcode: "Math", Lsubjectcomponentid: "l1", Lpercentage: 100 }],
+    };
+    localStorage.setItem(`juet.cache.${key}`, JSON.stringify({ data, updatedAt: Date.now() }));
+    window.finishHistory = {};
+    window.Capacitor.PluginHeaders.push({ name: "PortalHttp",
+      methods: ["request", "capabilities", "cancel"].map(name => ({ name, rtype: "promise" })) });
+    const native = window.Capacitor.nativePromise;
+    window.Capacitor.nativePromise = async (plugin, method, options) => {
+      if (plugin !== "PortalHttp") return native(plugin, method, options);
+      if (method === "capabilities") return policy;
+      if (method !== "request") return;
+      let response;
+      if (options.path.endsWith("getstudentattendancedetail")) {
+        response = { studentattendancelist: ["Physics", "Networks"].map(name => ({
+          subjectid: name, subjectcode: name, Lsubjectcomponentid: name, Lpercentage: 100,
+        })) };
+      } else if (options.path.endsWith("getstudentsubjectpersentage")) {
+        const { subjectid } = JSON.parse(options.body);
+        await new Promise(resolve => { window.finishHistory[subjectid] = resolve; });
+        response = { student_attdsummarylist: [{ datetime: "01/10/2026 09:00 AM", present: "Y" }] };
+      } else {
+        response = { headerlist: [{ stynumber: "4" }], semlist: data.semesters };
+      }
+      return { status: 200, headers: { "content-type": "application/json" },
+        body: btoa(JSON.stringify({ status: { responseStatus: "Success" }, response })) };
+    };
+  }, { session: SESSION, policy: portalApiPolicy });
+  await page.goto("/");
+  await page.waitForFunction(() => !!window.finishHistory.subject1);
+}
+
+test("widget follows target changes while class history is pending and publishes final advice", async ({ page }) => {
+  await delayedHistory(page);
+  const latest = () => page.evaluate(() => window.__native.widget.at(-1));
+  await expect.poll(latest).toMatchObject({ rows: [{ meta: "Class counts unavailable" }] });
+  await page.getByRole("navigation", { name: "Main" }).getByText("More").click();
+  await page.getByRole("button", { name: "Edit target choices" }).click();
+  await page.getByRole("textbox", { name: "Target choice 1" }).fill("67");
+  await page.getByRole("button", { name: "Save target choices" }).click();
+  await expect.poll(latest).toMatchObject({ title: "Attendance · 67%" });
+  await page.evaluate(() => window.finishHistory.subject1());
+  await expect.poll(latest).toMatchObject({ rows: [{ meta: "Cannot bunk more" }] });
+});
+
+test("manual refresh publishes the overview and final widget without per-subject writes", async ({ page }) => {
+  await delayedHistory(page);
+  await page.evaluate(() => window.finishHistory.subject1());
+  const updates = () => page.evaluate(() => window.__native.widget);
+  await expect.poll(async () => (await updates()).at(-1)?.rows[0].meta).toBe("Cannot bunk more");
+  await page.evaluate(() => { window.__native.widget = []; });
+  await page.getByRole("button", { name: "Refresh attendance" }).click();
+  await page.waitForFunction(() => !!window.finishHistory.Physics && !!window.finishHistory.Networks);
+  await expect.poll(updates).toMatchObject([{ rows: [
+    { name: "Physics", meta: "Class counts unavailable" }, { name: "Networks", meta: "Class counts unavailable" },
+  ] }]);
+  await page.evaluate(() => window.finishHistory.Physics());
+  await expect(page.getByRole("button", { name: /Physics, .*attendance/ })).toContainText("1/1 classes");
+  expect(await updates()).toHaveLength(1);
+  await page.evaluate(() => window.finishHistory.Networks());
+  await expect.poll(updates).toMatchObject([expect.anything(), { rows: [
+    { meta: "Cannot bunk more" }, { meta: "Cannot bunk more" },
+  ] }]);
+});
+
+test("changing institute clears the previous widget before publishing new subjects", async ({ page }) => {
+  const institutelist = [{ value: SESSION.instituteid, label: "First" }, { value: "second", label: "Second" }];
+  await dashboard(page, { widget: true, session: { ...SESSION, institutelist } });
+  await expect.poll(() => page.evaluate(() => window.__native.widget.at(-1)?.rows.length)).toBe(1);
+  await page.getByRole("navigation", { name: "Main" }).getByText("More").click();
+  await page.evaluate(() => { window.__native.widget = []; });
+  await page.getByRole("combobox", { name: "Select institute" }).selectOption("second");
+  await expect.poll(() => page.evaluate(() => window.__native.widget[0])).toBeNull();
+  expect(await page.evaluate(() => window.__native.widget.some(data => data?.rows.some(row => row.name === "Test Subject")))).toBe(false);
+});
+
+test("signed-out startup clears any widget left by an interrupted logout", async ({ page }) => {
+  await mockPortal(page);
+  await mockNative(page, true);
+  await page.goto("/");
+  await waitForLogin(page);
+  await expect.poll(() => page.evaluate(() => window.__native.widget.at(-1))).toBeNull();
+});
+
+test("demo attendance stays out of the widget", async ({ page }) => {
+  await dashboard(page, { widget: true, session: { ...SESSION, token: "demo-token" } });
+  await expect(page.getByRole("button", { name: /Test Subject, .*attendance/i })).toBeVisible();
+  await page.getByRole("navigation", { name: "Main" }).getByText("More").click();
+  await page.getByRole("switch", { name: "Discreet mode" }).click();
+  expect(await page.evaluate(() => window.__native.widget)).toEqual([null]);
+});
+
+test("an older APK without widget methods can display attendance and log out", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await dashboard(page);
+  await expect(page.getByRole("button", { name: /Test Subject, .*attendance/i })).toBeVisible();
+  await page.getByRole("navigation", { name: "Main" }).getByText("More").click();
+  await page.getByRole("button", { name: "Logout", exact: true }).click();
+  await waitForLogin(page);
+  expect(errors).toEqual([]);
+});
+
+test("native mount waits for the login chunk and skips the boot spinner", async ({ page }) => {
+  await mockPortal(page);
+  await mockNative(page);
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route("**/pages/LoginPage.tsx*", async route => {
+    await pending;
+    await route.continue();
+  });
+  try {
+    await page.goto("/", { waitUntil: "commit" });
+    await expect(page.locator(".boot-fallback")).toBeVisible();
+    expect(await page.evaluate(() => window.__native.mounts)).toEqual([]);
+  } finally {
+    release();
+  }
+  await waitForLogin(page);
+  expect(await page.evaluate(() => window.__native.mounts)).toEqual([{ heading: "Sign in", fields: [] }]);
+});
+
+test("native mount reports the signed-in screen only once across tab switches", async ({ page }) => {
+  await dashboard(page);
+  await page.getByRole("navigation", { name: "Main" }).getByText("More").click();
+  await expect(page.getByRole("heading", { name: "More", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => window.__native.mounts)).toEqual([{ heading: "Attendance", fields: [] }]);
+});
 
 const back = async (page) => {
   await expect.poll(() => page.evaluate(() => window.__native.enabled)).toBe(true);
@@ -108,27 +279,35 @@ test("notification and manual tab switches share a history entry and keep calend
 });
 
 test("a missing tab only retries on demand, then leaves saved attendance usable", async ({ page }) => {
-  let reads = 0, navigations = 0;
-  await page.route("**/src/pages/MorePage.tsx*", route => { reads++; return route.abort(); });
+  const reads = [0, 0];
+  let navigations = 0;
+  await page.route("**/src/pages/MorePage.tsx*", route => {
+    reads[navigations - 1]++;
+    return route.abort();
+  });
   page.on("request", request => { if (request.isNavigationRequest()) navigations++; });
   await dashboard(page);
-  await expect.poll(() => reads).toBe(1);
+  await expect.poll(() => reads[0]).toBe(1);
   await page.getByRole("button", { name: /Test Subject, .*attendance/i }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(navigations).toBe(1);
+  expect(reads).toEqual([1, 0]);
   await back(page);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const nav = page.getByRole("navigation", { name: "Main" });
   await nav.getByText("More").click();
   await expect(page.getByRole("alert")).toContainText("This tab couldn’t load");
   expect(navigations).toBe(2);
-  expect(reads).toBe(2);
+  // WebKit retries the failed prefetch on tap. Chromium caches its rejection.
+  expect([1, 2]).toContain(reads[0]);
+  expect(reads[1]).toBe(1);
+  const afterRecovery = [...reads];
   await back(page);
   await expect(page.getByRole("heading", { name: "Attendance", exact: true })).toBeVisible();
   await nav.getByText("More").click();
   await expect(page.getByRole("alert")).toContainText("This tab couldn’t load");
   expect(navigations).toBe(2);
-  expect(reads).toBe(2);
+  expect(reads).toEqual(afterRecovery);
 });
 
 test("Android Back closes attendance, returns home, then releases system Back", async ({ page }) => {

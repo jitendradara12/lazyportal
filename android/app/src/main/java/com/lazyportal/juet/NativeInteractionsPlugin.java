@@ -14,6 +14,7 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.webkit.WebViewFeature;
 import com.getcapacitor.Bridge;
+import com.lazyportal.juet.widget.WidgetStore;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -56,6 +57,33 @@ public class NativeInteractionsPlugin extends Plugin {
         };
         Bridge bridge = getBridge();
         if (bridge != null) bridge.addWebViewListener(pageListener);
+    }
+
+    @PluginMethod
+    public void screenMounted(PluginCall call) {
+        if (!destroyed && getActivity() instanceof MainActivity activity) {
+            activity.runOnUiThread(() -> {
+                if (!destroyed) activity.onScreenMounted();
+            });
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void syncWidgetAttendance(PluginCall call) {
+        Activity activity = getActivity();
+        if (!destroyed && activity != null && !WidgetStore.sync(activity, call.getData())) {
+            call.reject("Invalid attendance summary");
+            return;
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void clearWidgetAttendance(PluginCall call) {
+        Activity activity = getActivity();
+        if (!destroyed && activity != null) WidgetStore.clear(activity);
+        call.resolve();
     }
 
     @PluginMethod

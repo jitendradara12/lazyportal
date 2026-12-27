@@ -111,7 +111,7 @@ export function useSignInForm({ account, saved, onMissing, onDone, reconnect = f
     saved, remember, setRemember, reconnect,
     challenge: {
       id: reconnect ? "renew-captcha-input" : "auth-captcha-input",
-      captcha, text: captchaText, loading: isCaptchaLoading, solving: isSolving,
+      captcha, text: captchaText, loading: isCaptchaLoading, solving: isSolving, reconnect,
       autoSolved: isAutoSolved, busy, attempt, inputRef: captchaInputRef,
       onChange: (value: string) => {
         stopSolving();
@@ -160,7 +160,7 @@ export function SignInFields({ form, children, onClearSaved }: {
           onKeyDown={e => {
             if (e.key === "Enter" && !challenge.autoSolved) { e.preventDefault(); challenge.inputRef.current?.focus(); }
           }}
-          placeholder={saved ? "Saved password — leave blank to use" : "password"}
+          placeholder={saved ? "Use saved password" : "Enter password"}
           className="auth-input has-action"
         />
         <button type="button" className="auth-input-inline-btn" onClick={() => setShow(v => !v)}
@@ -212,7 +212,17 @@ export function SignInFields({ form, children, onClearSaved }: {
         </div>
       </>
     )}
-    {form.showCaptcha && <CaptchaFields {...challenge} />}
+    {!reconnect && form.error && !challenge.captcha && !challenge.loading ? (
+      <div role="alert" className="auth-banner auth-banner-error auth-retry">
+        <div><strong>Captcha unavailable</strong><br />{form.error}</div>
+        <button type="button" onClick={challenge.onRefresh} aria-label="Refresh captcha">Refresh</button>
+      </div>
+    ) : (
+      <>
+        {!reconnect && <SignInError error={form.error} />}
+        {form.showCaptcha && <CaptchaFields {...challenge} />}
+      </>
+    )}
   </>;
 }
 

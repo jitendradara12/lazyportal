@@ -61,7 +61,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - name: Test Android and iOS install flows
+      - run: npm --workspace @juet/web run build
+      - name: Check mobile layout and transfer budgets
+        run: npm --workspace @juet/web run bench:load -- 1 --check
+      - name: Test mobile browser flows
         run: npm --workspace @juet/web run test:e2e
       - name: Upload browser failure diagnostics
         if: failure()

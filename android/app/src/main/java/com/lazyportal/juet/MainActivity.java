@@ -2,6 +2,7 @@ package com.lazyportal.juet;
 
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
@@ -29,10 +30,9 @@ import java.net.InetAddress;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class MainActivity extends BridgeActivity {
-    private static final long[] EARLY_MOUNT_POLL_DELAYS_MS = { 0L, 120L, 300L, 600L, 1_000L };
     private static final AtomicLong lastRendererRecoveryMs = new AtomicLong(0L);
 
-    private final WebViewHealthMonitor healthMonitor = new WebViewHealthMonitor();
+    private WebViewHealthMonitor healthMonitor;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private WebViewListener webViewListener;
     private LaunchScreen screen;
@@ -40,8 +40,9 @@ public class MainActivity extends BridgeActivity {
     private final Runnable stallCheck = this::runReadinessCheckAndRecover;
     private final Runnable postLoadCheck = this::runReadinessCheckAndRecover;
     private ReadinessProbe activeProbe;
-    private Runnable activeEarlyPoll;
-    private int earlyPollGeneration;
+    private final MountPoller mountPoller = new MountPoller(
+        mainHandler::postDelayed, mainHandler::removeCallbacks, this::probeMount, this::confirmMount
+    );
     private boolean bypassCacheForCurrentLoad;
     private boolean rendererDead;
     private boolean destroyed;
@@ -60,14 +61,10 @@ public class MainActivity extends BridgeActivity {
 
         applyWebViewTheme();
 
+        healthMonitor = new WebViewHealthMonitor(getAppUrl());
         screen.attach(this::handleManualRetry);
 
         webViewListener = new WebViewListener() {
-            @Override
-            public void onPageStarted(WebView view) {
-                handlePageStarted(view);
-            }
-
             @Override
             public void onPageCommitVisible(WebView view, String url) {
                 handlePageCommitVisible(view, url);
@@ -96,7 +93,7 @@ public class MainActivity extends BridgeActivity {
         // the user on an empty screen.
         WebView initialWebView = getActiveWebView();
         String initialUrl = initialWebView != null ? initialWebView.getUrl() : null;
-        if (WebViewHealthMonitor.isOfflineUrl(initialUrl, getErrorUrl())) {
+        if (healthMonitor.isOfflineUrl(initialUrl, getErrorUrl())) {
             healthMonitor.onPageLoaded(initialUrl, getErrorUrl());
             markAppReadyForReveal();
         } else {
@@ -108,7 +105,7 @@ public class MainActivity extends BridgeActivity {
             if (initialWebView != null
                 && initialWebView.getProgress() == 100
                 && !WebViewHealthMonitor.isBlankUrl(initialUrl)) {
-                startEarlyMountPolls(0);
+                mountPoller.start();
             }
         }
     }
@@ -152,6 +149,13 @@ public class MainActivity extends BridgeActivity {
     private final class PortalBridgeWebViewClient extends BridgeWebViewClient {
         PortalBridgeWebViewClient(Bridge bridge) {
             super(bridge);
+        }
+
+        @Override
+        public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            super.onPageStarted(view, url, favicon);
+            // getUrl() can still describe the previous offline page during a retry.
+            handlePageStarted(view, url);
         }
 
         @Override
@@ -219,12 +223,11 @@ public class MainActivity extends BridgeActivity {
         reloadWithCleanCache(webView, getAppUrl());
     }
 
-    private void handlePageStarted(WebView view) {
+    private void handlePageStarted(WebView view, String url) {
         if (destroyed || view == null) {
             return;
         }
         cancelPendingChecks();
-        String url = view.getUrl();
         String errorUrl = getErrorUrl();
         WebViewHealthMonitor.PageStartAction action = healthMonitor.onPageStarted(
             url,
@@ -245,14 +248,17 @@ public class MainActivity extends BridgeActivity {
         if (destroyed || view == null) {
             return;
         }
+        healthMonitor.onPageCommitVisible();
         String effectiveUrl = url != null && !url.isEmpty() ? url : view.getUrl();
-        if (WebViewHealthMonitor.isOfflineUrl(effectiveUrl, getErrorUrl())) {
+        if (healthMonitor.isOfflineUrl(effectiveUrl, getErrorUrl())) {
+            cancelPendingChecks();
+            healthMonitor.onPageLoaded(effectiveUrl, getErrorUrl());
             restoreDefaultCacheMode(view);
             markAppReadyForReveal();
             return;
         }
         if (screen.waitingForReveal()) {
-            startEarlyMountPolls(0);
+            mountPoller.start();
         }
     }
 
@@ -260,18 +266,17 @@ public class MainActivity extends BridgeActivity {
         if (destroyed || view == null) {
             return;
         }
+        WebViewHealthMonitor.PageLoadAction action = healthMonitor.onPageLoaded(view.getUrl(), getErrorUrl());
+        if (action == WebViewHealthMonitor.PageLoadAction.IGNORE_BEFORE_COMMIT) return;
         restoreDefaultCacheMode(view);
         cancelPendingChecks();
-        String url = view.getUrl();
-        String errorUrl = getErrorUrl();
-        WebViewHealthMonitor.PageLoadAction action = healthMonitor.onPageLoaded(url, errorUrl);
         if (action == WebViewHealthMonitor.PageLoadAction.CLEAR_FOR_OFFLINE) {
             markAppReadyForReveal();
             return;
         }
         if (action == WebViewHealthMonitor.PageLoadAction.SCHEDULE_POST_LOAD_CHECK) {
             if (screen.waitingForReveal()) {
-                startEarlyMountPolls(0);
+                mountPoller.start();
             }
             mainHandler.postDelayed(postLoadCheck, WebViewHealthMonitor.POST_LOAD_GRACE_MS);
         }
@@ -328,6 +333,7 @@ public class MainActivity extends BridgeActivity {
             case NONE:
                 break;
             case LOAD_APP_URL:
+                cancelPendingChecks();
                 screen.show("Connecting…");
                 armStallWatchdog(WebViewHealthMonitor.STALL_TIMEOUT_MS);
                 String appUrl = getAppUrl();
@@ -343,6 +349,7 @@ public class MainActivity extends BridgeActivity {
                         return;
                     }
                     if (healthMonitor.onWarmReadinessEvaluated(current.getUrl(), getErrorUrl(), result)) {
+                        cancelPendingChecks();
                         screen.show("Reconnecting…");
                         healthMonitor.onManualRetry(SystemClock.uptimeMillis());
                         armStallWatchdog(WebViewHealthMonitor.STALL_TIMEOUT_MS);
@@ -355,46 +362,33 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private void startEarlyMountPolls(int index) {
-        cancelEarlyPolls();
-        if (destroyed || !screen.waitingForReveal() || index >= EARLY_MOUNT_POLL_DELAYS_MS.length) {
+    // The bridge message is a hint. Check the current document before disarming recovery.
+    void onScreenMounted() {
+        if (!isInactive() && healthMonitor.canProbeMount() && screen.waitingForReveal()) mountPoller.start();
+    }
+
+    private void probeMount(java.util.function.Consumer<Boolean> result) {
+        WebView view = getActiveWebView();
+        if (view == null || !healthMonitor.canProbeMount() || !screen.waitingForReveal()) {
+            mountPoller.cancel();
             return;
         }
-        final int pollGen = earlyPollGeneration;
-        activeEarlyPoll = () -> {
-            activeEarlyPoll = null;
-            if (isInactive() || pollGen != earlyPollGeneration || !screen.waitingForReveal()) {
-                return;
-            }
-            WebView webView = getActiveWebView();
-            if (webView == null) {
-                return;
-            }
-            String url = webView.getUrl();
-            String errorUrl = getErrorUrl();
-            if (WebViewHealthMonitor.isOfflineUrl(url, errorUrl)) {
-                restoreDefaultCacheMode(webView);
-                healthMonitor.onEarlyMountConfirmed(url, errorUrl);
-                markAppReadyForReveal();
-                return;
-            }
-            webView.evaluateJavascript(WebViewHealthMonitor.READINESS_CHECK_JS, value -> {
-                if (isInactive() || pollGen != earlyPollGeneration) {
-                    return;
-                }
-                if (WebViewHealthMonitor.isMountedResult(value)) {
-                    WebView current = getActiveWebView();
-                    String currentUrl = current != null ? current.getUrl() : url;
-                    restoreDefaultCacheMode(current != null ? current : webView);
-                    healthMonitor.onEarlyMountConfirmed(currentUrl, getErrorUrl());
-                    cancelPendingChecks();
-                    markAppReadyForReveal();
-                } else {
-                    startEarlyMountPolls(index + 1);
-                }
-            });
-        };
-        mainHandler.postDelayed(activeEarlyPoll, EARLY_MOUNT_POLL_DELAYS_MS[index]);
+        if (healthMonitor.isOfflineUrl(view.getUrl(), getErrorUrl())) {
+            result.accept(true);
+            return;
+        }
+        view.evaluateJavascript(WebViewHealthMonitor.READINESS_CHECK_JS, value -> {
+            if (view == getActiveWebView()) result.accept(WebViewHealthMonitor.isMountedResult(value));
+        });
+    }
+
+    private void confirmMount() {
+        WebView view = getActiveWebView();
+        if (view == null || !screen.waitingForReveal()) return;
+        restoreDefaultCacheMode(view);
+        healthMonitor.onEarlyMountConfirmed(view.getUrl(), getErrorUrl());
+        cancelPendingChecks();
+        markAppReadyForReveal();
     }
 
     private void armStallWatchdog(long delayMs) {
@@ -409,7 +403,12 @@ public class MainActivity extends BridgeActivity {
         }
         String url = webView.getUrl();
         String errorUrl = getErrorUrl();
-        if (WebViewHealthMonitor.isOfflineUrl(url, errorUrl)) {
+        if (!healthMonitor.canProbeMount()) {
+            // The replacement itself stalled. Do not evaluate the previous document.
+            applyRecoveryAction(webView, healthMonitor.onReadinessEvaluated(url, errorUrl, null));
+            return;
+        }
+        if (healthMonitor.isOfflineUrl(url, errorUrl)) {
             healthMonitor.onPageLoaded(url, errorUrl);
             markAppReadyForReveal();
             return;
@@ -431,12 +430,14 @@ public class MainActivity extends BridgeActivity {
                 markAppReadyForReveal();
                 break;
             case RETRY_WITH_CLEAN_CACHE:
+                cancelPendingChecks();
+                healthMonitor.beginReplacement(SystemClock.uptimeMillis());
                 screen.retrying();
                 armStallWatchdog(WebViewHealthMonitor.STALL_TIMEOUT_MS);
                 reloadWithCleanCache(view, getAppUrl());
                 break;
             case TRY_SAVED_LAUNCH:
-                String fallback = savedLaunch.stalledUrl(view.getUrl());
+                String fallback = savedLaunch.stalledUrl(healthMonitor.stalledNavigationUrl(view.getUrl()));
                 if (fallback != null) openSavedLaunch(view, fallback);
                 else loadOfflineFallback(view);
                 break;
@@ -460,6 +461,7 @@ public class MainActivity extends BridgeActivity {
         restoreDefaultCacheMode(view);
         String errorUrl = getErrorUrl();
         if (errorUrl != null && !errorUrl.isEmpty()) {
+            healthMonitor.beginOfflineFallback();
             view.stopLoading();
             view.loadUrl(errorUrl);
         }
@@ -519,23 +521,15 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void markAppReadyForReveal() {
-        cancelEarlyPolls();
+        mountPoller.cancel();
         screen.reveal();
     }
 
     private void cancelPendingChecks() {
-        cancelEarlyPolls();
+        mountPoller.cancel();
         mainHandler.removeCallbacks(stallCheck);
         mainHandler.removeCallbacks(postLoadCheck);
         cancelProbe();
-    }
-
-    private void cancelEarlyPolls() {
-        earlyPollGeneration++;
-        if (activeEarlyPoll != null) {
-            mainHandler.removeCallbacks(activeEarlyPoll);
-            activeEarlyPoll = null;
-        }
     }
 
     private boolean isInactive() {

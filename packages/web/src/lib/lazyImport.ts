@@ -29,6 +29,13 @@ export function lazyImport<T>(factory: () => Promise<T>, id: string) {
     },
   );
   // Speculative downloads must never reload the student's current screen.
-  // Leave a failed import for the foreground loader's one-shot recovery.
-  return Object.assign(load, { prefetch: () => { void read().catch(() => {}); } });
+  // Allow another attempt on demand after a transient failure. Vite marks
+  // failed CSS as seen, so only a fresh page can safely recover that case.
+  function prefetch() {
+    const attempt = read();
+    void attempt.catch(error => {
+      if (pending === attempt && !error?.message?.startsWith("Unable to preload CSS")) pending = undefined;
+    });
+  }
+  return Object.assign(load, { prefetch });
 }

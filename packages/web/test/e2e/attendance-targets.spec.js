@@ -132,6 +132,20 @@ test.describe("attendance target control", () => {
     }
   });
 
+  test("arrow keys move the checked target and focus together", async ({ page }) => {
+    await page.getByRole("button", { name: "Attendance target 70%. Change" }).click();
+    const last = page.getByRole("radio", { name: "90%" });
+    await page.keyboard.press("ArrowLeft");
+    await expect(last).toBeFocused();
+    await expect(last).toBeChecked();
+    await page.keyboard.press("ArrowDown");
+    const first = page.getByRole("radio", { name: "70%" });
+    await expect(first).toBeFocused();
+    await expect(first).toBeChecked();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Attendance target 70%. Change" })).toBeFocused();
+  });
+
   test("rapid selections keep the last choice and leave no delayed close behind", async ({ page }) => {
     const trigger = page.getByRole("button", { name: "Attendance target 70%. Change", exact: true });
     await trigger.click();

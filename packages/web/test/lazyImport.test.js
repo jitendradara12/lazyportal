@@ -134,3 +134,27 @@ test("a foreground tab joins its pending import including the stylesheet", async
   assert.equal(await chunk(), "styled");
   assert.equal(requests, 1);
 });
+
+test("a failed speculative import can recover on demand without a reload", async () => {
+  let requests = 0;
+  const load = lazyImport(async () => {
+    if (++requests === 1) throw new Error("Connection interrupted");
+    return "dashboard";
+  }, "dashboard");
+  load.prefetch();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(await load(), "dashboard");
+  assert.equal(requests, 2);
+});
+
+test("a failed stylesheet cannot be skipped by retrying a speculative import in place", async () => {
+  let requests = 0;
+  const load = lazyImport(async () => {
+    if (++requests === 1) throw new Error("Unable to preload CSS for /assets/dashboard.css");
+    return "unstyled";
+  }, "dashboard");
+  load.prefetch();
+  await new Promise(resolve => setImmediate(resolve));
+  await assert.rejects(load(), /Unable to preload CSS/);
+  assert.equal(requests, 1);
+});

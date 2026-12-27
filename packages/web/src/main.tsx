@@ -1,6 +1,7 @@
 import { preferenceKey, themePreference } from "./lib/storageKeys.ts";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useLayoutEffect } from "react";
 import { Capacitor } from "@capacitor/core";
 import { Analytics } from "@vercel/analytics/react";
 import { useSession } from "./hooks/useSession";
@@ -9,35 +10,42 @@ import { LoginPage } from "./lazy";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { InstallBanner } from "./components/InstallBanner";
 import "./styles.css";
-import { getNativeAppInfo, initializeNativeInteractions, hideKeyboard } from "./lib/nativeInteractions";
+import { getNativeAppInfo, initializeNativeInteractions, hideKeyboard, reportScreenMounted } from "./lib/nativeInteractions";
 import { useKeyboardViewport } from "./hooks/useKeyboardViewport";
 import { applyThemePreference } from "./hooks/useThemePreference";
 
 // Only the Android fallback build uses this base. Keep normal reloads and
 // shared links on the hosted URL, including when connectivity returns.
 const packaged = import.meta.env.BASE_URL === "/__saved__/";
-if (packaged) history.replaceState(history.state, "", "/" + location.search + location.hash);
+// The separate PR preview stays on its bundled entry, including after logout.
+const fallback = packaged && !document.querySelector('meta[name="apk-preview"]');
+if (fallback) history.replaceState(history.state, "", "/" + location.search + location.hash);
+
+// Only the resolved Suspense tree commits this effect, never the boot spinner.
+function ScreenMounted() {
+  useLayoutEffect(reportScreenMounted, []);
+  return null;
+}
 
 function App() {
   const { session, isExpired, isRecovering, save, logout } = useSession();
   useKeyboardViewport();
   useEffect(() => { if (session) hideKeyboard(); }, [Boolean(session)]);
   useEffect(() => {
-    if (packaged && !session) location.replace("/__saved__/offline.html");
+    if (fallback && !session) location.replace("/__saved__/offline.html");
   }, [session]);
-  if (packaged && !session) return null;
+  if (fallback && !session) return null;
   return (
-    <>
+    // The WebView reveals the app as soon as #root has a child. Keep
+    // loading feedback outside that readiness signal until a screen mounts.
+    <Suspense fallback={createPortal(
+      <div className="boot-fallback" role="status" aria-label="Loading">
+        <div className="boot-spinner" aria-hidden="true" />
+      </div>,
+      document.body,
+    )}>
       {!session ? (
-        <Suspense
-          fallback={
-            <div className="boot-fallback" role="status" aria-label="Loading">
-              <div className="boot-spinner" aria-hidden="true" />
-            </div>
-          }
-        >
-          <LoginPage onDone={save} />
-        </Suspense>
+        <LoginPage onDone={save} />
       ) : (
         <DashboardPage
           session={session}
@@ -53,7 +61,8 @@ function App() {
         />
       )}
       <InstallBanner />
-    </>
+      <ScreenMounted />
+    </Suspense>
   );
 }
 

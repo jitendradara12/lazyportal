@@ -393,3 +393,24 @@ test("proxy mode skips background caching for other subjects and fetches them on
     return Boolean(JSON.parse(localStorage.getItem(`juet.cache.${key}`))?.checksum);
   }, SESSION)).toBe(true);
 });
+
+test("keyboard focus stays in the sheet and returns to the subject on Escape", async ({ page }) => {
+  const close = page.getByRole("button", { name: "Close subject details" });
+  await close.click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const row = page.getByRole("button", { name: /Test Subject, .*attendance/i });
+  await row.focus();
+  await page.keyboard.press("Enter");
+  await expect(close).toBeFocused();
+  // A disabled Retry also leaves focus on the body.
+  await close.evaluate(button => button.blur());
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("dialog").locator(":focus")).toHaveCount(1);
+  await expect(close).not.toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(row).toBeFocused();
+});

@@ -135,7 +135,6 @@ button, input, select, textarea { font-family: inherit; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pageFadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes pageFadeOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-6px); } }
-@keyframes authFadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes authFadeOut { to { opacity: 0; } }
 @keyframes sheetSlideUp { from { transform: translateY(100%); opacity: 0.8; } to { transform: none; opacity: 1; } }
 @keyframes sheetSlideDown { to { transform: translateY(100%); opacity: 0; } }
@@ -674,11 +673,13 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
 }
 .att-opening strong { margin-left: 8px; color: var(--primary); }
 
-.att-sync-pill { font-size: var(--fs-xs); color: var(--onSurfaceVariant); white-space: nowrap; }
-.att-sync-pill.is-syncing { display: inline-flex; align-items: center; gap: 6px; }
+/* Reserve the same status line during refresh and when a saved sync time arrives. */
+.att-page .app-bar-sub { min-height: 1.5em; }
+.att-sync-pill { display: flex; font-size: var(--fs-xs); color: var(--onSurfaceVariant); }
+.att-sync-pill.is-syncing { align-items: center; gap: 6px; }
 .att-sync-pill.att-sync-notice { color: var(--primary); font-weight: 500; }
 @keyframes syncPulse { 50% { opacity: 0.45; } }
-.att-sync-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); animation: syncPulse 1s ease-in-out infinite; }
+.att-sync-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); animation: syncPulse 1s ease-in-out infinite; }
 
 .att-list {
   display: flex;
@@ -689,13 +690,22 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
   contain: layout style;
 }
 
+.att-loading-target {
+  width: 112px;
+  height: 40px;
+  border-radius: var(--r-full);
+  background: var(--surfaceContainerHighest);
+  animation: skeletonPulse 1.5s var(--motion-standard) infinite;
+}
+
+.att-list .m3-skeleton-pill { width: 68px; }
+.att-list .m3-skeleton-row, .att-subject-row { min-height: 72px; }
 .att-subject-row {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 64px;
   padding: 14px 18px;
   text-align: start;
   background: var(--surfaceContainerLow);
@@ -725,9 +735,7 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
 }
 
 .att-subject-name {
-  white-space: normal;      /* kills the truncation */
-  overflow: visible;
-  text-overflow: clip;
+  overflow-wrap: anywhere;
   font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -742,11 +750,12 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
   flex-wrap: wrap;
   gap: 2px 6px;
   margin: 0;
+  line-height: 1.4;
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
   color: var(--onSurfaceVariant);
 }
-.att-code { font-weight: 600; letter-spacing: 0.02em; }
+.att-code { overflow-wrap: anywhere; font-weight: 600; letter-spacing: 0.02em; }
 .att-row-margin {
   display: inline-flex;
   align-items: center;
@@ -768,10 +777,12 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
 }
 .att-row-pct {
   flex: none;
-  min-width: 4.5ch;
+  min-width: 5.5ch;
   text-align: end;
-  font-size: 1.125rem;
-  font-weight: 600;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 .att-row-pct.is-empty {
@@ -1076,10 +1087,15 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
   padding: var(--header-pt) var(--page-pad-x) 8px;
   background: var(--surface);
 }
-.app-bar-titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* Reserve one status line so a slow refresh cannot push the list down. */
+.app-bar-titles { min-height: 52px; justify-content: center; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .app-bar-title { margin: 0; font-size: 28px; font-weight: 700; line-height: 1.1; letter-spacing: -0.025em; }
-.app-bar-sub { font-size: var(--fs-xs); color: var(--onSurfaceVariant); min-height: 1.4em; }
+@media (max-width: 480px) {
+  .academic-calendar-page .app-bar-title { font-size: 24px; }
+}
+.app-bar-sub { font-variant-numeric: tabular-nums; font-size: var(--fs-xs); color: var(--onSurfaceVariant); min-height: 1.4em; }
 .app-bar-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.calendar-loading-actions { width: 96px; flex: none; }
 
 .page-body { display: flex; flex-direction: column; gap: 12px; padding: 12px var(--page-pad-x) 0; }
 .page-note { padding: 20px 4px; }
@@ -1147,6 +1163,12 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
 }
 .nav-indicator svg { position: relative; transition: transform var(--motion-morph) var(--motion-spring); }
 .nav-label { font-size: 12px; font-weight: 600; line-height: 16px; letter-spacing: 0.01em; }
+/* Share the spare width after accounting for the longer Attendance label. */
+@media (max-width: 379px) {
+  .nav-item { flex: 1 1 auto; min-width: 48px; }
+  .nav-indicator { width: 100%; }
+  .nav-label { font-size: 11px; letter-spacing: normal; }
+}
 .nav-item[aria-current="page"] { color: var(--onSurface); }
 .nav-item[aria-current="page"] .nav-indicator { color: var(--onSecondaryContainer); }
 .nav-item[aria-current="page"] .nav-indicator::before { transform: none; opacity: 1; }
@@ -1160,7 +1182,7 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
 .nav-badge {
   position: absolute;
   top: -2px;
-  left: 36px;
+  left: calc(50% + 4px);
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
@@ -1226,16 +1248,6 @@ body:has(.nav-bar) .install-banner { bottom: calc(var(--nav-h) + env(safe-area-i
   .nav-item:hover:not([aria-current="page"]) { background: var(--surfaceContainerHigh); }
 }
 
-/* Attendance row percentages (vertically centered) */
-.att-row-pct {
-  flex: none;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-}
 .att-pct-sign { font-size: 0.55em; font-weight: 600; margin-left: 1px; opacity: 0.7; }
 
 .score-list, .exam-list { display: flex; flex-direction: column; gap: var(--gap-list-rows); margin: 0; padding: 0; list-style: none; }
@@ -1354,12 +1366,13 @@ body:has(.nav-bar) .install-banner { bottom: calc(var(--nav-h) + env(safe-area-i
   .alerts-prompt-actions { margin-left: auto; }
 }
 /* Reserve the expanded width so opening the target never reflows the subject list. */
-.target-fab { position: relative; z-index: 0; flex: none; width: 176px; height: 40px; }
+.target-fab { --choice: 56px; position: relative; z-index: 0; flex: none; width: calc(3 * var(--choice) + 8px); height: 40px; }
 .target-fab-btn, .target-fab-options { position: absolute; left: 0; top: 0; height: 40px; background: var(--surfaceContainer); color: var(--onSurfaceVariant); border-radius: 24px; }
 .target-fab-btn { border: 0; width: 112px; font: inherit; font-size: var(--fs-s); font-weight: 500; cursor: pointer; transition: transform var(--motion-morph) var(--motion-spring), border-radius var(--motion-morph) var(--motion-spring); }
+.target-fab-btn::after, .target-fab-opt::after { content: ""; position: absolute; inset: -4px 0; }
 .target-fab-btn:active { transform: scale(0.94); border-radius: 14px; }
-.target-fab-options { z-index: 5; display: grid; grid-template-columns: repeat(3, 56px); padding: 4px; height: 48px; top: -4px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); background: var(--surfaceContainerHigh); transform-origin: left center; animation: target-fab-in var(--motion-medium) var(--motion-standard); }
-.target-fab-thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: 56px; border-radius: 20px; background: var(--primary); transform: translateX(calc(var(--i) * 56px)); transition: transform var(--motion-medium) var(--motion-standard); }
+.target-fab-options { z-index: 5; display: grid; grid-template-columns: repeat(3, var(--choice)); padding: 4px; height: 48px; top: -4px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); background: var(--surfaceContainerHigh); transform-origin: left center; animation: target-fab-in var(--motion-medium) var(--motion-standard); }
+.target-fab-thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: var(--choice); border-radius: 20px; background: var(--primary); transform: translateX(calc(var(--i) * 100%)); transition: transform var(--motion-medium) var(--motion-standard); }
 .target-fab-opt { position: relative; border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--fs-s); font-weight: 500; border-radius: 20px; cursor: pointer; transition: color var(--motion-fast) var(--motion-standard), transform var(--motion-morph) var(--motion-spring); }
 .target-fab-opt:active { transform: scale(0.88); }
 .target-fab-opt.active { color: var(--onPrimary); font-weight: 600; }
@@ -1370,3 +1383,12 @@ body:has(.nav-bar) .install-banner { bottom: calc(var(--nav-h) + env(safe-area-i
 @keyframes target-fab-pop { from { transform: scale(0.8); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes target-fab-in { from { transform: scaleX(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .target-fab-options, .target-fab-btn { animation: none !important; } .target-fab-thumb, .target-fab-btn, .target-fab-opt { transition: none; } }
+
+/* Fit all three target choices beside both filters. Allow room for the second
+   line of class counts and margin before the detail requests finish. */
+@media (max-width: 380px) {
+  .target-fab { --choice: 44px; }
+  .att-filter .segmented-pill { padding-inline: 4px; }
+  .att-list .m3-skeleton-row, .att-subject-row { min-height: 90px; }
+  .att-subject-supporting { min-height: 2.8em; align-content: start; row-gap: 0; }
+}

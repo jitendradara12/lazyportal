@@ -51,6 +51,7 @@ test("mismatched recovery CORS permission fails safely without navigating", asyn
 // origin, with no Vite proxy or external portal connectivity.
 for (const platform of ["browser", "Android", "legacy Android"]) test(`${platform} production shell uses the supported offline policy`, async ({ page, context, browserName }) => {
   test.skip(browserName !== "chromium", "Playwright service worker inspection requires Chromium");
+  test.slow(); // Includes a minified production build before the browser checks.
   const { build, preview } = await import("vite");
   const { mkdtemp, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
@@ -64,6 +65,23 @@ for (const platform of ["browser", "Android", "legacy Android"]) test(`${platfor
     });
     const origin = "http://127.0.0.1:" + server.httpServer.address().port;
     await context.route("**/api/**", route => route.fulfill({ json: { response: { semlist: [] } } }));
+    if (platform === "browser") {
+      // Block React so these links can only come from the production head.
+      // Only signed-out visits need a separate screen chunk.
+      const probe = await context.newPage();
+      await probe.route("**/assets/**", route => route.abort());
+      await probe.goto(origin);
+      const preloads = probe.locator('head link[rel="modulepreload"]');
+      const login = preloads.and(probe.locator('[href*="/assets/LoginPage-"]'));
+      const dashboard = preloads.and(probe.locator('[href*="/assets/DashboardPage-"]'));
+      await expect(login).toHaveCount(1);
+      await expect(dashboard).toHaveCount(0);
+      await probe.evaluate(() => localStorage.setItem("juet.portal.session.v1", "session"));
+      await probe.reload();
+      await expect(login).toHaveCount(0);
+      await expect(dashboard).toHaveCount(0);
+      await probe.close();
+    }
     if (platform !== "browser") {
       await context.route("https://api.github.com/**", route => route.abort());
       await context.addInitScript(offlineShell => {
@@ -151,6 +169,26 @@ for (const platform of ["browser", "Android", "legacy Android"]) test(`${platfor
   }
 });
 
+test("the WebView readiness probe stays false until sign-in has mounted", async ({ page }) => {
+  const { mockPortal } = await import("./helpers.js");
+  await mockPortal(page);
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route("**/pages/LoginPage.tsx*", async route => {
+    await pending;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  try {
+    await expect(page.locator(".boot-fallback")).toBeVisible();
+    expect(await page.locator("#root").evaluate(root => root.childElementCount)).toBe(0);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.locator(".boot-fallback")).toHaveCount(0);
+});
+
 test("a failed background tab download leaves attendance open and preserves reload recovery for an actual tap", async ({ page }) => {
   const { mockPortal, SESSION } = await import("./helpers.js");
   await mockPortal(page);
@@ -162,11 +200,18 @@ test("a failed background tab download leaves attendance open and preserves relo
       return 1;
     };
   }, SESSION);
+  // Keep the chunk unavailable for the entire first document, including
+  // browsers that issue another request when the user taps the tab.
   let failures = 0;
+  let documents = 0;
+  page.on("request", request => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents++;
+  });
   await page.route("**/sections/exams.tsx*", route => {
+    if (documents > 1) return route.continue();
     failures++;
     return route.abort();
-  }, { times: 1 });
+  });
   await page.goto("/");
   await page.waitForFunction(() => typeof window.prefetchTabs === "function");
   await page.evaluate(() => window.prefetchTabs());
@@ -177,13 +222,14 @@ test("a failed background tab download leaves attendance open and preserves relo
   await expect(page.getByRole("heading", { name: "Academic calendar", exact: true })).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.boots)).toBe("1");
   await nav.getByText("Exams").click();
-  await expect(page.getByRole("heading", { name: "Exams", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refresh exams", exact: true })).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.boots)).toBe("2");
   expect(await page.evaluate(() => sessionStorage.getItem("juet.chunk-reload"))).toBeNull();
 });
 
 test("APK fallback works without a worker and a reload returns to the hosted build", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "Android WebView fallback");
+  test.slow(); // Builds the packaged shell with the APK base path.
   const { build } = await import("vite");
   const { mkdtemp, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");

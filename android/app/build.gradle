@@ -1,4 +1,11 @@
 apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
+    }
+}
 
 def getGitCommitCount = { ->
     try {
@@ -38,6 +45,10 @@ android {
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
+    }
+    // Only the opt-in debug artifact overrides the generated Capacitor entry.
+    if (providers.gradleProperty("previewWeb").isPresent()) {
+        sourceSets.debug.assets.srcDir("build/previewWeb")
     }
     signingConfigs {
         release {

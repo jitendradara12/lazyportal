@@ -2,7 +2,7 @@
 import { type ComponentPropsWithoutRef, type ReactNode } from "react";
 import { ChevronDown, RefreshIcon } from "./icons";
 import { useShell } from "../hooks/useShell";
-import { SLOW_PORTAL_MESSAGE, useSlowRequest } from "../hooks/useSlowRequest";
+import { useSlowRequest } from "../hooks/useSlowRequest";
 
 export function TopBar({
   title,
@@ -29,14 +29,15 @@ export function TopBar({
 }) {
   const shell = useShell();
   const slow = useSlowRequest(busy);
-  const waitMessage = busy && shell.isRecovering ? "Reconnecting to JUET's portal…" : slow ? SLOW_PORTAL_MESSAGE : null;
+  const waitMessage = busy && shell.isRecovering ? "Reconnecting to JUET…" : slow ? "Still waiting for JUET…" : null;
   const spinning = busy;
   return (
     <header className="app-bar">
       <div className="app-bar-titles">
         <h1 className="app-bar-title">{title}</h1>
-        {subtitle && <div className="app-bar-sub">{subtitle}</div>}
-        {waitMessage && <div className="app-bar-sub" role="status">{waitMessage}</div>}
+        {waitMessage
+          ? <div className="app-bar-sub" role="status">{waitMessage}</div>
+          : subtitle && <div className="app-bar-sub">{subtitle}</div>}
       </div>
       <div className="app-bar-actions">
         {actions}

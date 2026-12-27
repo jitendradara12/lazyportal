@@ -11,6 +11,8 @@ import android.webkit.WebViewClient;
 import android.webkit.WebView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import com.lazyportal.juet.widget.WidgetStore;
 import androidx.webkit.WebViewFeature;
 import java.io.IOException;
 import java.util.Collections;
@@ -120,6 +122,30 @@ public class SavedLaunchTest {
                 evaluate(scenario, "['juet.portal.session.v1','juet.cache.att.initial:savedtest:i','juet.cache.marks.latest:savedtest:i']" +
                     ".forEach(k=>localStorage.removeItem(k))");
             }
+        }
+    }
+
+    @Test public void previewStartsBundledLoginAndSyncsWidget() throws Exception {
+        assumeTrue("true".equals(InstrumentationRegistry.getArguments().getString("preview")));
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            await(scenario, "!!document.querySelector('meta[name=apk-preview]') && !!document.getElementById('auth-username')");
+            scenario.onActivity(activity -> {
+                WebView view = activity.getBridge().getWebView();
+                view.getSettings().setBlockNetworkLoads(true);
+                view.setNetworkAvailable(false);
+                view.loadDataWithBaseURL(activity.getBridge().getAppUrl(), SEED, "text/html", "UTF-8", null);
+            });
+            await(scenario, "window.seeded === true");
+            scenario.onActivity(activity -> activity.getBridge().getWebView().loadUrl(activity.getBridge().getAppUrl()));
+            await(scenario, "!!document.querySelector('.att-subject-row')");
+            long until = SystemClock.uptimeMillis() + 5000;
+            var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+            while (SystemClock.uptimeMillis() < until) {
+                var rows = WidgetStore.read(context).getRows();
+                if (!rows.isEmpty() && "Networks".equals(rows.get(0).getName())) return;
+                SystemClock.sleep(100);
+            }
+            fail("The preview did not publish the cached attendance to Android");
         }
     }
 

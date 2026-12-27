@@ -272,8 +272,10 @@ test("direct links start only the requested screen before blocking CSS and keep 
   const bundle = Object.fromEntries([
     { ...chunk("main", js.slice(1)), isEntry: true },
     chunk("pages/LoginPage", "assets/login.js"),
+    chunk("lib/common", "assets/common.js", ["assets/nested.js", js.slice(1)]),
+    chunk("lib/nested", "assets/nested.js"),
     chunk("pages/AcademicCalendarPage", "assets/calendar.js"),
-    chunk("sections/marks", tab.slice(1), [js.slice(1), "assets/shared.js"]),
+    chunk("sections/marks", tab.slice(1), [js.slice(1), "assets/shared.js", "assets/common.js"]),
     { ...chunk("lib/shared", "assets/shared.js"), viteMetadata: { importedCss: new Set(["assets/shared.css"]) } },
     { type: "asset", fileName: "assets/shared.css" },
     { type: "asset", fileName: css.slice(1) },
@@ -285,15 +287,16 @@ test("direct links start only the requested screen before blocking CSS and keep 
     const paths = [];
     vm.runInNewContext(script, {
       URLSearchParams, location: new URL(path, origin),
-      localStorage: { getItem: () => signedIn ? "session" : null },
+      localStorage: signedIn === null ? undefined : { getItem: () => signedIn ? "session" : null },
       document: { createElement: () => ({}), head: { appendChild: link => paths.push(link.href) } },
     });
     return paths;
   };
   assert.deepEqual(links("/"), []);
-  assert.deepEqual(links("/#marks"), [tab, "/assets/shared.js", "/assets/shared.css"]);
+  assert.deepEqual(links("/#marks"), [tab, "/assets/shared.js", "/assets/common.js", "/assets/nested.js", "/assets/shared.css"]);
   assert.deepEqual(links("/?mode=cgpa"), links("/#marks"));
   assert.deepEqual(links("/#marks", false), ["/assets/login.js"]);
+  assert.deepEqual(links("/", null), ["/assets/login.js"]);
   assert.deepEqual(links("/#calendar", false), ["/assets/login.js", "/assets/calendar.js"]);
-  assert.deepEqual(shellManifest(bundle, page).required, [js, css, "/assets/login.js"]);
+  assert.deepEqual(shellManifest(bundle, page).required, [js, css, "/assets/login.js"].sort());
 });

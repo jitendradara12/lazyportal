@@ -126,7 +126,6 @@ button.mg-day { cursor: pointer; }
 }
 .academic-contribute a svg { width: 16px; height: 16px; flex-shrink: 0; vertical-align: middle; }
 @media (max-width: 480px) {
-  .academic-calendar-page .app-bar-title { font-size: 24px; }
   .academic-event .exam-calendar { margin-right: -6px; }
   .academic-event-main { gap: 8px; }
 }

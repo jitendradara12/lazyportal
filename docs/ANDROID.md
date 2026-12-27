@@ -2,6 +2,24 @@
 
 Targets `minSdk 24 / compileSdk 36 / targetSdk 36` (Node 22+, JDK 21, Android SDK API 36).
 
+The app module supports Kotlin and Java targeting JVM 21. Run `npm run cap:sync` before native builds, then `./gradlew testDebugUnitTest assembleDebug` from `android/`.
+
+## Testing a pull request
+
+Use the **app-pr-preview** artifact from the PR Android workflow to try the branch before deployment. Its debug APK opens the bundled login and dashboard using the hosted origin. It stays on that build through reloads and logout. Live reads still require connectivity. The regular **app-debug** and release APKs load Vercel first, so a PR-only widget can remain on “Waiting” until the hosted app is updated.
+
+For a local preview, run `npm run cap:sync`, then `node scripts/preview-apk.mjs` and `cd android && ./gradlew -PpreviewWeb :app:assembleDebug`. The preview and normal debug builds use the same application ID. Separate CI runs may use different debug signing keys. Use an emulator or spare device if Android refuses an update, since uninstalling erases saved records.
+
+## Attendance home-screen widget
+
+Add the JUET Portal widget from the Android launcher, then open Attendance in the app. The widget shows the number of subjects below your default target and the two lowest percentages. Class margins appear when exact counts are available. Tap the widget to open the app.
+
+The widget updates when the app loads attendance or you change the target or discreet mode. It makes no background portal requests. The launcher can show the last saved summary while the app is closed. Discreet mode replaces all subject details with a prompt to open the app. Logging out or switching institutes clears the previous summary.
+
+The hosted app calculates the badge and advice from the attendance overview, then updates them when history settles. Estimated percentages retain their ~ marker. Estimates and mismatched counts suppress definitive safety claims and class advice for affected rows.
+
+The version 1 bridge sends a title, badge and at most two display rows (name, pct, meta). Android validates these fields and stores only the display text in private preferences. Older APKs can continue using the hosted app without widget support. The widget uses Android RemoteViews.
+
 ## Routing & Compatibility
 
 | Target | Base URL | Mechanism |
@@ -18,6 +36,8 @@ Targets `minSdk 24 / compileSdk 36 / targetSdk 36` (Node 22+, JDK 21, Android SD
 ## Offline and slow launches
 
 Android starts at the hosted URL. Deploy UI and calculation changes there as usual. On WebViews with document-start scripts, the service worker can also install a web build after an online visit. A normal launch gives the network 200 ms before trying that installed build. An explicit reload waits for the network. Data Saver skips optional files, so unopened tabs may need a connection on this path.
+
+React signals `NativeInteractions.screenMounted()` once the first screen commits. The signal carries no account data. Android immediately checks the active document before revealing it. The spinner lives outside the React root, so a stalled sign-in download still triggers recovery. Older APKs ignore the signal. The Kotlin `MountPoller` keeps polling for older web builds and drops pending callbacks on navigation or stop.
 
 Android tries the build bundled by `npm run cap:sync` when the hosted entry page fails to connect, returns HTTP 5xx, or stalls for eight seconds without mounting. A completed page that fails to mount gets one clean-cache retry first. If the bundled build also fails to mount, Android shows the retry page. It uses the same HTTPS origin under `/__saved__/` so the app can read its existing session and account-scoped records even without a service worker. The worker ignores that path. The APK serves only entry documents and build scripts and styles. API calls, other origins and certificate failures stay on their existing paths. Without a saved session the retry screen appears.
 

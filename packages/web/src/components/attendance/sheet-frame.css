@@ -49,7 +49,7 @@
 .att-sheet-handle:active { cursor: grabbing; }
 .att-sheet-handle span { width: 36px; height: 4px; border-radius: var(--r-full); background: var(--outlineVariant); opacity: 0.6; pointer-events: none; }
 .att-sheet-header { touch-action: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.att-sheet-title-group { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.att-sheet-title-group { overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .att-sheet-title { margin: 0; font-size: var(--fs-xl); font-weight: 700; line-height: 1.25; letter-spacing: -0.02em; }
 .att-sheet-code { font-size: var(--fs-xs); color: var(--onSurfaceVariant); }
 

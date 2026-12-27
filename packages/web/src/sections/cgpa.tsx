@@ -27,10 +27,20 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
       <TopBar title="Results" {...pageRefresh} refreshLabel="Refresh results" />
       <div className="page-body cgpa-page">
         <div className="page-toolbar">{modeToggle}</div>
-        <AlertsPromptBanner />
 
         {history.error && <SectionError label="CGPA" error={history.error} retry={history.retry} />}
-        {history.loading && <ListSkeleton rows={3} label="Loading…" />}
+        {history.loading && !history.ready && (
+          <>
+            <div className="cgpa-hero cgpa-placeholder" aria-hidden="true">
+              <span className="m3-skeleton-bar" />
+              <span className="m3-skeleton-bar" />
+            </div>
+            <div className="gpa-chart cgpa-placeholder" aria-hidden="true">
+              <div className="gpa-plot" />
+            </div>
+            <ListSkeleton rows={3} variant="inline" label="Loading grades…" />
+          </>
+        )}
 
         {history.ready && (
           <>
@@ -109,6 +119,7 @@ export function CgpaPanel({ session, modeToggle }: SectionProps & { modeToggle: 
             )}
           </>
         )}
+        <AlertsPromptBanner />
       </div>
     </div>
   );

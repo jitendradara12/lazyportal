@@ -30,6 +30,7 @@ final class WebViewHealthMonitor {
     }
 
     enum PageLoadAction {
+        IGNORE_BEFORE_COMMIT,
         CLEAR_FOR_OFFLINE,
         SCHEDULE_POST_LOAD_CHECK
     }
@@ -66,13 +67,23 @@ final class WebViewHealthMonitor {
         }
     }
 
+    private final String appUrl;
+    private boolean awaitingCommit;
+    private String replacementUrl;
     private boolean hasStartedOnce;
     private LoadState state = LoadState.IDLE;
     private long loadStartedAtMs;
     private boolean retriedWithCleanCache;
     private boolean openingSaved;
 
-    static boolean isOfflineUrl(String url, String errorUrl) {
+    WebViewHealthMonitor(String appUrl) {
+        this.appUrl = appUrl;
+    }
+
+    boolean isOfflineUrl(String url, String errorUrl) {
+        if (sameOrigin(url, appUrl) && (SavedLaunch.BASE + "offline.html").equals(URI.create(url).getRawPath())) {
+            return true;
+        }
         if (url == null || url.isEmpty() || errorUrl == null || errorUrl.isEmpty()) {
             return false;
         }
@@ -138,12 +149,35 @@ final class WebViewHealthMonitor {
         return beginLoad(nowMs);
     }
 
+    // loadUrl leaves the previous document live until the new page commits.
+    // Its bridge hints and even a fresh DOM probe can still report success.
+    PageStartAction beginReplacement(long nowMs) {
+        awaitingCommit = true;
+        replacementUrl = appUrl;
+        return beginLoad(nowMs);
+    }
+
+    String stalledNavigationUrl(String visibleUrl) {
+        // Before commit getUrl() can still point at offline.html. Validate the
+        // actual navigation target in SavedLaunch, including any redirects.
+        return awaitingCommit && replacementUrl != null ? replacementUrl : visibleUrl;
+    }
+
+    boolean canProbeMount() {
+        return !awaitingCommit;
+    }
+
+    void onPageCommitVisible() {
+        awaitingCommit = false;
+        replacementUrl = null;
+    }
+
     // The packaged UI rewrites its location to "/", so the URL alone cannot
     // distinguish a failed packaged mount from a stalled hosted launch.
     boolean startSavedLaunch(long nowMs) {
         if (openingSaved) return false;
         openingSaved = true;
-        beginLoad(nowMs);
+        beginReplacement(nowMs);
         return true;
     }
 
@@ -151,23 +185,34 @@ final class WebViewHealthMonitor {
     PageStartAction onManualRetry(long nowMs) {
         openingSaved = false;
         retriedWithCleanCache = false;
-        return beginLoad(nowMs);
+        return beginReplacement(nowMs);
+    }
+
+    void beginOfflineFallback() {
+        awaitingCommit = false;
+        replacementUrl = null;
+        openingSaved = false;
+        retriedWithCleanCache = false;
+        state = LoadState.OFFLINE;
     }
 
     PageStartAction onPageStarted(String url, String errorUrl, long nowMs) {
         if (isOfflineUrl(url, errorUrl)) {
-            state = LoadState.OFFLINE;
-            openingSaved = false;
+            beginOfflineFallback();
             return PageStartAction.CANCEL_FOR_OFFLINE;
         }
-        return beginLoad(nowMs);
+        // offline.html retries via location.replace, without calling onManualRetry.
+        PageStartAction action = state == LoadState.OFFLINE ? beginReplacement(nowMs) : beginLoad(nowMs);
+        if (awaitingCommit) replacementUrl = url;
+        return action;
     }
 
     PageLoadAction onPageLoaded(String url, String errorUrl) {
+        // stopLoading can finish the previous page even after a same-URL retry starts.
+        // Only onPageCommitVisible can establish that the old document is gone.
+        if (awaitingCommit) return PageLoadAction.IGNORE_BEFORE_COMMIT;
         if (isOfflineUrl(url, errorUrl)) {
-            state = LoadState.OFFLINE;
-            openingSaved = false;
-            retriedWithCleanCache = false;
+            beginOfflineFallback();
             return PageLoadAction.CLEAR_FOR_OFFLINE;
         }
         if (state != LoadState.MOUNTED) {
@@ -183,6 +228,7 @@ final class WebViewHealthMonitor {
     }
 
     private boolean confirmReady(String url, String errorUrl, String evalResult) {
+        if (awaitingCommit) return false;
         if (!isMountedResult(evalResult) && !isOfflineUrl(url, errorUrl)) return false;
         onEarlyMountConfirmed(url, errorUrl);
         return true;
@@ -208,7 +254,7 @@ final class WebViewHealthMonitor {
         state = LoadState.IDLE;
         if (!hasErrorUrl) return RecoveryAction.NONE;
         if (!openingSaved) return RecoveryAction.TRY_SAVED_LAUNCH;
-        state = LoadState.OFFLINE;
+        beginOfflineFallback();
         return RecoveryAction.LOAD_OFFLINE_FALLBACK;
     }
 
@@ -217,7 +263,7 @@ final class WebViewHealthMonitor {
             hasStartedOnce = true;
             return WarmStartDecision.of(WarmStartAction.NONE);
         }
-        if (isOfflineUrl(url, errorUrl)) {
+        if (state == LoadState.OFFLINE || (!awaitingCommit && isOfflineUrl(url, errorUrl))) {
             state = LoadState.OFFLINE;
             return WarmStartDecision.of(WarmStartAction.NONE);
         }
@@ -233,6 +279,7 @@ final class WebViewHealthMonitor {
     }
 
     boolean onWarmReadinessEvaluated(String url, String errorUrl, String evalResult) {
+        if (awaitingCommit || state == LoadState.OFFLINE) return false;
         retriedWithCleanCache = false;
         return !confirmReady(url, errorUrl, evalResult);
     }
