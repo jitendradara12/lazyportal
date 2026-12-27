@@ -200,27 +200,35 @@ test("notification and manual tab switches share a history entry and keep calend
 });
 
 test("a missing tab only retries on demand, then leaves saved attendance usable", async ({ page }) => {
-  let reads = 0, navigations = 0;
-  await page.route("**/src/pages/MorePage.tsx*", route => { reads++; return route.abort(); });
+  const reads = [0, 0];
+  let navigations = 0;
+  await page.route("**/src/pages/MorePage.tsx*", route => {
+    reads[navigations - 1]++;
+    return route.abort();
+  });
   page.on("request", request => { if (request.isNavigationRequest()) navigations++; });
   await dashboard(page);
-  await expect.poll(() => reads).toBe(1);
+  await expect.poll(() => reads[0]).toBe(1);
   await page.getByRole("button", { name: /Test Subject, .*attendance/i }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(navigations).toBe(1);
+  expect(reads).toEqual([1, 0]);
   await back(page);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const nav = page.getByRole("navigation", { name: "Main" });
   await nav.getByText("More").click();
   await expect(page.getByRole("alert")).toContainText("This tab couldn’t load");
   expect(navigations).toBe(2);
-  expect(reads).toBe(2);
+  // WebKit retries the failed prefetch on tap. Chromium caches its rejection.
+  expect([1, 2]).toContain(reads[0]);
+  expect(reads[1]).toBe(1);
+  const afterRecovery = [...reads];
   await back(page);
   await expect(page.getByRole("heading", { name: "Attendance", exact: true })).toBeVisible();
   await nav.getByText("More").click();
   await expect(page.getByRole("alert")).toContainText("This tab couldn’t load");
   expect(navigations).toBe(2);
-  expect(reads).toBe(2);
+  expect(reads).toEqual(afterRecovery);
 });
 
 test("Android Back closes attendance, returns home, then releases system Back", async ({ page }) => {

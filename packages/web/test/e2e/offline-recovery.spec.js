@@ -200,11 +200,18 @@ test("a failed background tab download leaves attendance open and preserves relo
       return 1;
     };
   }, SESSION);
+  // Keep the chunk unavailable for the entire first document, including
+  // browsers that issue another request when the user taps the tab.
   let failures = 0;
+  let documents = 0;
+  page.on("request", request => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents++;
+  });
   await page.route("**/sections/exams.tsx*", route => {
+    if (documents > 1) return route.continue();
     failures++;
     return route.abort();
-  }, { times: 1 });
+  });
   await page.goto("/");
   await page.waitForFunction(() => typeof window.prefetchTabs === "function");
   await page.evaluate(() => window.prefetchTabs());
@@ -215,7 +222,7 @@ test("a failed background tab download leaves attendance open and preserves relo
   await expect(page.getByRole("heading", { name: "Academic calendar", exact: true })).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.boots)).toBe("1");
   await nav.getByText("Exams").click();
-  await expect(page.getByRole("heading", { name: "Exams", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refresh exams", exact: true })).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.boots)).toBe("2");
   expect(await page.evaluate(() => sessionStorage.getItem("juet.chunk-reload"))).toBeNull();
 });
