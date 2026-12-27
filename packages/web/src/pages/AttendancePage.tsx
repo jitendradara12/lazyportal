@@ -29,7 +29,7 @@ export function AttendancePage({
     rows, initial, loading, overviewReady, sem, subjectStates, detailAvailable,
     syncState, syncingHistory, isSyncing, lastSync, notice, error, retry, handleRefresh, throttled,
   } = useAttendance(session, Boolean(isExpired), shell.isRecovering);
-  useWidgetAttendance(session, subjectStates, defaultTarget, discreet, overviewReady, syncingHistory);
+  useWidgetAttendance(session, subjectStates, defaultTarget, discreet, overviewReady ? initial : null, isSyncing);
   // A tap during dismissal starts a new sheet, even for the same subject.
   const [selection, setSelection] = useState<{ row: SubjectState["row"]; key: number } | null>(null);
   const selectSubject = useCallback((row: SubjectState["row"]) => {

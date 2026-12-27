@@ -80,7 +80,7 @@ test("widget receives the committed summary, follows saved preferences and clear
   expect(await latest()).toBeNull();
 });
 
-test("widget follows target changes while class history is pending and publishes final advice", async ({ page }) => {
+async function delayedHistory(page) {
   await mockPortal(page);
   await mockNative(page, true);
   await page.addInitScript(({ session, policy }) => {
@@ -91,6 +91,7 @@ test("widget follows target changes while class history is pending and publishes
       rows: [{ subjectid: "subject1", subjectcode: "Math", Lsubjectcomponentid: "l1", Lpercentage: 100 }],
     };
     localStorage.setItem(`juet.cache.${key}`, JSON.stringify({ data, updatedAt: Date.now() }));
+    window.finishHistory = {};
     window.Capacitor.PluginHeaders.push({ name: "PortalHttp",
       methods: ["request", "capabilities", "cancel"].map(name => ({ name, rtype: "promise" })) });
     const native = window.Capacitor.nativePromise;
@@ -98,14 +99,28 @@ test("widget follows target changes while class history is pending and publishes
       if (plugin !== "PortalHttp") return native(plugin, method, options);
       if (method === "capabilities") return policy;
       if (method !== "request") return;
-      await new Promise(resolve => { window.finishHistory = resolve; });
-      const response = { student_attdsummarylist: [{ datetime: "01/10/2026 09:00 AM", present: "Y" }] };
+      let response;
+      if (options.path.endsWith("getstudentattendancedetail")) {
+        response = { studentattendancelist: ["Physics", "Networks"].map(name => ({
+          subjectid: name, subjectcode: name, Lsubjectcomponentid: name, Lpercentage: 100,
+        })) };
+      } else if (options.path.endsWith("getstudentsubjectpersentage")) {
+        const { subjectid } = JSON.parse(options.body);
+        await new Promise(resolve => { window.finishHistory[subjectid] = resolve; });
+        response = { student_attdsummarylist: [{ datetime: "01/10/2026 09:00 AM", present: "Y" }] };
+      } else {
+        response = { headerlist: [{ stynumber: "4" }], semlist: data.semesters };
+      }
       return { status: 200, headers: { "content-type": "application/json" },
         body: btoa(JSON.stringify({ status: { responseStatus: "Success" }, response })) };
     };
   }, { session: SESSION, policy: portalApiPolicy });
   await page.goto("/");
-  await page.waitForFunction(() => !!window.finishHistory);
+  await page.waitForFunction(() => !!window.finishHistory.subject1);
+}
+
+test("widget follows target changes while class history is pending and publishes final advice", async ({ page }) => {
+  await delayedHistory(page);
   const latest = () => page.evaluate(() => window.__native.widget.at(-1));
   await expect.poll(latest).toMatchObject({ rows: [{ meta: "Class counts unavailable" }] });
   await page.getByRole("navigation", { name: "Main" }).getByText("More").click();
@@ -113,8 +128,28 @@ test("widget follows target changes while class history is pending and publishes
   await page.getByRole("textbox", { name: "Target choice 1" }).fill("67");
   await page.getByRole("button", { name: "Save target choices" }).click();
   await expect.poll(latest).toMatchObject({ title: "Attendance · 67%" });
-  await page.evaluate(() => window.finishHistory());
+  await page.evaluate(() => window.finishHistory.subject1());
   await expect.poll(latest).toMatchObject({ rows: [{ meta: "Cannot bunk more" }] });
+});
+
+test("manual refresh publishes the overview and final widget without per-subject writes", async ({ page }) => {
+  await delayedHistory(page);
+  await page.evaluate(() => window.finishHistory.subject1());
+  const updates = () => page.evaluate(() => window.__native.widget);
+  await expect.poll(async () => (await updates()).at(-1)?.rows[0].meta).toBe("Cannot bunk more");
+  await page.evaluate(() => { window.__native.widget = []; });
+  await page.getByRole("button", { name: "Refresh attendance" }).click();
+  await page.waitForFunction(() => !!window.finishHistory.Physics && !!window.finishHistory.Networks);
+  await expect.poll(updates).toMatchObject([{ rows: [
+    { name: "Physics", meta: "Class counts unavailable" }, { name: "Networks", meta: "Class counts unavailable" },
+  ] }]);
+  await page.evaluate(() => window.finishHistory.Physics());
+  await expect(page.getByRole("button", { name: /Physics, .*attendance/ })).toContainText("1/1 classes");
+  expect(await updates()).toHaveLength(1);
+  await page.evaluate(() => window.finishHistory.Networks());
+  await expect.poll(updates).toMatchObject([expect.anything(), { rows: [
+    { meta: "Cannot bunk more" }, { meta: "Cannot bunk more" },
+  ] }]);
 });
 
 test("changing institute clears the previous widget before publishing new subjects", async ({ page }) => {

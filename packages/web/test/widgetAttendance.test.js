@@ -46,3 +46,12 @@ test("widget removes controls and hides subjects in discreet and empty states", 
   assert.deepEqual(hidden, widgetAttendance([], 99, true));
   assert.equal(widgetAttendance([], 70, false).badge, "No data");
 });
+
+test("widget cleans the percentage before detecting estimates and sending display text", () => {
+  const math = subject("Math", 9);
+  math.attendance.pct = "\x01~90.\x7f0%\x85";
+  const model = widgetAttendance([math], 70, false);
+  assert.equal(model.badge, "Check details");
+  assert.deepEqual(model.rows[0], { name: "Math", pct: "~90.0%", meta: "Estimated attendance" });
+  assert.doesNotMatch(Object.values(model.rows[0]).join(""), /[\x00-\x1f\x7f-\x9f]/);
+});
