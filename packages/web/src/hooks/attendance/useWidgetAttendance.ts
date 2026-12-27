@@ -25,6 +25,7 @@ export function useWidgetAttendance(
     }
     // Coalesce class-by-class writes, but publish the overview and preference changes immediately.
     const last = published.current;
+    if (discreet && last?.session === session && last.discreet) return;
     if (isSyncing && last?.session === session && last.overview === overview &&
         last.target === target && last.discreet === discreet) return;
     published.current = { session, overview, target, discreet };

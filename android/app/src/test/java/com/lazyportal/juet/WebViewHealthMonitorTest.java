@@ -56,7 +56,7 @@ public class WebViewHealthMonitorTest {
     }
 
     @Test
-    public void replacementIgnoresStaleDomUntilCommitOrPageLoad() {
+    public void replacementIgnoresStaleDomUntilCommit() {
         monitor.onManualRetry(10L);
         assertFalse(monitor.canProbeMount());
         monitor.onPageStarted(APP_URL, ERROR_URL, 20L);
@@ -75,8 +75,27 @@ public class WebViewHealthMonitorTest {
 
         assertTrue(monitor.startSavedLaunch(40L));
         assertFalse(monitor.canProbeMount());
-        monitor.onPageLoaded(APP_URL, ERROR_URL);
+        assertEquals(WebViewHealthMonitor.PageLoadAction.IGNORE_BEFORE_COMMIT,
+            monitor.onPageLoaded(APP_URL, ERROR_URL));
+        assertFalse(monitor.canProbeMount());
+        monitor.onPageCommitVisible();
         assertTrue(monitor.canProbeMount());
+    }
+
+    @Test
+    public void cancelledPageFinishCannotDisarmRetryWatchdog() {
+        monitor.onManualRetry(10);
+        assertEquals(APP_URL, monitor.stalledNavigationUrl("https://other.example/"));
+        assertEquals(WebViewHealthMonitor.PageLoadAction.IGNORE_BEFORE_COMMIT,
+            monitor.onPageLoaded(ERROR_URL, ERROR_URL));
+        monitor.onPageStarted(APP_URL, ERROR_URL, 20);
+        assertEquals(WebViewHealthMonitor.PageLoadAction.IGNORE_BEFORE_COMMIT,
+            monitor.onPageLoaded(APP_URL, ERROR_URL));
+        assertFalse(monitor.canProbeMount());
+        assertTrue(monitor.isLoadInProgress());
+        monitor.onPageCommitVisible();
+        assertEquals(WebViewHealthMonitor.PageLoadAction.SCHEDULE_POST_LOAD_CHECK,
+            monitor.onPageLoaded(APP_URL, ERROR_URL));
     }
 
     @Test

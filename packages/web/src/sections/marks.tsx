@@ -66,7 +66,8 @@ function MarksPanel({ session, modeToggle }: SectionProps & { modeToggle: ReactN
 
   return (
     <div className="page">
-      <TopBar title="Results" {...pageRefresh} refreshLabel="Refresh marks" />
+      <TopBar title="Results" {...pageRefresh} refreshLabel="Refresh marks"
+        subtitle={pending ? "Updating scores…" : undefined} />
       <div className="page-body">
         <div className="page-toolbar">
           {modeToggle}

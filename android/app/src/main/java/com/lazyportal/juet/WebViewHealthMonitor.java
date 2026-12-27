@@ -30,6 +30,7 @@ final class WebViewHealthMonitor {
     }
 
     enum PageLoadAction {
+        IGNORE_BEFORE_COMMIT,
         CLEAR_FOR_OFFLINE,
         SCHEDULE_POST_LOAD_CHECK
     }
@@ -152,7 +153,7 @@ final class WebViewHealthMonitor {
     // Its bridge hints and even a fresh DOM probe can still report success.
     PageStartAction beginReplacement(long nowMs) {
         awaitingCommit = true;
-        replacementUrl = null;
+        replacementUrl = appUrl;
         return beginLoad(nowMs);
     }
 
@@ -207,7 +208,9 @@ final class WebViewHealthMonitor {
     }
 
     PageLoadAction onPageLoaded(String url, String errorUrl) {
-        onPageCommitVisible();
+        // stopLoading can finish the previous page even after a same-URL retry starts.
+        // Only onPageCommitVisible can establish that the old document is gone.
+        if (awaitingCommit) return PageLoadAction.IGNORE_BEFORE_COMMIT;
         if (isOfflineUrl(url, errorUrl)) {
             beginOfflineFallback();
             return PageLoadAction.CLEAR_FOR_OFFLINE;

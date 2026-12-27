@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.view.View
 import android.widget.RemoteViews
 import com.lazyportal.juet.MainActivity
 import com.lazyportal.juet.R
@@ -28,6 +29,8 @@ class AttendanceWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
             views.setTextViewText(R.id.widget_title, model.title)
             views.setTextViewText(R.id.widget_badge, model.badgeText)
+            views.setViewVisibility(R.id.widget_row1, if (model.rows.isEmpty()) View.GONE else View.VISIBLE)
+            views.setViewVisibility(R.id.widget_row2, if (model.rows.size < 2) View.GONE else View.VISIBLE)
             views.setTextViewText(R.id.widget_row1_name, model.rows.getOrNull(0)?.name.orEmpty())
             views.setTextViewText(R.id.widget_row1_meta, model.rows.getOrNull(0)?.meta.orEmpty())
             views.setTextViewText(R.id.widget_row1_pct, model.rows.getOrNull(0)?.pct.orEmpty())

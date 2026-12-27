@@ -6,8 +6,8 @@ data class WidgetRow(val name: String, val meta: String, val pct: String)
 
 data class WidgetSummary(val title: String, val badgeText: String, val rows: List<WidgetRow>) {
     companion object {
-        val signedOut = WidgetSummary("Attendance", "Sign in",
-            listOf(WidgetRow("Open JUET Portal", "Sign in to sync attendance", "")))
+        val waiting = WidgetSummary("Attendance", "Waiting",
+            listOf(WidgetRow("Open JUET Portal", "Open Attendance to sync", "")))
 
         internal fun parse(payload: JSONObject): WidgetSummary? {
             if (payload.has("isSample") || (payload.opt("version") as? Number)?.toDouble() != 1.0) return null

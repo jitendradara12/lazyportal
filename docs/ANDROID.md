@@ -4,6 +4,12 @@ Targets `minSdk 24 / compileSdk 36 / targetSdk 36` (Node 22+, JDK 21, Android SD
 
 The app module supports Kotlin and Java targeting JVM 21. Run `npm run cap:sync` before native builds, then `./gradlew testDebugUnitTest assembleDebug` from `android/`.
 
+## Testing a pull request
+
+Use the **app-pr-preview** artifact from the PR Android workflow to try the branch before deployment. Its debug APK opens the bundled login and dashboard using the hosted origin. It stays on that build through reloads and logout. Live reads still require connectivity. The regular **app-debug** and release APKs load Vercel first, so a PR-only widget can remain on “Waiting” until the hosted app is updated.
+
+For a local preview, run `npm run cap:sync`, then `node scripts/preview-apk.mjs` and `cd android && ./gradlew -PpreviewWeb :app:assembleDebug`. The preview and normal debug builds use the same application ID. Separate CI runs may use different debug signing keys. Use an emulator or spare device if Android refuses an update, since uninstalling erases saved records.
+
 ## Attendance home-screen widget
 
 Add the JUET Portal widget from the Android launcher, then open Attendance in the app. The widget shows the number of subjects below your default target and the two lowest percentages. Class margins appear when exact counts are available. Tap the widget to open the app.

@@ -266,11 +266,10 @@ public class MainActivity extends BridgeActivity {
         if (destroyed || view == null) {
             return;
         }
+        WebViewHealthMonitor.PageLoadAction action = healthMonitor.onPageLoaded(view.getUrl(), getErrorUrl());
+        if (action == WebViewHealthMonitor.PageLoadAction.IGNORE_BEFORE_COMMIT) return;
         restoreDefaultCacheMode(view);
         cancelPendingChecks();
-        String url = view.getUrl();
-        String errorUrl = getErrorUrl();
-        WebViewHealthMonitor.PageLoadAction action = healthMonitor.onPageLoaded(url, errorUrl);
         if (action == WebViewHealthMonitor.PageLoadAction.CLEAR_FOR_OFFLINE) {
             markAppReadyForReveal();
             return;

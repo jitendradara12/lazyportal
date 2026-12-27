@@ -18,7 +18,7 @@ class WidgetSummaryTest {
         assertEquals(listOf("Networks", "Other"), summary.rows.map { it.name })
         assertEquals("~75.0%", summary.rows.first().pct)
         assertEquals("", summary.rows.last().pct)
-        assertEquals("Sign in", WidgetSummary.signedOut.badgeText)
+        assertEquals("Waiting", WidgetSummary.waiting.badgeText)
     }
 
     @Test fun rejectsUnsupportedPayloads() {

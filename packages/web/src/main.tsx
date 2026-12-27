@@ -17,7 +17,9 @@ import { applyThemePreference } from "./hooks/useThemePreference";
 // Only the Android fallback build uses this base. Keep normal reloads and
 // shared links on the hosted URL, including when connectivity returns.
 const packaged = import.meta.env.BASE_URL === "/__saved__/";
-if (packaged) history.replaceState(history.state, "", "/" + location.search + location.hash);
+// The separate PR preview stays on its bundled entry, including after logout.
+const fallback = packaged && !document.querySelector('meta[name="apk-preview"]');
+if (fallback) history.replaceState(history.state, "", "/" + location.search + location.hash);
 
 // Only the resolved Suspense tree commits this effect, never the boot spinner.
 function ScreenMounted() {
@@ -30,9 +32,9 @@ function App() {
   useKeyboardViewport();
   useEffect(() => { if (session) hideKeyboard(); }, [Boolean(session)]);
   useEffect(() => {
-    if (packaged && !session) location.replace("/__saved__/offline.html");
+    if (fallback && !session) location.replace("/__saved__/offline.html");
   }, [session]);
-  if (packaged && !session) return null;
+  if (fallback && !session) return null;
   return (
     // The WebView reveals the app as soon as #root has a child. Keep
     // loading feedback outside that readiness signal until a screen mounts.

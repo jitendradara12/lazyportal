@@ -51,7 +51,7 @@ public class NativeInteractionsPluginTest {
                     .put("badge", "1 short").put("rows", new JSONArray().put(row));
                 try {
                     plugin.clearWidgetAttendance(new Call(new JSObject()));
-                    assertEquals("Sign in", WidgetStore.read(activity).getBadgeText());
+                    assertEquals("Waiting", WidgetStore.read(activity).getBadgeText());
                     Call sync = new Call(data);
                     plugin.syncWidgetAttendance(sync);
                     assertTrue(sync.resolved);
@@ -64,7 +64,7 @@ public class NativeInteractionsPluginTest {
                     plugin.clearWidgetAttendance(new Call(new JSObject()));
                     plugin.handleOnDestroy();
                     plugin.syncWidgetAttendance(new Call(data));
-                    assertEquals("Sign in", WidgetStore.read(activity).getBadgeText());
+                    assertEquals("Waiting", WidgetStore.read(activity).getBadgeText());
                 } finally {
                     WidgetStore.clear(activity);
                 }

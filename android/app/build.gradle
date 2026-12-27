@@ -46,6 +46,10 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Only the opt-in debug artifact overrides the generated Capacitor entry.
+    if (providers.gradleProperty("previewWeb").isPresent()) {
+        sourceSets.debug.assets.srcDir("build/previewWeb")
+    }
     signingConfigs {
         release {
             def keystoreFile = file(System.getenv("KEYSTORE_FILE") ?: "release.keystore")
