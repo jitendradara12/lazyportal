@@ -404,6 +404,37 @@ public class WebViewHealthMonitorTest {
     }
 
     @Test
+    public void offlineDocumentRetryIgnoresThePreviousPageUntilCommit() {
+        for (String offline : new String[] { ERROR_URL, APP_URL + "__saved__/offline.html" }) {
+            WebViewHealthMonitor retry = new WebViewHealthMonitor(APP_URL);
+            retry.onStart(offline, ERROR_URL, 0);
+            retry.onPageLoaded(offline, ERROR_URL);
+            // location.replace from offline.html bypasses the native manual retry handler.
+            assertEquals(WebViewHealthMonitor.PageStartAction.ARM_STALL_WATCHDOG,
+                retry.onPageStarted(APP_URL, ERROR_URL, 100));
+            assertFalse(retry.canProbeMount());
+            WebViewHealthMonitor.WarmStartDecision resume = retry.onStart(offline, ERROR_URL, 600);
+            assertEquals(WebViewHealthMonitor.WarmStartAction.REARM_STALL_WATCHDOG, resume.action);
+            assertEquals(WebViewHealthMonitor.STALL_TIMEOUT_MS - 500, resume.remainingWatchdogMs);
+            assertEquals(WebViewHealthMonitor.RecoveryAction.TRY_SAVED_LAUNCH,
+                retry.onReadinessEvaluated(offline, ERROR_URL, null));
+            assertEquals(APP_URL, retry.stalledNavigationUrl(offline));
+        }
+    }
+
+    @Test
+    public void retryTracksRedirectsOnlyUntilTheNewPageCommits() {
+        monitor.beginOfflineFallback();
+        monitor.onPageStarted(APP_URL, ERROR_URL, 1);
+        String redirect = "https://other.example/";
+        monitor.onPageStarted(redirect, ERROR_URL, 2);
+        assertEquals(redirect, monitor.stalledNavigationUrl(ERROR_URL));
+        monitor.onPageCommitVisible();
+        assertTrue(monitor.canProbeMount());
+        assertEquals(APP_URL, monitor.stalledNavigationUrl(APP_URL));
+    }
+
+    @Test
     public void offlineStartEndsReplacementBeforeResume() {
         monitor.onStart(APP_URL, ERROR_URL, 0);
         monitor.onManualRetry(1);

@@ -46,10 +46,9 @@ public class NativeInteractionsPluginTest {
             scenario.onActivity(activity -> {
                 activity.getBridge().getWebView().stopLoading();
                 TestPlugin plugin = new TestPlugin(activity);
-                JSObject row = new JSObject().put("name", "Networks").put("pct", 75)
-                    .put("present", 30).put("total", 40);
-                JSObject data = new JSObject().put("target", 77).put("discreet", false)
-                    .put("subjects", new JSONArray().put(row));
+                JSObject row = new JSObject().put("name", "Networks").put("pct", "75.0%").put("meta", "Need 4 classes");
+                JSObject data = new JSObject().put("version", 1).put("title", "Attendance · 77%")
+                    .put("badge", "1 short").put("rows", new JSONArray().put(row));
                 try {
                     plugin.clearWidgetAttendance(new Call(new JSObject()));
                     assertEquals("Sign in", WidgetStore.read(activity).getBadgeText());
@@ -58,12 +57,13 @@ public class NativeInteractionsPluginTest {
                     assertTrue(sync.resolved);
                     assertEquals("1 short", WidgetStore.read(activity).getBadgeText());
                     assertEquals("Networks", WidgetStore.read(activity).getRows().get(0).getName());
-                    plugin.syncWidgetAttendance(new Call(data.put("discreet", true)));
+                    plugin.syncWidgetAttendance(new Call(new JSObject().put("version", 1).put("title", "Attendance")
+                        .put("badge", "Discreet").put("rows", new JSONArray())));
                     assertEquals("Discreet", WidgetStore.read(activity).getBadgeText());
                     assertFalse(WidgetStore.read(activity).toString().contains("Networks"));
                     plugin.clearWidgetAttendance(new Call(new JSObject()));
                     plugin.handleOnDestroy();
-                    plugin.syncWidgetAttendance(new Call(data.put("discreet", false)));
+                    plugin.syncWidgetAttendance(new Call(data));
                     assertEquals("Sign in", WidgetStore.read(activity).getBadgeText());
                 } finally {
                     WidgetStore.clear(activity);

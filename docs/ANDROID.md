@@ -10,27 +10,9 @@ Add the JUET Portal widget from the Android launcher, then open Attendance in th
 
 The widget updates when the app loads attendance or you change the target or discreet mode. It makes no background portal requests. The launcher can show the last saved summary while the app is closed. Discreet mode replaces all subject details with a prompt to open the app. Logging out or switching institutes clears the previous summary.
 
-Android stores only the displayed fields in private preferences. The bridge accepts up to 40 subjects and an integer target from 1 through 99. Older APKs can continue using the hosted app without widget support. The release widget uses Android RemoteViews and has no Compose dependency at runtime.
+The hosted app calculates the badge and advice from the attendance overview, then updates them when history settles. Estimated percentages retain their ~ marker. Estimates and mismatched counts suppress definitive safety claims and class advice for affected rows.
 
-## Native attendance preview
-
-After `npm run cap:sync`, run these commands from `android/` with a device or emulator connected.
-
-```sh
-./gradlew :app:installDebug
-adb shell am start -W -n com.lazyportal.juet/.nativeui.AttendancePreviewActivity
-```
-
-The debug-only activity opens the Compose screen with five sample subjects. The normal launcher still opens Capacitor. The preview ignores intent data, leaves saved attendance and widget preferences alone, and simulates a half-second refresh offline. Target and color choices survive rotation. Close the activity with Back and reopen it to reset them.
-
-Check the **Preview data** label, switch between All and Short, then open Operating Systems. Attending one more class should change 25/38 to 26/39. Reset should restore 65.8%. To run the interaction tests alone, use
-
-```sh
-./gradlew :app:connectedDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.class=com.lazyportal.juet.nativeui.AttendancePreviewTest
-```
-
-The preview measures rendering and interaction with local data. Its launch time excludes authentication, network reads and WebView startup.
+The version 1 bridge sends a title, badge and at most two display rows (name, pct, meta). Android validates these fields and stores only the display text in private preferences. Older APKs can continue using the hosted app without widget support. The widget uses Android RemoteViews.
 
 ## Routing & Compatibility
 

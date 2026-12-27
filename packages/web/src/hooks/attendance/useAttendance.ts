@@ -277,6 +277,7 @@ export function useAttendance(session: Session, isExpired: boolean, isRecovering
 
   return {
     rows, initial, loading, sem, subjectStates, detailAvailable,
+    overviewReady: Boolean(initial && !loading && !att.refreshing && !isExpired && !isRecovering),
     syncState, syncingHistory, isSyncing, lastSync, notice, error, retry, handleRefresh,
     throttled: !isSyncing && shouldThrottleRefresh(refreshKey, throttleMs),
   };

@@ -1,11 +1,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { createBackHandlers } from "./backHandlers";
 
-export interface WidgetAttendance {
-  subjects: { name: string; present: number; total: number; pct: number }[];
-  target: number;
-  discreet: boolean;
-}
+import type { WidgetAttendance } from "./widgetAttendance";
 
 const nativeInteractions = registerPlugin<{
   addListener(event: "back", callback: () => void): Promise<PluginListenerHandle>;
@@ -111,7 +107,11 @@ export function hideKeyboard() {
 
 // Older APKs reject unknown methods. Never make attendance or logout wait on a widget.
 export function syncWidgetAttendance(snapshot: WidgetAttendance) {
-  if (available()) void nativeInteractions.syncWidgetAttendance(snapshot).catch(() => {});
+  if (available()) void nativeInteractions.syncWidgetAttendance(snapshot).catch(error => {
+    if (import.meta.env.DEV && error?.message === "Invalid attendance summary") {
+      console.warn("Android rejected the attendance widget model");
+    }
+  });
 }
 
 export function clearWidgetAttendance() {

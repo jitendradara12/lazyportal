@@ -1,6 +1,5 @@
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
-apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 
 kotlin {
     compilerOptions {
@@ -34,9 +33,6 @@ def getVersionCode = { ->
 android {
     namespace = "com.lazyportal.juet"
     compileSdk = rootProject.ext.compileSdkVersion
-    buildFeatures {
-        compose true
-    }
     defaultConfig {
         applicationId "com.lazyportal.juet"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -84,16 +80,6 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation "androidx.webkit:webkit:$androidxWebkitVersion"
-    // The Compose compiler checks for runtime classes even in non-Compose variants.
-    def composeBom = platform('androidx.compose:compose-bom:2026.06.01')
-    releaseCompileOnly composeBom
-    releaseCompileOnly 'androidx.compose.runtime:runtime'
-    debugImplementation composeBom
-    debugImplementation 'androidx.compose.ui:ui'
-    debugImplementation 'androidx.compose.foundation:foundation'
-    debugImplementation 'androidx.compose.animation:animation'
-    debugImplementation 'androidx.compose.material3:material3'
-    debugImplementation "androidx.activity:activity-compose:$androidxActivityVersion"
     implementation platform('com.google.firebase:firebase-bom:33.13.0')
     implementation 'com.google.firebase:firebase-messaging'
     implementation project(':capacitor-android')
@@ -101,8 +87,6 @@ dependencies {
     testImplementation 'org.json:json:20250517'
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
-    androidTestImplementation composeBom
-    androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
     implementation project(':capacitor-cordova-android-plugins')
 }
 

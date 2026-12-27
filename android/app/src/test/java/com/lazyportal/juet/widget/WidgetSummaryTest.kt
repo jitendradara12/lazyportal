@@ -6,45 +6,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WidgetSummaryTest {
-    private fun subject() = JSONObject().put("name", "Networks").put("pct", 76.2)
-        .put("present", 32).put("total", 42)
+    private fun row() = JSONObject().put("name", "Networks").put("pct", "~75.0%").put("meta", "Estimated attendance")
+    private fun payload(entry: JSONObject = row()) = JSONObject().put("version", 1)
+        .put("title", "Attendance").put("badge", "Check details").put("rows", JSONArray().put(entry))
 
-    private fun payload(target: Int = 80, row: JSONObject = subject()) = JSONObject()
-        .put("target", target).put("discreet", false).put("subjects", JSONArray().put(row))
-
-    @Test fun targetControlsBadgeAndExactMargin() {
-        val low = WidgetSummary.parse(payload(71))!!
-        assertEquals("All safe", low.badgeText)
-        assertEquals("Can bunk 3 classes", low.rows.single().meta)
-        val high = WidgetSummary.parse(payload())!!
-        assertEquals("1 short", high.badgeText)
-        assertEquals("Need 8 classes", high.rows.single().meta)
-        assertEquals("76.2%", high.rows.single().pct)
-        for (target in 1..99) assertNotNull(WidgetSummary.parse(payload(target)))
+    @Test fun preservesDisplayTextAndOrder() {
+        val data = payload()
+        data.getJSONArray("rows").put(row().put("name", "Other").put("pct", ""))
+        val summary = WidgetSummary.parse(data)!!
+        assertEquals("Check details", summary.badgeText)
+        assertEquals(listOf("Networks", "Other"), summary.rows.map { it.name })
+        assertEquals("~75.0%", summary.rows.first().pct)
+        assertEquals("", summary.rows.last().pct)
+        assertEquals("Sign in", WidgetSummary.signedOut.badgeText)
     }
 
-    @Test fun unknownTotalsDoNotInventMargins() {
-        val row = subject().put("present", 0).put("total", 0)
-        val summary = WidgetSummary.parse(payload(80, row))!!
-        assertEquals("1 short", summary.badgeText)
-        assertEquals("", summary.rows.single().meta)
-    }
-
-    @Test fun rejectsMalformedAndSampleRecords() {
-        for (target in listOf(0, 100, 75.5, "70")) assertNull(WidgetSummary.parse(payload().put("target", target)))
-        assertNull(WidgetSummary.parse(payload().put("discreet", "false")))
-        assertNull(WidgetSummary.parse(payload().put("isSample", true)))
-        assertNull(WidgetSummary.parse(payload().put("subjects", JSONArray(List(41) { subject() }))))
-        for ((key, value) in listOf("name" to "a".repeat(121), "name" to " ", "total" to -1,
-            "present" to 43, "pct" to "NaN", "pct" to 101, "present" to 2.5)) {
-            assertNull(WidgetSummary.parse(payload(row = subject().put(key, value))))
+    @Test fun rejectsUnsupportedPayloads() {
+        for (version in listOf(0, 2, 1.1, "1")) assertNull(WidgetSummary.parse(payload().put("version", version)))
+        for (sample in listOf(true, false)) assertNull(WidgetSummary.parse(payload().put("isSample", sample)))
+        assertNull(WidgetSummary.parse(payload().put("rows", JSONArray(List(3) { row() }))))
+        assertNull(WidgetSummary.parse(payload().put("rows", JSONArray().put(1))))
+        assertNull(WidgetSummary.parse(payload().put("title", "a".repeat(65))))
+        assertNull(WidgetSummary.parse(payload().put("badge", "bad\n")))
+        for ((key, value) in listOf("name" to "a".repeat(121), "name" to " ", "pct" to 99,
+            "pct" to "a".repeat(17), "meta" to "bad\u0085", "meta" to "a".repeat(81))) {
+            assertNull(WidgetSummary.parse(payload(row().put(key, value))))
         }
-    }
-
-    @Test fun discreetSummaryOmitsAllStudentData() {
-        val hidden = WidgetSummary.parse(payload().put("discreet", true))!!
-        assertEquals("Discreet", hidden.badgeText)
-        assertFalse(hidden.toString().contains("Networks"))
-        assertFalse(hidden.toString().contains("%"))
     }
 }

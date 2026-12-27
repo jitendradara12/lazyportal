@@ -68,6 +68,7 @@ final class WebViewHealthMonitor {
 
     private final String appUrl;
     private boolean awaitingCommit;
+    private String replacementUrl;
     private boolean hasStartedOnce;
     private LoadState state = LoadState.IDLE;
     private long loadStartedAtMs;
@@ -151,7 +152,14 @@ final class WebViewHealthMonitor {
     // Its bridge hints and even a fresh DOM probe can still report success.
     PageStartAction beginReplacement(long nowMs) {
         awaitingCommit = true;
+        replacementUrl = null;
         return beginLoad(nowMs);
+    }
+
+    String stalledNavigationUrl(String visibleUrl) {
+        // Before commit getUrl() can still point at offline.html. Validate the
+        // actual navigation target in SavedLaunch, including any redirects.
+        return awaitingCommit && replacementUrl != null ? replacementUrl : visibleUrl;
     }
 
     boolean canProbeMount() {
@@ -160,6 +168,7 @@ final class WebViewHealthMonitor {
 
     void onPageCommitVisible() {
         awaitingCommit = false;
+        replacementUrl = null;
     }
 
     // The packaged UI rewrites its location to "/", so the URL alone cannot
@@ -180,6 +189,7 @@ final class WebViewHealthMonitor {
 
     void beginOfflineFallback() {
         awaitingCommit = false;
+        replacementUrl = null;
         openingSaved = false;
         retriedWithCleanCache = false;
         state = LoadState.OFFLINE;
@@ -190,7 +200,10 @@ final class WebViewHealthMonitor {
             beginOfflineFallback();
             return PageStartAction.CANCEL_FOR_OFFLINE;
         }
-        return beginLoad(nowMs);
+        // offline.html retries via location.replace, without calling onManualRetry.
+        PageStartAction action = state == LoadState.OFFLINE ? beginReplacement(nowMs) : beginLoad(nowMs);
+        if (awaitingCommit) replacementUrl = url;
+        return action;
     }
 
     PageLoadAction onPageLoaded(String url, String errorUrl) {

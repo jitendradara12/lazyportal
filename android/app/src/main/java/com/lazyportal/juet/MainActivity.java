@@ -438,7 +438,7 @@ public class MainActivity extends BridgeActivity {
                 reloadWithCleanCache(view, getAppUrl());
                 break;
             case TRY_SAVED_LAUNCH:
-                String fallback = savedLaunch.stalledUrl(view.getUrl());
+                String fallback = savedLaunch.stalledUrl(healthMonitor.stalledNavigationUrl(view.getUrl()));
                 if (fallback != null) openSavedLaunch(view, fallback);
                 else loadOfflineFallback(view);
                 break;
