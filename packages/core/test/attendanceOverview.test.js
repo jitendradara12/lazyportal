@@ -149,7 +149,40 @@ describe("attendanceOverview", () => {
     assert.deepEqual((await getAttendance(fake, {}, { semesters: [{ registrationid: "r1" }] })).rows, []);
   });
 
-  it("getAttendance does not re-fetch LOV or probe past semester when active cached semester is empty", async () => {
+  it("getAttendance falls back to semesters[1] without re-fetching LOV when non-future semesters[0] is empty", async () => {
+    let lovCalls = 0;
+    const detailCalls = [];
+    const fake = {
+      async postRaw() {
+        lovCalls++;
+        return { response: { semlist: [] } };
+      },
+      async post(_endpoint, payload) {
+        detailCalls.push(payload.registrationid);
+        return {
+          response: {
+            studentattendancelist: payload.registrationid === "past" ? [{ subjectcode: "CS101" }] : [],
+          },
+        };
+      },
+    };
+    const cachedLov = {
+      header: { stynumber: "4" },
+      semesters: [
+        { registrationid: "current", registrationcode: "2027EVESEM" },
+        { registrationid: "past", registrationcode: "2026ODDSEM" },
+      ],
+    };
+    const res = await getAttendance(fake, { instituteid: "i1" }, cachedLov);
+    assert.equal(lovCalls, 0);
+    assert.deepEqual(detailCalls, ["current", "past"]);
+    assert.equal(res.registrationid, "past");
+    assert.equal(res.registrationcode, "2026ODDSEM");
+    assert.equal(res.semesters, cachedLov.semesters);
+    assert.equal(res.rows[0].subjectcode, "CS101");
+  });
+
+  it("getAttendance keeps empty semesters[0] when semesters[1] is also empty", async () => {
     let lovCalls = 0;
     const detailCalls = [];
     const fake = {
@@ -165,13 +198,14 @@ describe("attendanceOverview", () => {
     const cachedLov = {
       header: { stynumber: "4" },
       semesters: [
-        { registrationid: "current", registrationcode: "2026ODDSEM" },
-        { registrationid: "past", registrationcode: "2026EVESEM" },
+        { registrationid: "current", registrationcode: "2027EVESEM" },
+        { registrationid: "past", registrationcode: "2026ODDSEM" },
       ],
     };
     const res = await getAttendance(fake, { instituteid: "i1" }, cachedLov);
     assert.equal(lovCalls, 0);
-    assert.deepEqual(detailCalls, ["current"]);
+    assert.deepEqual(detailCalls, ["current", "past"]);
+    assert.equal(res.registrationid, "current");
     assert.deepEqual(res.rows, []);
   });
 
