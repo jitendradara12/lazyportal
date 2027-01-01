@@ -115,20 +115,22 @@ export async function getMarks(client, session, { registrationid, registrationco
     const pages = await readPdfText(pdfBytes);
     throwIfAborted();
     recoveryStep = "marks table matching";
+    // Confirm with fallback decoder before treating an empty JSON + tableless report as unpublished.
+    const allowEmpty = detail.rows.length === 0;
     let history;
     try {
       history = parseMarksReport(pages, registrationcode);
     } catch (parseError) {
-      if (typeof readPdfText.fallback !== "function") throw parseError;
-      recoveryStep = "PDF decoding";
-      const fallbackPages = await readPdfText.fallback(pdfBytes, pages);
-      throwIfAborted();
-      if (!fallbackPages) {
+      let targetPages = pages;
+      if (typeof readPdfText.fallback === "function") {
+        recoveryStep = "PDF decoding";
+        const fallbackPages = await readPdfText.fallback(pdfBytes, pages);
+        throwIfAborted();
         recoveryStep = "marks table matching";
-        throw parseError;
+        if (fallbackPages) targetPages = fallbackPages;
       }
-      recoveryStep = "marks table matching";
-      history = parseMarksReport(fallbackPages, registrationcode);
+      if (!allowEmpty && targetPages === pages) throw parseError;
+      history = parseMarksReport(targetPages, registrationcode, { allowEmpty });
     }
     return { ...detail, rows: mergeMarkRows(history, detail.rows), historyRecovered: true };
   } catch (error) {

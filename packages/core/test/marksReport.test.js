@@ -28,6 +28,11 @@ test("event-wise report recovers all theory/practical events, fractional/zero/ab
   assert.deepEqual(parseMarksReport([table()], "2026ODDSEM"), []);
   assert.throws(() => parseMarksReport([page], "2026EVESEM"), { code: "INVALID_RESPONSE" });
   assert.throws(() => parseMarksReport([[item("Registration Code: 2026ODDSEM", 0, 0)]], "2026ODDSEM"), { code: "INVALID_RESPONSE" });
+  assert.deepEqual(parseMarksReport([[item("Registration Code: 2026ODDSEM", 0, 0)]], "2026ODDSEM", { allowEmpty: true }), []);
+  assert.deepEqual(parseMarksReport([[item("Subject Marks(Event Wise)", 0, 0)]], "2026ODDSEM", { allowEmpty: true }), []);
+  assert.throws(() => parseMarksReport([[]], "2026ODDSEM", { allowEmpty: true }), { code: "INVALID_RESPONSE" });
+  assert.throws(() => parseMarksReport([[item("OM/FM", 0, 0)]], "2026ODDSEM", { allowEmpty: true }), { code: "INVALID_RESPONSE" });
+  assert.throws(() => parseMarksReport([[item("Registration Code: 2026EVESEM", 0, 0)]], "2026ODDSEM", { allowEmpty: true }), { code: "INVALID_RESPONSE" });
 });
 
 test("report parser stitches wrapped two-line OM/FM cells and skips dash columns", () => {
@@ -209,6 +214,57 @@ test("getMarks still fetches report PDF when future semester already has JSON ro
   assert.equal(nonFutureReportCalls, 2);
   assert.equal(nonFutureFailed.historyRecovered, false);
   assert.match(nonFutureFailed.historyError, /Failed step: report request/);
+});
+
+test("getMarks confirms a tableless report with no registration label via fallback decoder when JSON is empty, and rejects it when JSON has rows, code mismatches, or text is blank", async () => {
+  let fallbackCalls = 0;
+  let pagesToReturn = [[item("Subject Marks(Event Wise)", 20, 800)]];
+  const readPdfText = Object.assign(async () => pagesToReturn, {
+    async fallback() {
+      fallbackCalls++;
+      return pagesToReturn;
+    },
+  });
+  const emptyClient = {
+    post: async () => ({ response: { viewmarksbystudent: [] } }),
+    getReport: async () => new Uint8Array([1, 2]),
+  };
+  const empty = await getMarks(emptyClient, { instituteid: "i1" }, {
+    registrationid: "sem-new", registrationcode: "2027EVESEM", readPdfText,
+  });
+  assert.equal(fallbackCalls, 1);
+  assert.deepEqual(empty.rows, []);
+  assert.equal(empty.historyRecovered, true);
+  assert.equal("historyError" in empty, false);
+
+  const row = { subjectcode: "CS303", eventcode: "TEST-1", obtainedmarks: 10, fullmarks: 15 };
+  const populatedClient = {
+    post: async () => ({ response: { viewmarksbystudent: [row] } }),
+    getReport: async () => new Uint8Array([1, 2]),
+  };
+  const broken = await getMarks(populatedClient, { instituteid: "i1" }, {
+    registrationid: "sem-new", registrationcode: "2027EVESEM", readPdfText,
+  });
+  assert.equal(fallbackCalls, 2);
+  assert.equal(broken.historyRecovered, false);
+  assert.deepEqual(broken.rows, [row]);
+  assert.match(broken.historyError, /Failed step: marks table matching/);
+
+  pagesToReturn = [[item("Registration Code: 2027EVESEM", 20, 780)]];
+  const wrongCode = await getMarks(emptyClient, { instituteid: "i1" }, {
+    registrationid: "sem-new", registrationcode: "2026ODDSEM", readPdfText,
+  });
+  assert.equal(fallbackCalls, 3);
+  assert.equal(wrongCode.historyRecovered, false);
+  assert.match(wrongCode.historyError, /Failed step: marks table matching/);
+
+  pagesToReturn = [[]];
+  const blankPdf = await getMarks(emptyClient, { instituteid: "i1" }, {
+    registrationid: "sem-new", registrationcode: "2027EVESEM", readPdfText,
+  });
+  assert.equal(fallbackCalls, 4);
+  assert.equal(blankPdf.historyRecovered, false);
+  assert.match(blankPdf.historyError, /Failed step: marks table matching/);
 });
 
 test("getMarks returns detail without historyRecovered when readPdfText is omitted", async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { features } from "@juet/core";
 import type { Semester, Session } from "../types";
 import { client, transport } from "../lib/portal";
@@ -45,12 +45,18 @@ function savedTerm(session: Session, id: string) {
   return entry;
 }
 
-// Future semesters skip the PDF. Recheck that empty probe once the
-// semester starts, without repeatedly downloading a genuinely empty report.
-function hasReport(sem: Semester | null | undefined, { data, updatedAt }: ReturnType<typeof savedTerm>) {
+// Recheck an empty latest term once per portal day after it starts so newly
+// uploaded marks appear without freezing on an empty probe or fallback term.
+function hasReport(
+  sem: Semester | null | undefined,
+  { data, updatedAt }: ReturnType<typeof savedTerm>,
+  isHead = false,
+) {
   if (!data?.historyRecovered || !Array.isArray(data.rows)) return false;
-  return !!data.rows.length || features.isFutureSemester(sem) ||
-    (!!updatedAt && !features.isFutureSemester(sem, new Date(updatedAt)));
+  if (data.rows.length > 0 || features.isFutureSemester(sem)) return true;
+  return isHead
+    ? isCurrentPortalDay(updatedAt)
+    : !!updatedAt && !features.isFutureSemester(sem, new Date(updatedAt));
 }
 
 function nextIndex(session: Session, semesters: Semester[], registrationid: string | null | undefined): Index {
@@ -118,25 +124,41 @@ function useSemesterDiscovery(session: Session, key: string) {
 export function useMarks(session: Session) {
   const key = indexKey(session);
   const discovery = useProgress<Index>(key);
+  const manualRef = useRef(false);
   const latest = useFeature<Index>({
     cacheKey: key,
     deps: [session],
     isFresh: updatedAt => {
       const index = getCached<Index>(key).data;
       const id = defaultId(index);
+      const head = index?.semesters[0];
+      const isHead = head != null && String(id) === String(head.registrationid);
       const sem = index?.semesters.find(s => String(s.registrationid) === String(id));
-      if (id != null && !hasReport(sem, savedTerm(session, String(id)))) return false;
+      if (id != null && !hasReport(sem, savedTerm(session, String(id)), isHead)) return false;
+      if (head && !isHead) {
+        const headSaved = savedTerm(session, String(head.registrationid));
+        if (headSaved.data?.rows?.length === 0 && !hasReport(head, headSaved, true)) return false;
+      }
       return (index?.semesters.length ?? 0) > 1 || isCurrentPortalDay(updatedAt);
     },
-    run: async signal => {
+    run: async (signal, reason) => {
+      const manual = manualRef.current || reason === "retry";
+      manualRef.current = false;
       const semesters = await features.getMarksSemesters(client, session, { signal });
       const old = getCached<Index>(key);
       if (!semesters.length) {
         if (old.data?.semesters.length) throw new Error("JUET returned no semesters. Showing saved results.");
         return { semesters };
       }
+      const headId = semesters[0]?.registrationid;
+      const reuseFallback = !manual && old.data && headId != null &&
+        String(defaultId(old.data)) !== String(headId);
       const read = async (sem: Semester) => {
         if (signal.aborted) throw signal.reason;
+        if (reuseFallback && String(sem.registrationid) !== String(headId)) {
+          const cached = savedTerm(session, String(sem.registrationid));
+          if (cached.data?.rows?.length && hasReport(sem, cached)) return cached.data;
+        }
         publishProgress(key, signal, { semesters, registrationid: sem.registrationid });
         const term = termKey(session, String(sem.registrationid));
         const result = await requestFeature(term, inner => readTerm(session, sem, inner));
@@ -179,7 +201,10 @@ export function useMarks(session: Session) {
     enabled: !!sem && !isDefault,
     deps: [session, semId],
     run: signal => readTerm(session, sem!, signal),
-    isFresh: () => hasReport(sem, getCached<Detail>(detailKey)),
+    isFresh: () => {
+      const head = getCached<Index>(key).data?.semesters[0];
+      return hasReport(sem, getCached<Detail>(detailKey), !!head && semId === String(head.registrationid));
+    },
   });
 
   const rows = useProgress<MarkRow[]>(detailKey);
@@ -191,15 +216,20 @@ export function useMarks(session: Session) {
     return combine(saved, rows);
   }, [saved, rows]);
 
+  const refreshLatest = useCallback(() => {
+    manualRef.current = true;
+    return latest.refresh().finally(() => { manualRef.current = false; });
+  }, [latest.refresh]);
   const selected = !sem || isDefault ? latest : detail;
   const error = selected.error ?? (!pending && saved?.historyError);
   const loading = selected.loading || (!error && !saved);
-  useTabRefresh("marks", () => { void latest.refresh().catch(() => {}); });
+  useTabRefresh("marks", () => { void refreshLatest().catch(() => {}); });
   useSemesterDiscovery(session, key);
 
   return {
     semesters, semId, setSemId, sem, saved, pending, error, loading,
     busy: loading || latest.refreshing || detail.refreshing,
-    refresh: selected.refresh, retry: selected.retry,
+    refresh: selected === latest ? refreshLatest : selected.refresh,
+    retry: selected.retry,
   };
 }

@@ -39,11 +39,11 @@ function buildClassicPdf(objects, trailerExtra = "") {
 }
 
 test("fast extractor matches pdfjs-dist parseMarksReport on all fixture PDFs", async () => {
-  for (const [file, code] of [
-    ["marks-history.pdf", "2026ODDSEM"],
-    ["marks-empty-current.pdf", "2026ODDSEM"],
-    ["marks-empty-new.pdf", "2027EVESEM"],
-    ["marks-empty-past.pdf", "2026EVESEM"],
+  for (const [file, code, allowEmpty] of [
+    ["marks-history.pdf", "2026ODDSEM", false],
+    ["marks-empty-current.pdf", "2026ODDSEM", false],
+    ["marks-empty-new.pdf", "2027EVESEM", true],
+    ["marks-empty-past.pdf", "2026EVESEM", false],
   ]) {
     const data = new Uint8Array(readFileSync(new URL(`./fixtures/${file}`, import.meta.url)));
     const fastPages = await extractPdfTextFast(data);
@@ -60,7 +60,14 @@ test("fast extractor matches pdfjs-dist parseMarksReport on all fixture PDFs", a
     } finally {
       await task.destroy();
     }
-    assert.deepEqual(parseMarksReport(fastPages, code), parseMarksReport(refPages, code), file);
+    if (allowEmpty) {
+      assert.throws(() => parseMarksReport(fastPages, code), { code: "INVALID_RESPONSE" }, file);
+      assert.throws(() => parseMarksReport(refPages, code), { code: "INVALID_RESPONSE" }, file);
+      assert.deepEqual(parseMarksReport(fastPages, code, { allowEmpty: true }), [], file);
+      assert.deepEqual(parseMarksReport(refPages, code, { allowEmpty: true }), [], file);
+    } else {
+      assert.deepEqual(parseMarksReport(fastPages, code), parseMarksReport(refPages, code), file);
+    }
   }
 });
 
