@@ -63,7 +63,7 @@ export async function getAttendance(client, session, cachedLov, { signal } = {})
     if (usedCache) return getAttendance(client, session, undefined, { signal });
     throw error;
   }
-  if (result.rows.length || !isFutureSemester(sem)) return result;
+  if (result.rows.length) return result;
   return (await readPrevious()) ?? result;
 
   async function readPrevious() {
