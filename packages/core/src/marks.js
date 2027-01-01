@@ -35,9 +35,10 @@ const invalidReport = () =>
 
 /** Read the portal's event-wise table from positioned PDF text, ignoring weightage columns. */
 export function parseMarksReport(pages, registrationcode, { allowEmpty = false } = {}) {
-  const text = pages.flat().map((item) => item.text).join(" ").replace(/\s+/g, " ");
+  const flat = pages.flat();
+  const text = flat.map((item) => item.text).join(" ").replace(/\s+/g, " ");
   const reportedSemester = text.match(/Registration\s*Code\s*:\s*(\S+)/i)?.[1];
-  if (reportedSemester !== registrationcode) throw invalidReport();
+  if (reportedSemester ? reportedSemester !== registrationcode : !allowEmpty) throw invalidReport();
   const rows = [];
   let sawTable = false;
   for (const page of pages) {
@@ -87,7 +88,10 @@ export function parseMarksReport(pages, registrationcode, { allowEmpty = false }
     });
   }
   if (!sawTable) {
-    if (allowEmpty) return rows;
+    // Live empty JUET reports omit both the table and the Registration Code label.
+    const hasText = flat.some((item) => item.text.trim());
+    const hasMarksHeader = flat.some((item) => /^(OM\/FM|OW\/WT)$/.test(item.text.trim()));
+    if (allowEmpty && hasText && !hasMarksHeader) return rows;
     throw invalidReport();
   }
   return rows;

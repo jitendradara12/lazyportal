@@ -203,7 +203,7 @@ describe("results", () => {
     };
     const item = (text, x, y, width = 20) => ({ text, x, y, width });
     const readPdfText = async ([kind]) => [[
-      item(`Registration Code: ${kind === 1 ? "2027EVESEM" : "2026ODDSEM"}`, 20, 800),
+      item(kind === 1 ? "Subject Marks(Event Wise)" : "Registration Code: 2026ODDSEM", 20, 800),
       ...(kind === 2 ? [item("TEST-1", 320, 740), item("OM/FM", 280, 720), item("(CS303)", 20, 665), item("10/15", 280, 672)] : []),
     ]];
     const out = await getMarksLatest(fake, { instituteid: "i1", companyid: "c1" }, { readPdfText });
