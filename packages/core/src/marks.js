@@ -34,7 +34,7 @@ const invalidReport = () =>
   new PortalError("The portal's marks report could not be read. Please retry.", { code: "INVALID_RESPONSE" });
 
 /** Read the portal's event-wise table from positioned PDF text, ignoring weightage columns. */
-export function parseMarksReport(pages, registrationcode) {
+export function parseMarksReport(pages, registrationcode, { allowEmpty = false } = {}) {
   const text = pages.flat().map((item) => item.text).join(" ").replace(/\s+/g, " ");
   const reportedSemester = text.match(/Registration\s*Code\s*:\s*(\S+)/i)?.[1];
   if (reportedSemester !== registrationcode) throw invalidReport();
@@ -86,6 +86,9 @@ export function parseMarksReport(pages, registrationcode) {
       }
     });
   }
-  if (!sawTable) throw invalidReport();
+  if (!sawTable) {
+    if (allowEmpty) return rows;
+    throw invalidReport();
+  }
   return rows;
 }

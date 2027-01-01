@@ -578,6 +578,58 @@ for (const initial of ["current", "past"]) test(`an empty future semester is rec
   if (initial === "past") await picker.selectOption("current");
   await expect(page.getByText("Updated Subject", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Refresh marks" })).toBeEnabled({ timeout: 10000 });
-  const list = initial === "current" ? ["getsemestercode-exammarks"] : [];
-  expect(paths(calls)).toEqual([...list, "getstudent-exammarks", "marks-report"]);
+  expect(paths(calls)).toEqual(["getsemestercode-exammarks", "getstudent-exammarks", "marks-report"]);
+});
+
+test("an unpublished non-future term with a tableless report falls back cleanly and rechecks daily without refetching the fallback term", async ({ page }) => {
+  await mockPortal(page);
+  const terms = [
+    { registrationid: "new", registrationcode: "2027EVESEM" },
+    { registrationid: "past", registrationcode: "2026ODDSEM" },
+  ];
+  const calls = [];
+  await page.clock.install({ time: new Date("2027-01-01T17:00:00Z") });
+  await page.route("**/api/studentcommonsontroller/getsemestercode-exammarks", route => {
+    calls.push("semesters");
+    return route.fulfill({ json: { response: { semestercode: terms } } });
+  });
+  await page.route("**/api/studentsexamview/getstudent-exammarks", route => {
+    const id = route.request().postDataJSON().registrationid;
+    calls.push(`rows:${id}`);
+    const rows = id === "new" ? [] : [{ subjectcode: "CS303", subjectdesc: "ARTIFICIAL INTELLIGENCE", eventcode: "TEST-2", obtainedmarks: 13, fullmarks: 25 }];
+    return route.fulfill({ json: { response: { viewmarksbystudent: rows } } });
+  });
+  await page.route("**/api/studentsexamview/printstudent-exammarks/**", route => {
+    const isNew = route.request().url().endsWith("/2027EVESEM");
+    calls.push(`report:${isNew ? "new" : "past"}`);
+    const file = isNew ? "marks-empty-new.pdf" : "marks-history.pdf";
+    return route.fulfill({ contentType: "application/pdf", path: fileURLToPath(new URL(`../fixtures/${file}`, import.meta.url)) });
+  });
+  await page.addInitScript(session => {
+    localStorage.setItem("juet.portal.session.v1", JSON.stringify(session));
+    localStorage.setItem("juet.portal.install.dismissedAt.v1", String(Date.now()));
+  }, SESSION);
+  await page.goto("/#marks");
+  const picker = page.getByRole("combobox", { name: "Select semester" });
+  await expect(picker).toHaveValue("past");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.locator(".score-card").filter({ hasText: "CS303" }).locator(".score-header .score-value")).toHaveText("20/40");
+
+  // Next portal day (past 02:00 IST): recheck only `new`, reuse cached `past`.
+  calls.length = 0;
+  await page.clock.setFixedTime(new Date("2027-01-02T03:00:00Z"));
+  await page.reload();
+  await expect(page.locator(".score-card").filter({ hasText: "CS303" }).locator(".score-header .score-value")).toHaveText("20/40");
+  await expect(page.getByRole("button", { name: "Refresh marks" })).toBeEnabled({ timeout: 10000 });
+  expect(calls.sort()).toEqual(["report:new", "rows:new", "semesters"]);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  // Explicit Refresh still re-reads the fallback term.
+  calls.length = 0;
+  await refresh(page, "Refresh marks");
+  expect(calls.sort()).toEqual(["report:new", "report:past", "rows:new", "rows:past", "semesters"]);
+
+  await picker.selectOption("new");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByText(/No marks records found for Even 2027/)).toBeVisible();
 });

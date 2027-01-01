@@ -181,6 +181,39 @@ describe("results", () => {
     assert.match(out.historyError, /could not be recovered/);
   });
 
+  it("getMarksLatest falls back to semesters[1] when non-future semesters[0] has empty JSON and a tableless report", async () => {
+    const fake = {
+      async post(endpoint, payload) {
+        if (endpoint.includes("getsemestercode")) {
+          return {
+            response: {
+              semestercode: [
+                { registrationid: "r2027", registrationcode: "2027EVESEM" },
+                { registrationid: "r2026", registrationcode: "2026ODDSEM" },
+              ],
+            },
+          };
+        }
+        if (payload.registrationid === "r2027") return { response: { viewmarksbystudent: [] } };
+        return { response: { viewmarksbystudent: [{ subjectcode: "CS303", eventcode: "TEST-1", obtainedmarks: 10, fullmarks: 15 }] } };
+      },
+      async getReport(path) {
+        return new Uint8Array([path.endsWith("/2027EVESEM") ? 1 : 2]);
+      },
+    };
+    const item = (text, x, y, width = 20) => ({ text, x, y, width });
+    const readPdfText = async ([kind]) => [[
+      item(`Registration Code: ${kind === 1 ? "2027EVESEM" : "2026ODDSEM"}`, 20, 800),
+      ...(kind === 2 ? [item("TEST-1", 320, 740), item("OM/FM", 280, 720), item("(CS303)", 20, 665), item("10/15", 280, 672)] : []),
+    ]];
+    const out = await getMarksLatest(fake, { instituteid: "i1", companyid: "c1" }, { readPdfText });
+    assert.equal(out.registrationid, "r2026");
+    assert.equal(out.registrationcode, "2026ODDSEM");
+    assert.equal(out.historyRecovered, true);
+    assert.equal("historyError" in out, false);
+    assert.equal(out.rows.length, 1);
+  });
+
   it("getMarksSemesters posts encrypted instituteid and returns list", async () => {
     let seen;
     const fake = {
